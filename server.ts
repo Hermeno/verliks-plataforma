@@ -2165,10 +2165,16 @@ interface SmsThreadDto {
   optedOut: boolean;
 }
 
+// Sem "parameter properties": o servidor publicado roda com `node server.ts`
+// (remoção de tipos do Node), que não aceita essa sintaxe e derruba o app.
 class TwilioApiError extends Error {
-  constructor(message: string, readonly statusCode: number, readonly twilioCode: number | null) {
+  readonly statusCode: number;
+  readonly twilioCode: number | null;
+  constructor(message: string, statusCode: number, twilioCode: number | null) {
     super(message);
     this.name = 'TwilioApiError';
+    this.statusCode = statusCode;
+    this.twilioCode = twilioCode;
   }
 }
 
