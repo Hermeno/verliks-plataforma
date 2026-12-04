@@ -4,9 +4,20 @@ import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import type { BetaContentBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import {
+  AI_NOT_CONFIGURED_MESSAGE,
+  askClaude,
+  askClaudeJson,
+  claudeErrorToHttp,
+  getResponseText,
+  isClaudeBadRequest,
+  CLAUDE_MODEL,
+  isClaudeConfigured,
+} from './server/claude.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import crypto from 'crypto';
 
 dotenv.config();
 
@@ -18,6 +29,8 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '50mb' }));
+// Twilio envia webhooks como application/x-www-form-urlencoded
+app.use('/api/sms', express.urlencoded({ extended: false, limit: '200kb' }));
 
 // ==========================================================
 // Proteção das APIs via Firebase Auth ID Token (verifyIdToken)
@@ -147,29 +160,6 @@ interface PhotoPayload {
   data: string;
 }
 
-const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_GEMINI_MODEL = 'gemini-3.1-flash-lite';
-const RETRY_DELAYS_MS = [1200, 2500];
-const AI_BUSY_MESSAGE =
-  'A IA está ocupada agora. Tente de novo em 1 minuto ou preencha os campos manualmente.';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getHttpStatusFromError(err: unknown): number | null {
-  if (!err || typeof err !== 'object') return null;
-  const e = err as Record<string, unknown>;
-  if (typeof e.status === 'number') return e.status;
-  if (typeof e.code === 'number') return e.code;
-  if (e.error && typeof e.error === 'object') {
-    const nested = e.error as Record<string, unknown>;
-    if (typeof nested.code === 'number') return nested.code;
-    if (typeof nested.status === 'number') return nested.status;
-  }
-  return null;
-}
-
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
@@ -180,147 +170,11 @@ function getErrorMessage(err: unknown): string {
   }
 }
 
-function isRetryableGeminiBusyError(err: unknown): boolean {
-  const status = getHttpStatusFromError(err);
-  if (status === 503 || status === 429 || status === 500 || status === 502 || status === 504) {
-    return true;
-  }
-
-  const message = getErrorMessage(err);
-  return /\b(503|429|500|502|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|INTERNAL|DEADLINE_EXCEEDED|high demand|overloaded|Too Many Requests|fetch failed|ECONNRESET|ETIMEDOUT/i.test(
-    message
-  );
-}
-
-function isModelUnavailableError(err: unknown): boolean {
-  const status = getHttpStatusFromError(err);
-  if (status === 404) return true;
-  const message = getErrorMessage(err);
-  return /\b404\b|NOT_FOUND|not found|not supported/i.test(message);
-}
-
-function isAuthError(err: unknown): boolean {
-  const status = getHttpStatusFromError(err);
-  if (status === 401 || status === 403) return true;
-  const message = getErrorMessage(err);
-  return /API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED/i.test(message);
-}
-
-function parseJsonSafely<T>(rawText: string): T {
-  const cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch {
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
-    }
-    throw new Error('Formato de resposta inválido recebido da IA.');
-  }
-}
-
-class GeminiBusyError extends Error {
-  constructor() {
-    super(AI_BUSY_MESSAGE);
-    this.name = 'GeminiBusyError';
-  }
-}
-
-function adaptParamsForModel(
-  model: string,
-  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
-): Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'> {
-  const thinkingLevel = params.config?.thinkingConfig?.thinkingLevel;
-  // gemini-4-hydrogen não suporta ThinkingLevel.MINIMAL (retorna 400 INVALID_ARGUMENT)
-  if (
-    model === PRIMARY_GEMINI_MODEL &&
-    thinkingLevel === ThinkingLevel.MINIMAL &&
-    params.config
-  ) {
-    const { thinkingConfig: _removed, ...restConfig } = params.config;
-    return {
-      ...params,
-      config: restConfig,
-    };
-  }
-  return params;
-}
-
-async function generateWithRetryAndFallback(
-  ai: GoogleGenAI,
-  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
-  models: { primary: string; fallback: string } = {
-    primary: PRIMARY_GEMINI_MODEL,
-    fallback: FALLBACK_GEMINI_MODEL,
-  }
-) {
-  let sawBusyError = false;
-  let lastPrimaryError: unknown = null;
-  const primaryParams = adaptParamsForModel(models.primary, params);
-
-  // Tentativa inicial + retentativas no modelo principal
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    try {
-      return await ai.models.generateContent({
-        model: models.primary,
-        ...primaryParams,
-      });
-    } catch (err) {
-      lastPrimaryError = err;
-      if (isAuthError(err)) {
-        throw err;
-      }
-      if (isModelUnavailableError(err)) {
-        console.warn(
-          `Modelo principal indisponível (${models.primary}). Alternando para modelo reserva: ${models.fallback}`
-        );
-        break;
-      }
-      if (!isRetryableGeminiBusyError(err)) {
-        console.warn(
-          `Erro no modelo principal (${models.primary}), tentando reserva (${models.fallback}):`,
-          getErrorMessage(err)
-        );
-        break;
-      }
-      sawBusyError = true;
-      if (attempt < RETRY_DELAYS_MS.length) {
-        const delayMs = RETRY_DELAYS_MS[attempt];
-        console.warn(
-          `Gemini ocupado/indisponível (${models.primary}, tentativa ${attempt + 1}). Aguardando ${delayMs / 1000}s...`
-        );
-        await sleep(delayMs);
-      }
-    }
-  }
-
-  // Reserva: tenta uma vez com modelo reserva (adaptando thinkingConfig se necessário)
-  const fallbackParams = adaptParamsForModel(models.fallback, params);
-  try {
-    console.warn(`Tentando modelo reserva: ${models.fallback}`);
-    return await ai.models.generateContent({
-      model: models.fallback,
-      ...fallbackParams,
-    });
-  } catch (fallbackErr) {
-    if (sawBusyError || isRetryableGeminiBusyError(fallbackErr)) {
-      throw new GeminiBusyError();
-    }
-    throw fallbackErr ?? lastPrimaryError;
-  }
-}
-
 const SUPPORTED_IMAGE_MIMES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/gif',
-  'image/heic',
-  'image/heif',
 ]);
 
 function normalizeImagePart(photo: PhotoPayload) {
@@ -351,23 +205,19 @@ function normalizeImagePart(photo: PhotoPayload) {
     return null;
   }
 
-  return {
-    inlineData: {
-      mimeType,
+  const block: BetaContentBlockParam = {
+    type: 'image',
+    source: {
+      type: 'base64',
+      media_type: mimeType as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif',
       data: cleanBase64,
     },
   };
+  return block;
 }
 
 app.post('/api/analyze-photos', requireApiAuth, async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'Chave GEMINI_API_KEY não configurada no servidor.',
-      });
-    }
-
     const { photos, serviceType, houseLabel } = req.body as {
       photos?: PhotoPayload[];
       serviceType?: string;
@@ -392,15 +242,6 @@ app.post('/api/analyze-photos', requireApiAuth, async (req, res) => {
       });
     }
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
     const promptText = [
       'Você é uma especialista técnica em limpeza residencial avaliando fotos enviadas por uma cliente.',
       `Contexto informado: tipo de serviço "${serviceType || 'não informado'}", imóvel "${houseLabel || 'não informado'}".`,
@@ -416,63 +257,44 @@ app.post('/api/analyze-photos', requireApiAuth, async (req, res) => {
       '5. Em "confianca", dê um número inteiro de 0 a 100 representando sua confiança na avaliação considerando nitidez, iluminação e cobertura dos cômodos (se houver apenas 1 foto, fotos parciais, escuras ou faltarem cozinha/banheiro, atribua confiança menor que 60).',
     ].join('\n');
 
-    const response = await generateWithRetryAndFallback(
-      ai,
-      {
-        contents: {
-          parts: [...imageParts, { text: promptText }],
-        },
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            'Responda apenas em JSON válido no idioma português do Brasil. Nunca sugira ou mencione preços.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              estado: {
-                type: Type.STRING,
-                enum: ['padrao', 'moderado', 'pesado'],
-                description: 'Classificação técnica do estado de limpeza.',
-              },
-              justificativa: {
-                type: Type.STRING,
-                description: 'Explicação objetiva do estado visual identificado.',
-              },
-              alertas: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: 'Lista de alertas operacionais para a equipe.',
-              },
-              confianca: {
-                type: Type.INTEGER,
-                description:
-                  'Nível de confiança de 0 a 100 baseado na qualidade e cobertura das fotos.',
-              },
-            },
-            required: ['estado', 'justificativa', 'alertas', 'confianca'],
-          },
-        },
-      },
-      {
-        primary: FALLBACK_GEMINI_MODEL,
-        fallback: PRIMARY_GEMINI_MODEL,
-      }
-    );
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      return res.status(502).json({
-        error: 'A IA não retornou avaliação para estas fotos. Tente novamente.',
-      });
-    }
-
-    const parsed = parseJsonSafely<{
+    const parsed = await askClaudeJson<{
       estado: 'padrao' | 'moderado' | 'pesado';
       justificativa: string;
       alertas: string[];
       confianca: number;
-    }>(rawText);
+    }>({
+      system:
+        'Responda apenas em JSON válido no idioma português do Brasil. Nunca sugira ou mencione preços.',
+      content: [...imageParts, { type: 'text', text: promptText }],
+      effort: 'low',
+      maxTokens: 4000,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          estado: {
+            type: 'string',
+            enum: ['padrao', 'moderado', 'pesado'],
+            description: 'Classificação técnica do estado de limpeza.',
+          },
+          justificativa: {
+            type: 'string',
+            description: 'Explicação objetiva do estado visual identificado.',
+          },
+          alertas: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Lista de alertas operacionais para a equipe.',
+          },
+          confianca: {
+            type: 'integer',
+            description:
+              'Nível de confiança de 0 a 100 baseado na qualidade e cobertura das fotos.',
+          },
+        },
+        required: ['estado', 'justificativa', 'alertas', 'confianca'],
+        additionalProperties: false,
+      },
+    });
 
     const validEstado =
       parsed.estado === 'padrao' ||
@@ -497,17 +319,11 @@ app.post('/api/analyze-photos', requireApiAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('Erro na análise de fotos:', err);
-    if (err instanceof GeminiBusyError || isRetryableGeminiBusyError(err)) {
-      return res.status(503).json({ error: AI_BUSY_MESSAGE });
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) {
+      return res.status(claudeErr.status).json(claudeErr);
     }
-    if (isAuthError(err)) {
-      return res.status(403).json({
-        error:
-          'Chave da IA sem permissão ou inválida. Verifique GEMINI_API_KEY nas configurações.',
-      });
-    }
-    const rawMsg = getErrorMessage(err);
-    if (/INVALID_ARGUMENT|Unable to process input image|image/i.test(rawMsg)) {
+    if (isClaudeBadRequest(err) && /image/i.test(getErrorMessage(err))) {
       return res.status(400).json({
         error:
           'Não foi possível processar uma das imagens enviadas. Tente enviar em formato JPG ou PNG.',
@@ -521,28 +337,12 @@ app.post('/api/analyze-photos', requireApiAuth, async (req, res) => {
 
 app.post('/api/parse-lead', requireApiAuth, async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'Chave GEMINI_API_KEY não configurada no servidor.',
-      });
-    }
-
     const { text } = req.body as { text?: string };
     if (!text || !text.trim()) {
       return res.status(400).json({
         error: 'Cole a mensagem do lead antes de preencher automaticamente.',
       });
     }
-
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
 
     const promptText = [
       'Extraia os dados do lead para limpeza residencial (CT, EUA). Não invente dados nem preços.',
@@ -551,80 +351,63 @@ app.post('/api/parse-lead', requireApiAuth, async (req, res) => {
       text.trim(),
     ].join('\n');
 
-    const response = await generateWithRetryAndFallback(
-      ai,
-      {
-        contents: promptText,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          systemInstruction:
-            'Retorne apenas JSON válido no schema. Nunca sugira preços.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            nome: { type: Type.STRING },
-            telefone: { type: Type.STRING },
-            email: { type: Type.STRING },
-            zip_code: { type: Type.STRING },
-            cidade: { type: Type.STRING },
-            data_desejada: { type: Type.STRING },
-            melhor_contato: { type: Type.STRING },
-            quartos: { type: Type.INTEGER, nullable: true },
-            banheiros: { type: Type.INTEGER, nullable: true },
-            frequencia: {
-              type: Type.STRING,
-              enum: ['semanal', 'quinzenal', 'mensal', 'unica', 'nao_informado'],
-            },
-            tipo: {
-              type: Type.STRING,
-              enum: [
-                'recorrente',
-                'deep_clean',
-                'move_in_out',
-                'visita_avulsa',
-                'nao_informado',
-              ],
-            },
-            promocao: { type: Type.BOOLEAN },
-            promocao_percentual: { type: Type.NUMBER, nullable: true },
-            promocao_nome: { type: Type.STRING },
-            observacoes: { type: Type.STRING },
+    const parsed = await askClaudeJson<Record<string, unknown>>({
+      system: 'Retorne apenas JSON válido no schema. Nunca sugira preços.',
+      content: promptText,
+      effort: 'low',
+      maxTokens: 4000,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          nome: { type: 'string' },
+          telefone: { type: 'string' },
+          email: { type: 'string' },
+          zip_code: { type: 'string' },
+          cidade: { type: 'string' },
+          data_desejada: { type: 'string' },
+          melhor_contato: { type: 'string' },
+          quartos: { type: ['integer', 'null'] },
+          banheiros: { type: ['integer', 'null'] },
+          frequencia: {
+            type: 'string',
+            enum: ['semanal', 'quinzenal', 'mensal', 'unica', 'nao_informado'],
           },
-          required: [
-            'nome',
-            'telefone',
-            'email',
-            'zip_code',
-            'cidade',
-            'data_desejada',
-            'melhor_contato',
-            'quartos',
-            'banheiros',
-            'frequencia',
-            'tipo',
-            'promocao',
-            'promocao_percentual',
-            'promocao_nome',
-            'observacoes',
-          ],
+          tipo: {
+            type: 'string',
+            enum: [
+              'recorrente',
+              'deep_clean',
+              'move_in_out',
+              'visita_avulsa',
+              'nao_informado',
+            ],
           },
+          promocao: { type: 'boolean' },
+          promocao_percentual: { type: ['number', 'null'] },
+          promocao_nome: { type: 'string' },
+          observacoes: { type: 'string' },
         },
+        required: [
+          'nome',
+          'telefone',
+          'email',
+          'zip_code',
+          'cidade',
+          'data_desejada',
+          'melhor_contato',
+          'quartos',
+          'banheiros',
+          'frequencia',
+          'tipo',
+          'promocao',
+          'promocao_percentual',
+          'promocao_nome',
+          'observacoes',
+        ],
+        additionalProperties: false,
       },
-      {
-        primary: FALLBACK_GEMINI_MODEL,
-        fallback: PRIMARY_GEMINI_MODEL,
-      }
-    );
+    });
 
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      return res.status(502).json({
-        error: 'Resposta vazia ao interpretar a mensagem. Tente novamente.',
-      });
-    }
-
-    const parsed = parseJsonSafely<Record<string, unknown>>(rawText);
     const cleanOptionalText = (val: unknown): string => {
       if (typeof val !== 'string') return '';
       const trimmed = val.trim();
@@ -648,14 +431,9 @@ app.post('/api/parse-lead', requireApiAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('Erro ao interpretar mensagem do lead:', err);
-    if (err instanceof GeminiBusyError || isRetryableGeminiBusyError(err)) {
-      return res.status(503).json({ error: AI_BUSY_MESSAGE });
-    }
-    if (isAuthError(err)) {
-      return res.status(403).json({
-        error:
-          'Chave da IA sem permissão ou inválida. Verifique GEMINI_API_KEY nas configurações.',
-      });
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) {
+      return res.status(claudeErr.status).json(claudeErr);
     }
     return res.status(500).json({
       error: 'Erro interno ao interpretar a mensagem do lead com a IA.',
@@ -1187,13 +965,6 @@ function resolvePricingContextForPrompt(body: NegotiationMessageRequestBody) {
 
 app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'Chave GEMINI_API_KEY não configurada no servidor.',
-      });
-    }
-
     const body = (req.body || {}) as NegotiationMessageRequestBody;
     const clientName = typeof body.clientName === 'string' ? body.clientName.trim().slice(0, 120) : '';
     const firstName = clientName.split(/\s+/)[0] || '';
@@ -1312,51 +1083,32 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
         : 'REGRA DE PREÇO: Só cite preço se for primeiro envio ou se houver concessão ativa com valor exato e data limite (mantendo preço inicial separado do preço recorrente por visita).',
     ].join('\n');
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const response = await generateWithRetryAndFallback(ai, {
-      contents: promptText,
-      config: {
-        systemInstruction:
-          'Você escreve mensagens comerciais curtas e naturais em inglês americano para a Dany Clean Pro, com tradução fiel em português brasileiro. Só afirme fatos que constam em FATOS DA EMPRESA. Nunca prometa retorno gratuito em 24h nem garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Responda apenas JSON válido até 60 palavras.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            english: {
-              type: Type.STRING,
-              description:
-                'Mensagem em inglês americano, até 60 palavras, respeitando preço inicial vs recorrente e verificação real da agenda.',
-            },
-            portuguese: {
-              type: Type.STRING,
-              description:
-                'Tradução fiel da mensagem em português brasileiro.',
-            },
-          },
-          required: ['english', 'portuguese'],
-        },
-      },
-    });
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      return res.status(502).json({
-        error: 'Resposta vazia ao gerar mensagem de negociação.',
-      });
-    }
-
-    const parsed = parseJsonSafely<{
+    const parsed = await askClaudeJson<{
       english?: string;
       portuguese?: string;
-    }>(rawText);
+    }>({
+      system:
+        'Você escreve mensagens comerciais curtas e naturais em inglês americano para a Dany Clean Pro, com tradução fiel em português brasileiro. Só afirme fatos que constam em FATOS DA EMPRESA. Nunca prometa retorno gratuito em 24h nem garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Responda apenas JSON válido até 60 palavras.',
+      content: promptText,
+      effort: 'medium',
+      maxTokens: 8000,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          english: {
+            type: 'string',
+            description:
+              'Mensagem em inglês americano, até 60 palavras, respeitando preço inicial vs recorrente e verificação real da agenda.',
+          },
+          portuguese: {
+            type: 'string',
+            description: 'Tradução fiel da mensagem em português brasileiro.',
+          },
+        },
+        required: ['english', 'portuguese'],
+        additionalProperties: false,
+      },
+    });
 
     const safeEn = stripUnapprovedReturnPromises(parsed.english ?? '', false);
     const safePt = stripUnapprovedReturnPromises(parsed.portuguese ?? '', true);
@@ -1426,8 +1178,9 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
     });
   } catch (err) {
     console.error('Erro ao gerar mensagem de negociação:', err);
-    if (err instanceof GeminiBusyError || isRetryableGeminiBusyError(err)) {
-      return res.status(503).json({ error: AI_BUSY_MESSAGE });
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) {
+      return res.status(claudeErr.status).json(claudeErr);
     }
     const message =
       err instanceof Error
@@ -1445,6 +1198,10 @@ interface CopilotHistoryTurnInput {
 }
 
 interface CopilotRequestBody extends NegotiationMessageRequestBody {
+  /** 'sms' quando a resposta sai direto por SMS pelo Twilio. */
+  channel?: string;
+  /** true quando o SMS veio de um número sem lead na calculadora. */
+  unknownContact?: boolean;
   clientMessage?: string;
   origin?: string;
   adCode?: string;
@@ -1454,13 +1211,6 @@ interface CopilotRequestBody extends NegotiationMessageRequestBody {
 
 app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'Chave GEMINI_API_KEY não configurada no servidor.',
-      });
-    }
-
     const body = (req.body || {}) as CopilotRequestBody;
     const clientMessage =
       typeof body.clientMessage === 'string' ? body.clientMessage.trim().slice(0, 3000) : '';
@@ -1491,7 +1241,17 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       Boolean(body.calendarVerified) && verifiedSlotsEn.length > 0;
     const verifiedSlotsLabelEn = verifiedSlotsEn.slice(0, 2).join(' or ');
 
-    const pricingCtx = resolvePricingContextForPrompt(body);
+    const unknownContact = body.unknownContact === true;
+    const pricingCtxRaw = resolvePricingContextForPrompt(body);
+    const pricingCtx = unknownContact
+      ? {
+          ...pricingCtxRaw,
+          isRecurring: false,
+          recurringStatus: 'not_applicable' as const,
+          priceSummaryText:
+            '- Preço: AINDA NÃO EXISTE ORÇAMENTO para este número (contato novo, sem lead na calculadora). PROIBIDO citar qualquer valor em dólar. Se a cliente pedir preço, peça de forma simples o que falta para orçar (quartos, banheiros e cidade ou ZIP) e diga que a Dani manda o valor exato.',
+        }
+      : pricingCtxRaw;
 
     const prevMsgs = Array.isArray(body.previousOutboundMessages)
       ? body.previousOutboundMessages
@@ -1527,7 +1287,9 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
         ? Math.round(body.twoHourPackagePrice)
         : 140;
 
-    const concessionRule = body.concession
+    const concessionRule = unknownContact
+      ? 'REGRA DO MOTOR: Contato sem orçamento na calculadora. PROIBIDO citar preço, desconto, abatimento ou brinde.'
+      : body.concession
       ? [
           `CONCESSÃO PERMITIDA PELO MOTOR DE REGRAS (${body.concession.type}): ${body.concession.description}.`,
           `Valor exato: $${body.concession.discountAmountDollar}${body.concession.proposedFinalPrice ? ` (preço final: $${body.concession.proposedFinalPrice})` : ''}.`,
@@ -1618,6 +1380,9 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       closingInstruction,
       '',
       'REGRAS ADICIONAIS:',
+      body.channel === 'sms'
+        ? '- CANAL: esta resposta sai por SMS para o celular da cliente. Texto puro, sem emoji, sem markdown, sem links inventados, sem assinatura longa.'
+        : '',
       '- Nunca listar o catálogo nem oferecer outros espaços, extras ou serviços que a cliente não perguntou.',
       '- Usar o primeiro nome da cliente e um detalhe concreto do que ela escreveu.',
       '- Não repetir preço já enviado (se priceAlreadySent = SIM), a não ser que a cliente pergunte pelo preço agora (ou se estiver em "Aguardando fotos" e ela enviou fotos/pediu valor exato). Quando citar preço recorrente, mantenha o valor inicial separado do valor por visita recorrente.',
@@ -1638,71 +1403,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       .filter(Boolean)
       .join('\n');
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const response = await generateWithRetryAndFallback(ai, {
-      contents: promptText,
-      config: {
-        systemInstruction:
-          'Responda estritamente no JSON especificado. Só use fatos de FATOS DA EMPRESA; se não estiver lá, marque needsDaniConfirmation=true e não gere resposta. Nunca prometa retorno gratuito em 24h ou garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Máximo 60 palavras.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            needsDaniConfirmation: { type: Type.BOOLEAN },
-            confirmWithDaniReasonPt: { type: Type.STRING },
-            clientMessagePt: { type: Type.STRING },
-            realIntentPt: { type: Type.STRING },
-            identifiedObjection: {
-              type: Type.STRING,
-              enum: [
-                'caro',
-                'marido_esposa',
-                'comparando_precos',
-                'eu_te_aviso',
-                'tem_avaliacoes',
-                'quanto_por_hora',
-                'ja_tenho_alguem',
-                'procurando_emprego',
-                'fora_da_area',
-                'duvida_sem_objeccao',
-              ],
-            },
-            recommendedStrategyPt: { type: Type.STRING },
-            nextMoveHintPt: { type: Type.STRING },
-            replyEnglish: { type: Type.STRING },
-            replyPortuguese: { type: Type.STRING },
-          },
-          required: [
-            'needsDaniConfirmation',
-            'confirmWithDaniReasonPt',
-            'clientMessagePt',
-            'realIntentPt',
-            'identifiedObjection',
-            'recommendedStrategyPt',
-            'nextMoveHintPt',
-            'replyEnglish',
-            'replyPortuguese',
-          ],
-        },
-      },
-    });
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      return res.status(502).json({
-        error: 'Resposta vazia do Copiloto. Tente novamente.',
-      });
-    }
-
-    const parsed = parseJsonSafely<{
+    const parsed = await askClaudeJson<{
       needsDaniConfirmation?: boolean;
       confirmWithDaniReasonPt?: string;
       clientMessagePt?: string;
@@ -1712,7 +1413,53 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       nextMoveHintPt?: string;
       replyEnglish?: string;
       replyPortuguese?: string;
-    }>(rawText);
+    }>({
+      system:
+        'Responda estritamente no JSON especificado. Só use fatos de FATOS DA EMPRESA; se não estiver lá, marque needsDaniConfirmation=true e não gere resposta. Nunca prometa retorno gratuito em 24h ou garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Máximo 60 palavras.',
+      content: promptText,
+      effort: 'medium',
+      maxTokens: 8000,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          needsDaniConfirmation: { type: 'boolean' },
+          confirmWithDaniReasonPt: { type: 'string' },
+          clientMessagePt: { type: 'string' },
+          realIntentPt: { type: 'string' },
+          identifiedObjection: {
+            type: 'string',
+            enum: [
+              'caro',
+              'marido_esposa',
+              'comparando_precos',
+              'eu_te_aviso',
+              'tem_avaliacoes',
+              'quanto_por_hora',
+              'ja_tenho_alguem',
+              'procurando_emprego',
+              'fora_da_area',
+              'duvida_sem_objeccao',
+            ],
+          },
+          recommendedStrategyPt: { type: 'string' },
+          nextMoveHintPt: { type: 'string' },
+          replyEnglish: { type: 'string' },
+          replyPortuguese: { type: 'string' },
+        },
+        required: [
+          'needsDaniConfirmation',
+          'confirmWithDaniReasonPt',
+          'clientMessagePt',
+          'realIntentPt',
+          'identifiedObjection',
+          'recommendedStrategyPt',
+          'nextMoveHintPt',
+          'replyEnglish',
+          'replyPortuguese',
+        ],
+        additionalProperties: false,
+      },
+    });
 
     let needsDaniConfirmation = Boolean(parsed.needsDaniConfirmation);
     let confirmWithDaniReasonPt = (parsed.confirmWithDaniReasonPt ?? '').trim();
@@ -1739,6 +1486,16 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
           confirmWithDaniReasonPt ||
           'Este lead não tem preço por visita recorrente calculado com segurança. Confirme o valor recorrente com a Dani antes de enviar.';
       }
+    }
+
+    if (
+      !needsDaniConfirmation &&
+      unknownContact &&
+      /\$\s*\d/.test(parsed.replyEnglish ?? '')
+    ) {
+      needsDaniConfirmation = true;
+      confirmWithDaniReasonPt =
+        'Este número ainda não tem orçamento na calculadora. Monte o orçamento antes de falar de preço.';
     }
 
     const safeReplyEn = needsDaniConfirmation
@@ -1803,8 +1560,9 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('Erro no Copiloto:', err);
-    if (err instanceof GeminiBusyError || isRetryableGeminiBusyError(err)) {
-      return res.status(503).json({ error: AI_BUSY_MESSAGE });
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) {
+      return res.status(claudeErr.status).json(claudeErr);
     }
     const message =
       err instanceof Error ? err.message : 'Erro interno no Copiloto.';
@@ -1813,7 +1571,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
 });
 
 // ==========================================
-// Google Maps Platform + Gemini Maps Grounding
+// Google Maps Platform + resumo da região pelo Claude
 // ==========================================
 const GMP_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 
@@ -2159,7 +1917,7 @@ app.post('/api/maps/lead-context', requireApiAuth, async (req, res) => {
 
     if (!mapsApiKey) {
       mapsError =
-        'Chave GOOGLE_MAPS_API_KEY não encontrada no servidor. O resumo com Maps Grounding foi consultado via Gemini.';
+        'Chave GOOGLE_MAPS_API_KEY não encontrada no servidor. O resumo da região é feito pelo Claude.';
     } else {
       try {
         const [baseGeo, leadGeo] = await Promise.all([
@@ -2192,8 +1950,7 @@ app.post('/api/maps/lead-context', requireApiAuth, async (req, res) => {
       }
     }
 
-    // Gemini Maps Grounding (gemini-4-hydrogen com googleMaps tool)
-    const geminiKey = process.env.GEMINI_API_KEY;
+    // Resumo da região pelo Claude, com pesquisa na web (fontes citadas).
     let groundingSummaryPt = '';
     const groundingSources: Array<{
       title: string;
@@ -2201,127 +1958,89 @@ app.post('/api/maps/lead-context', requireApiAuth, async (req, res) => {
       reviewSnippets?: string[];
     }> = [];
 
-    if (geminiKey) {
-      const ai = new GoogleGenAI({
-        apiKey: geminiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      const retrievalLatLng =
-        leadLat !== null && leadLng !== null
-          ? { latitude: leadLat, longitude: leadLng }
-          : body.userLatLng &&
-            typeof body.userLatLng.latitude === 'number' &&
-            typeof body.userLatLng.longitude === 'number'
-          ? {
-              latitude: body.userLatLng.latitude,
-              longitude: body.userLatLng.longitude,
-            }
-          : undefined;
-
+    if (isClaudeConfigured()) {
       const groundingPrompt = [
         `Forneça um resumo objetivo em português brasileiro (2 a 3 frases curtas) para uma equipe de limpeza residencial que vai atender um imóvel em "${leadAddressFormatted}".`,
         `Inclua: (1) perfil geral da região/bairro em Connecticut, (2) principais vias de acesso a partir de ${baseAddressFormatted} (ex.: I-95, Route 15/Merritt Pkwy, Route 7, etc. se aplicável) e (3) ponto de referência ou atenção prática sobre deslocamento/estacionamento.`,
-        'Não invente valores em dólar nem promessas comerciais. Seja direto e factual.',
-      ].join('\n');
-
-      const config: Parameters<
-        GoogleGenAI['models']['generateContent']
-      >[0]['config'] = {
-        tools: [{ googleMaps: {} }],
-        ...(retrievalLatLng
-          ? {
-              toolConfig: {
-                retrievalConfig: {
-                  latLng: retrievalLatLng,
-                },
-              },
-            }
-          : {}),
-      };
+        distanceMiles !== null && durationMinutes !== null
+          ? `Dado já calculado pelo Google Maps (use como verdade, não recalcule): ${distanceMiles} milhas, cerca de ${durationMinutes} minutos de carro.`
+          : '',
+        'Não invente valores em dólar nem promessas comerciais. Seja direto e factual. Responda só com o resumo, sem títulos nem listas.',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       try {
-        const groundingResp = await generateWithRetryAndFallback(
-          ai,
-          {
-            contents: groundingPrompt,
-            config,
-          },
-          {
-            primary: PRIMARY_GEMINI_MODEL,
-            fallback: FALLBACK_GEMINI_MODEL,
-          }
-        );
+        const groundingResp = await askClaude({
+          system:
+            'Você ajuda a equipe da Dany Clean Pro (limpeza residencial em Connecticut) a se preparar para visitas. Use a pesquisa na web só quando precisar confirmar fatos locais.',
+          content: groundingPrompt,
+          effort: 'low',
+          maxTokens: 8000,
+          tools: [
+            {
+              type: 'web_search_20260318',
+              name: 'web_search',
+              max_uses: 3,
+              user_location: {
+                type: 'approximate',
+                city: (body.leadCity || '').trim() || null,
+                region: 'Connecticut',
+                country: 'US',
+                timezone: 'America/New_York',
+              },
+            },
+          ],
+        });
 
-        groundingSummaryPt = (groundingResp.text ?? '').trim();
+        groundingSummaryPt = getResponseText(groundingResp);
 
-        const chunks =
-          (
-            groundingResp.candidates?.[0]?.groundingMetadata as
-              | {
-                  groundingChunks?: Array<{
-                    maps?: {
-                      uri?: string;
-                      title?: string;
-                      placeAnswerSources?: {
-                        reviewSnippets?: Array<
-                          | string
-                          | {
-                              title?: string;
-                              text?: string;
-                              reviewUri?: string;
-                            }
-                        >;
-                      };
-                    };
-                  }>;
-                }
-              | undefined
-          )?.groundingChunks || [];
-
+        // Fontes: primeiro as citadas no texto; se não houver, as encontradas na pesquisa.
         const seenUris = new Set<string>();
-        for (const chunk of chunks) {
-          const mapsInfo = chunk?.maps;
-          if (!mapsInfo?.uri || seenUris.has(mapsInfo.uri)) continue;
-          seenUris.add(mapsInfo.uri);
-
-          const snippetsRaw = mapsInfo.placeAnswerSources?.reviewSnippets || [];
-          const reviewSnippets = snippetsRaw
-            .map((item) => {
-              if (typeof item === 'string') return item.trim();
-              if (item && typeof item === 'object') {
-                return (item.text || item.title || '').trim();
-              }
-              return '';
-            })
-            .filter(Boolean);
-
+        const addSource = (url: string, title: string | null, snippet?: string) => {
+          if (!url || seenUris.has(url) || groundingSources.length >= 5) return;
+          seenUris.add(url);
           groundingSources.push({
-            title: (mapsInfo.title || 'Google Maps').trim(),
-            uri: mapsInfo.uri,
-            ...(reviewSnippets.length > 0 ? { reviewSnippets } : {}),
+            title: (title || url).trim(),
+            uri: url,
+            ...(snippet ? { reviewSnippets: [snippet.trim()] } : {}),
           });
+        };
+        for (const block of groundingResp.content) {
+          if (block.type !== 'text' || !block.citations) continue;
+          for (const citation of block.citations) {
+            if (citation.type === 'web_search_result_location') {
+              addSource(citation.url, citation.title, citation.cited_text);
+            }
+          }
+        }
+        if (groundingSources.length === 0) {
+          for (const block of groundingResp.content) {
+            if (block.type !== 'web_search_tool_result' || !Array.isArray(block.content)) {
+              continue;
+            }
+            for (const result of block.content) {
+              addSource(result.url, result.title);
+            }
+          }
         }
       } catch (groundingErr) {
-        const isBusy =
-          groundingErr instanceof GeminiBusyError ||
-          isRetryableGeminiBusyError(groundingErr);
+        const claudeErr = claudeErrorToHttp(groundingErr);
         console.warn(
-          'Resumo regional via Gemini Maps Grounding indisponível no momento:',
+          'Resumo regional pelo Claude indisponível no momento:',
           getErrorMessage(groundingErr)
         );
         if (!mapsError) {
           mapsError = mapsAvailable
-            ? 'Rota calculada no Google Maps. O resumo adicional da região pela IA está temporariamente ocupado — tente atualizar em instantes.'
-            : isBusy
-            ? AI_BUSY_MESSAGE
-            : 'Não foi possível carregar o contexto regional agora. Tente novamente em instantes.';
+            ? 'Rota calculada no Google Maps. O resumo adicional da região pela IA está temporariamente indisponível — tente atualizar em instantes.'
+            : claudeErr?.error ??
+              'Não foi possível carregar o contexto regional agora. Tente novamente em instantes.';
         }
       }
+    } else if (!mapsError) {
+      mapsError = mapsAvailable
+        ? 'Rota calculada no Google Maps. O resumo da região pela IA aparece quando a chave ANTHROPIC_API_KEY for configurada no servidor.'
+        : AI_NOT_CONFIGURED_MESSAGE;
     }
 
     return res.json({
@@ -2344,14 +2063,419 @@ app.post('/api/maps/lead-context', requireApiAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('Erro ao consultar contexto do Google Maps:', err);
-    if (err instanceof GeminiBusyError || isRetryableGeminiBusyError(err)) {
-      return res.status(503).json({ error: AI_BUSY_MESSAGE });
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) {
+      return res.status(claudeErr.status).json(claudeErr);
     }
     const message =
       err instanceof Error
         ? err.message
         : 'Erro ao consultar dados do Google Maps.';
     return res.status(500).json({ error: message });
+  }
+});
+
+// ==========================================================
+// Conversas por SMS (Twilio)
+// Regra do negócio: NADA sai sem o clique humano em "Enviar".
+// Credenciais SOMENTE em variáveis de ambiente (repo é público).
+// ==========================================================
+const TWILIO_API_BASE = (process.env.TWILIO_API_BASE_URL || 'https://api.twilio.com').replace(/\/+$/, '');
+const SMS_MAX_BODY_CHARS = 1200;
+const SMS_OPT_OUT_KEYWORDS = new Set([
+  'STOP',
+  'STOPALL',
+  'UNSUBSCRIBE',
+  'CANCEL',
+  'END',
+  'QUIT',
+  'OPTOUT',
+  'REVOKE',
+]);
+const SMS_OPT_IN_KEYWORDS = new Set(['START', 'YES', 'UNSTOP']);
+const SMS_HELP_KEYWORDS = new Set(['HELP', 'INFO']);
+
+function normalizeUsPhone(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  if (trimmed.startsWith('+') && digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+  return '';
+}
+
+function smsKeyword(body: string): string {
+  return (body || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+}
+
+function getTwilioConfig() {
+  const accountSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
+  const authToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
+  const apiKeySid = (process.env.TWILIO_API_KEY_SID || '').trim();
+  const apiKeySecret = (process.env.TWILIO_API_KEY_SECRET || '').trim();
+  const phoneNumber = normalizeUsPhone(process.env.TWILIO_PHONE_NUMBER || '');
+  const messagingServiceSid = (process.env.TWILIO_MESSAGING_SERVICE_SID || '').trim();
+  const useApiKey = Boolean(apiKeySid && apiKeySecret);
+  const missing: string[] = [];
+  if (!/^AC[0-9a-fA-F]{32}$/.test(accountSid)) missing.push('TWILIO_ACCOUNT_SID');
+  if (!authToken && !useApiKey) missing.push('TWILIO_AUTH_TOKEN');
+  if (!phoneNumber) missing.push('TWILIO_PHONE_NUMBER');
+  return {
+    accountSid,
+    authToken,
+    basicUser: useApiKey ? apiKeySid : accountSid,
+    basicPass: useApiKey ? apiKeySecret : authToken,
+    phoneNumber,
+    messagingServiceSid: /^MG[0-9a-fA-F]{32}$/.test(messagingServiceSid) ? messagingServiceSid : '',
+    missing,
+    configured: missing.length === 0,
+  };
+}
+
+interface TwilioMessageResource {
+  sid: string;
+  from: string;
+  to: string;
+  body: string | null;
+  direction: string;
+  status: string;
+  date_sent: string | null;
+  date_created: string | null;
+  error_code: number | null;
+  error_message?: string | null;
+  num_media?: string | null;
+}
+
+interface SmsMessageDto {
+  sid: string;
+  direction: 'in' | 'out';
+  body: string;
+  at: string;
+  status: string;
+  errorCode: number | null;
+  numMedia: number;
+}
+
+interface SmsThreadDto {
+  phone: string;
+  messages: SmsMessageDto[];
+  lastAt: string;
+  lastDirection: 'in' | 'out';
+  optedOut: boolean;
+}
+
+class TwilioApiError extends Error {
+  constructor(message: string, readonly statusCode: number, readonly twilioCode: number | null) {
+    super(message);
+    this.name = 'TwilioApiError';
+  }
+}
+
+async function twilioRequest<T>(
+  pathAndQuery: string,
+  init: { method?: 'GET' | 'POST'; form?: Record<string, string> } = {}
+): Promise<T> {
+  const cfg = getTwilioConfig();
+  const auth = Buffer.from(`${cfg.basicUser}:${cfg.basicPass}`).toString('base64');
+  const response = await fetch(`${TWILIO_API_BASE}${pathAndQuery}`, {
+    method: init.method || 'GET',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      Accept: 'application/json',
+      ...(init.form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body: init.form ? new URLSearchParams(init.form).toString() : undefined,
+    signal: AbortSignal.timeout(15_000),
+  });
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const code = typeof payload.code === 'number' ? payload.code : null;
+    const message = typeof payload.message === 'string' ? payload.message : `HTTP ${response.status}`;
+    throw new TwilioApiError(message, response.status, code);
+  }
+  return payload as T;
+}
+
+async function listTwilioMessages(filter: { To?: string; From?: string }, pageSize: number) {
+  const cfg = getTwilioConfig();
+  const query = new URLSearchParams({ ...filter, PageSize: String(pageSize) });
+  const payload = await twilioRequest<{ messages?: TwilioMessageResource[] }>(
+    `/2010-04-01/Accounts/${cfg.accountSid}/Messages.json?${query.toString()}`
+  );
+  return Array.isArray(payload.messages) ? payload.messages : [];
+}
+
+function toSmsMessageDto(m: TwilioMessageResource): SmsMessageDto {
+  const rawDate = m.date_sent || m.date_created || '';
+  const parsed = new Date(rawDate);
+  return {
+    sid: m.sid,
+    direction: m.direction === 'inbound' ? 'in' : 'out',
+    body: typeof m.body === 'string' ? m.body : '',
+    at: Number.isNaN(parsed.getTime()) ? new Date(0).toISOString() : parsed.toISOString(),
+    status: m.status || '',
+    errorCode: typeof m.error_code === 'number' ? m.error_code : null,
+    numMedia: Number(m.num_media) || 0,
+  };
+}
+
+/** Opt-out vale pela última palavra-chave STOP/START que a cliente mandou. */
+function isOptedOut(messages: SmsMessageDto[]): boolean {
+  let optedOut = false;
+  for (const m of messages) {
+    if (m.direction !== 'in') continue;
+    const kw = smsKeyword(m.body);
+    if (SMS_OPT_OUT_KEYWORDS.has(kw)) optedOut = true;
+    else if (SMS_OPT_IN_KEYWORDS.has(kw)) optedOut = false;
+  }
+  return optedOut;
+}
+
+function buildSmsThreads(resources: TwilioMessageResource[], ownNumber: string): SmsThreadDto[] {
+  const seen = new Set<string>();
+  const byPhone = new Map<string, SmsMessageDto[]>();
+  for (const r of resources) {
+    if (!r || !r.sid || seen.has(r.sid)) continue;
+    seen.add(r.sid);
+    const dto = toSmsMessageDto(r);
+    const counterpart = normalizeUsPhone(dto.direction === 'in' ? r.from : r.to);
+    if (!counterpart || counterpart === ownNumber) continue;
+    const list = byPhone.get(counterpart) || [];
+    list.push(dto);
+    byPhone.set(counterpart, list);
+  }
+  const threads: SmsThreadDto[] = [];
+  for (const [phone, list] of byPhone) {
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    const last = list[list.length - 1];
+    threads.push({
+      phone,
+      messages: list,
+      lastAt: last.at,
+      lastDirection: last.direction,
+      optedOut: isOptedOut(list),
+    });
+  }
+  threads.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  return threads;
+}
+
+let smsThreadsCache: { at: number; threads: SmsThreadDto[] } | null = null;
+const SMS_CACHE_MS = 8_000;
+let lastWebhookAt: string | null = null;
+
+async function loadSmsThreads(force = false): Promise<SmsThreadDto[]> {
+  if (!force && smsThreadsCache && Date.now() - smsThreadsCache.at < SMS_CACHE_MS) {
+    return smsThreadsCache.threads;
+  }
+  const cfg = getTwilioConfig();
+  const [inbound, outbound] = await Promise.all([
+    listTwilioMessages({ To: cfg.phoneNumber }, 200),
+    listTwilioMessages({ From: cfg.phoneNumber }, 200),
+  ]);
+  const threads = buildSmsThreads([...inbound, ...outbound], cfg.phoneNumber);
+  smsThreadsCache = { at: Date.now(), threads };
+  return threads;
+}
+
+function describeTwilioError(err: unknown): { status: number; message: string } {
+  if (err instanceof TwilioApiError) {
+    if (err.twilioCode === 21610) {
+      return { status: 409, message: 'Esta cliente pediu para não receber SMS (STOP). O envio foi bloqueado pelo Twilio.' };
+    }
+    if (err.statusCode === 401 || err.statusCode === 403) {
+      return { status: 500, message: 'O Twilio recusou as credenciais do servidor. Confira TWILIO_ACCOUNT_SID e TWILIO_AUTH_TOKEN.' };
+    }
+    if (err.twilioCode === 21211 || err.twilioCode === 21614) {
+      return { status: 400, message: 'Número de celular inválido ou que não recebe SMS.' };
+    }
+    return { status: 502, message: `Twilio: ${err.message}${err.twilioCode ? ` (código ${err.twilioCode})` : ''}` };
+  }
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return { status: 504, message: 'O Twilio demorou para responder. Tente de novo.' };
+  }
+  return { status: 500, message: err instanceof Error ? err.message : 'Erro ao falar com o Twilio.' };
+}
+
+function computeTwilioSignature(authToken: string, url: string, params: Record<string, unknown>): string {
+  const data = Object.keys(params)
+    .sort()
+    .reduce((acc, key) => {
+      const value = params[key];
+      if (Array.isArray(value)) {
+        return acc + [...value].map(String).sort().map((v) => key + v).join('');
+      }
+      return acc + key + (value === undefined || value === null ? '' : String(value));
+    }, url);
+  return crypto.createHmac('sha1', authToken).update(Buffer.from(data, 'utf-8')).digest('base64');
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+/** Valida X-Twilio-Signature. Testa a URL com e sem a porta padrão, como a biblioteca oficial. */
+function isValidTwilioRequest(req: Request, authToken: string): boolean {
+  const signature = req.header('X-Twilio-Signature') || '';
+  if (!signature || !authToken) return false;
+  const configuredUrl = (process.env.TWILIO_WEBHOOK_URL || '').trim();
+  const baseUrl = configuredUrl || `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+  const candidates = new Set<string>([baseUrl]);
+  try {
+    const parsed = new URL(baseUrl);
+    const defaultPort = parsed.protocol === 'https:' ? '443' : '80';
+    if (parsed.port) {
+      parsed.port = '';
+      candidates.add(parsed.toString());
+    } else {
+      candidates.add(`${parsed.protocol}//${parsed.hostname}:${defaultPort}${parsed.pathname}${parsed.search}`);
+    }
+  } catch {
+    // URL inválida: fica só com a original
+  }
+  const params = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  for (const url of candidates) {
+    if (safeEqual(computeTwilioSignature(authToken, url, params), signature)) return true;
+  }
+  return false;
+}
+
+// Webhook do Twilio (SMS recebido). Não responde nada à cliente:
+// STOP/START/HELP já são respondidos automaticamente pelo Twilio.
+app.post('/api/sms', (req, res) => {
+  const cfg = getTwilioConfig();
+  if (!cfg.authToken) {
+    return res.status(503).type('text/plain').send('SMS webhook not configured');
+  }
+  if (!isValidTwilioRequest(req, cfg.authToken)) {
+    console.warn('Webhook /api/sms recusado: assinatura X-Twilio-Signature inválida.');
+    return res.status(403).type('text/plain').send('Invalid signature');
+  }
+  const from = normalizeUsPhone((req.body as Record<string, unknown>)?.From);
+  const keyword = smsKeyword(String((req.body as Record<string, unknown>)?.Body || ''));
+  lastWebhookAt = new Date().toISOString();
+  smsThreadsCache = null;
+  console.log(
+    `SMS recebido de ***${from.slice(-4)}${
+      SMS_OPT_OUT_KEYWORDS.has(keyword)
+        ? ' (STOP: opt-out)'
+        : SMS_OPT_IN_KEYWORDS.has(keyword)
+        ? ' (START: opt-in)'
+        : SMS_HELP_KEYWORDS.has(keyword)
+        ? ' (HELP)'
+        : ''
+    }`
+  );
+  return res
+    .status(200)
+    .type('text/xml')
+    .send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+});
+
+app.get('/api/sms/status', requireApiAuth, (req, res) => {
+  const cfg = getTwilioConfig();
+  return res.json({
+    twilioConfigured: cfg.configured,
+    missing: cfg.missing,
+    phoneLast4: cfg.phoneNumber ? cfg.phoneNumber.slice(-4) : '',
+    sendsVia: cfg.messagingServiceSid ? 'messaging_service' : 'phone_number',
+    webhookSignatureCheck: Boolean(cfg.authToken),
+    suggestedWebhookUrl:
+      (process.env.TWILIO_WEBHOOK_URL || '').trim() || `${req.protocol}://${req.get('host')}/api/sms`,
+    lastWebhookAt,
+    claudeConfigured: isClaudeConfigured(),
+    claudeModel: CLAUDE_MODEL,
+  });
+});
+
+app.get('/api/sms/threads', requireApiAuth, async (req, res) => {
+  const cfg = getTwilioConfig();
+  if (!cfg.configured) {
+    return res.json({ configured: false, missing: cfg.missing, threads: [] });
+  }
+  try {
+    const threads = await loadSmsThreads(req.query.refresh === '1');
+    return res.json({ configured: true, missing: [], threads, fetchedAt: new Date().toISOString() });
+  } catch (err) {
+    console.error('Erro ao ler SMS do Twilio:', err);
+    const info = describeTwilioError(err);
+    return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// Idempotência: um mesmo clique (clientRequestId) nunca gera dois SMS.
+const smsSendResults = new Map<string, { at: number; payload: Record<string, unknown> }>();
+
+app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const cfg = getTwilioConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({
+      error: `O envio por SMS ainda não está ligado no servidor. Falta configurar: ${cfg.missing.join(', ')}.`,
+    });
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  if (body.humanConfirmed !== true) {
+    return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa (botão Enviar).' });
+  }
+  const to = normalizeUsPhone(body.to);
+  if (!to || to === cfg.phoneNumber) {
+    return res.status(400).json({ error: 'Número da cliente inválido.' });
+  }
+  const text = typeof body.body === 'string' ? body.body.replace(/\r\n/g, '\n').trim() : '';
+  if (!text) {
+    return res.status(400).json({ error: 'A mensagem está vazia.' });
+  }
+  if (text.length > SMS_MAX_BODY_CHARS) {
+    return res.status(400).json({ error: `Mensagem longa demais (máximo ${SMS_MAX_BODY_CHARS} caracteres).` });
+  }
+  const requestId =
+    typeof body.clientRequestId === 'string' ? body.clientRequestId.slice(0, 80) : '';
+  const now = Date.now();
+  for (const [key, entry] of smsSendResults) {
+    if (now - entry.at > 10 * 60_000) smsSendResults.delete(key);
+  }
+  if (requestId && smsSendResults.has(requestId)) {
+    return res.json({ ...smsSendResults.get(requestId)!.payload, duplicate: true });
+  }
+
+  try {
+    // Confere opt-out com o histórico mais recente desta cliente antes de enviar.
+    const recentFromClient = await listTwilioMessages({ From: to, To: cfg.phoneNumber }, 50);
+    const recentDtos = recentFromClient.map(toSmsMessageDto).sort((a, b) => a.at.localeCompare(b.at));
+    if (isOptedOut(recentDtos)) {
+      return res.status(409).json({
+        error: 'Esta cliente respondeu STOP e não quer mais receber SMS. Envio bloqueado.',
+        optedOut: true,
+      });
+    }
+
+    const form: Record<string, string> = { To: to, Body: text };
+    if (cfg.messagingServiceSid) form.MessagingServiceSid = cfg.messagingServiceSid;
+    else form.From = cfg.phoneNumber;
+    const sent = await twilioRequest<TwilioMessageResource>(
+      `/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`,
+      { method: 'POST', form }
+    );
+    smsThreadsCache = null;
+    const payload = {
+      ok: true,
+      message: {
+        ...toSmsMessageDto({ ...sent, direction: sent.direction || 'outbound-api' }),
+        at: new Date().toISOString(),
+      },
+    };
+    if (requestId) smsSendResults.set(requestId, { at: now, payload });
+    console.log(
+      `SMS enviado para ***${to.slice(-4)} por ${req.authenticatedUser?.email || 'usuário'} (${sent.sid})`
+    );
+    return res.json(payload);
+  } catch (err) {
+    console.error('Erro ao enviar SMS:', err);
+    const info = describeTwilioError(err);
+    return res.status(info.status).json({ error: info.message });
   }
 });
 

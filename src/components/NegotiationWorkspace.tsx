@@ -136,7 +136,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
   const [concessionError, setConcessionError] = useState<string | null>(null);
   const [concessionSavedNotice, setConcessionSavedNotice] = useState(false);
 
-  // Estado do gerador Gemini (Follow-ups proativos)
+  // Estado do gerador com IA (Claude) (Follow-ups proativos)
   const [englishMsg, setEnglishMsg] = useState(
     lead.lastGeneratedMessage?.english ?? ''
   );
@@ -937,7 +937,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
         }
       />
 
-      {/* Mapa, rota e contexto da região (Google Maps + Gemini Maps Grounding) */}
+      {/* Mapa, rota e contexto da região (Google Maps + resumo do Claude) */}
       <LeadMapsPanel
         mapsApiKey={mapsApiKey}
         baseLocation={config.serviceBaseLocation}
@@ -1409,7 +1409,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
         )}
       </section>
 
-      {/* Gerador de Mensagem (Gemini) + Checagem antes de copiar */}
+      {/* Gerador de Mensagem (Claude) + Checagem antes de copiar */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>

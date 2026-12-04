@@ -15,6 +15,7 @@ import {
   Download,
   LogOut,
   MessageSquare,
+  MessageSquareText,
   Plus,
   RefreshCw,
   Settings,
@@ -36,6 +37,8 @@ import { SmartScheduleSuggestions } from './components/SmartScheduleSuggestions'
 import { PhotoAnalysisLayer } from './components/PhotoAnalysisLayer';
 import { PricingEngineLayer } from './components/PricingEngineLayer';
 import { SettingsView } from './components/SettingsView';
+import { SmsInboxView } from './components/SmsInboxView';
+import { useSmsInbox } from './hooks/useSmsInbox';
 import {
   AiPhotoAnalysis,
   FrequencyType,
@@ -126,6 +129,7 @@ type ActiveTab =
   | 'negociacao'
   | 'agenda'
   | 'painel'
+  | 'conversas'
   | 'configuracoes';
 
 export default function App() {
@@ -408,6 +412,9 @@ export default function App() {
       active = false;
     };
   }, [authStatus.authenticated, mapsApiKey]);
+
+  // Conversas SMS (Twilio): lê do servidor; atualiza mais rápido com a tela aberta.
+  const smsInbox = useSmsInbox(authStatus.authenticated, activeTab === 'conversas');
 
   useEffect(() => {
     saveQuoteHistory(history);
@@ -1046,14 +1053,14 @@ export default function App() {
     setParseLeadSummary(null);
     setParseSourceBadge(null);
 
-    // 1. Leitura local instantânea no navegador (sem chamar Gemini)
+    // 1. Leitura local instantânea no navegador (sem chamar a IA)
     const localResult = parseLeadLocally(leadPasteText);
     if (localResult.matchedFieldsCount >= 3) {
       applyParsedLeadPayload(localResult.payload, 'Lido em 0,1 s');
       return;
     }
 
-    // 2. Fallback para Gemini Flash-Lite (sem thinking) apenas para texto livre (< 3 campos locais)
+    // 2. Fallback para o Claude apenas para texto livre (< 3 campos locais)
     setIsParsingLead(true);
     try {
       const response = await apiFetch('/api/parse-lead', {
@@ -1572,6 +1579,10 @@ export default function App() {
       title: 'Google Agenda',
       subtitle: 'Horários sincronizados e agendamento direto de limpezas.',
     },
+    conversas: {
+      title: 'Conversas SMS',
+      subtitle: 'Mensagens das clientes, resposta sugerida pelo Claude e envio só com o seu clique.',
+    },
     painel: {
       title: 'Painel e Histórico',
       subtitle: 'Desempenho comercial, conversões e lista completa de leads.',
@@ -1617,6 +1628,14 @@ export default function App() {
       icon: Calendar,
       statusLabel: calendarToken ? 'Ativa' : undefined,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('agenda')),
+    },
+    {
+      id: 'conversas',
+      label: 'Conversas SMS',
+      mobileLabel: 'SMS',
+      icon: MessageSquareText,
+      badgeCount: smsInbox.totalUnread,
+      onSelect: () => runWithSettingsGuard(() => setActiveTab('conversas')),
     },
     {
       id: 'painel',
@@ -2065,6 +2084,24 @@ export default function App() {
           </ErrorBoundary>
         )}
 
+        {activeTab === 'conversas' && (
+          <ErrorBoundary
+            scopeLabel="as Conversas SMS"
+            onResetScope={() => setActiveTab('calculadora')}
+          >
+            <SmsInboxView
+              inbox={smsInbox}
+              leads={history}
+              config={config}
+              onUpdateLead={handleUpdateNegotiationLead}
+              onOpenLead={(leadId) => {
+                setSelectedNegotiationLeadId(leadId);
+                setActiveTab('negociacao');
+              }}
+            />
+          </ErrorBoundary>
+        )}
+
         {activeTab === 'painel' && (
           <ErrorBoundary
             scopeLabel="o Painel e Histórico"
@@ -2105,7 +2142,7 @@ export default function App() {
           aria-label="Navegação móvel"
           className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
+          <div className="grid grid-cols-6 h-16 max-w-xl mx-auto px-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;

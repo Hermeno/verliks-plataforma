@@ -10,30 +10,27 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import {
-  COPILOT_OBJECTION_LABELS,
-  FREQUENCY_LABELS,
-  SERVICE_TYPE_LABELS,
-} from '../data/defaultPricing';
+import { COPILOT_OBJECTION_LABELS } from '../data/defaultPricing';
 import {
   ConcessionRecord,
   CopilotAnalysisResult,
   LeadInteractionEntry,
   LeadQuoteRecord,
-  NegotiationStage,
-  ObjectionType,
   PricingConfig,
 } from '../types/pricing';
 import { apiFetch } from '../utils/apiClient';
+import {
+  applySentReplyToLead,
+  buildCopilotRequestBody,
+  CopilotApiPayload,
+  toCopilotResult,
+} from '../utils/copilotRequest';
 import { resolveDateOptionsForCity } from '../utils/dateOptions';
 import { CalendarAvailabilityResult } from '../utils/googleCalendarApi';
-import { isCityInServedList } from '../utils/messageBuilder';
 import {
   checkNameMismatch,
   formatDateBr,
-  formatDateEnShort,
   getLocalDateString,
-  getNextFollowUpAfterStep,
   validateNegotiationCompliance,
   validatePortugueseCompliance,
 } from '../utils/negotiationEngine';
@@ -212,60 +209,26 @@ export const ConversationThreadPanel: React.FC<ConversationThreadPanelProps> = (
       const response = await apiFetch('/api/copilot-reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientMessage: copilotClientInput.trim(),
-          clientName: lead.clientName,
-          origin: lead.origin || '',
-          adCode: lead.adCode || '',
-          city: lead.city,
-          cityAlreadyServed: isCityInServedList(lead.city, config.servedCities),
-          cityWeekdayForProof: resolvedDates.proofWeekdayEn,
-          dayOption1: resolvedDates.dates[0].en,
-          dayOption2: resolvedDates.dates[1].en,
-          calendarVerified,
-          verifiedSlotsEn: calendarVerified
-            ? calendarAvailability?.verifiedSlots.map((s) => s.en) ?? []
-            : [],
-          verifiedSlotsPt: calendarVerified
-            ? calendarAvailability?.verifiedSlots.map((s) => s.pt) ?? []
-            : [],
-          companyFacts: config.companyFacts,
-          houseLabel: lead.effectiveHouseLabel || lead.houseLabel,
-          serviceType: SERVICE_TYPE_LABELS[lead.serviceType],
-          isRecurring: pricing.isRecurring,
-          frequency: lead.frequency ? FREQUENCY_LABELS[lead.frequency] : null,
-          desiredDate: lead.desiredDate,
-          notes: lead.notes,
-          stage: lead.stage,
-          followUpStep: lead.followUpStep,
-          priceAlreadySent: lead.priceAlreadySent,
-          finalPricePrimary: pricing.initialFinalPrice,
-          finalPriceRecurring: pricing.recurringFinalPrice,
-          recurringPriceStatus: pricing.recurringStatus,
-          idealPrice,
-          competitivePrice,
-          minimumPrice,
-          twoHourPackagePrice: config.negotiation.twoHourPackagePrice,
-          previousOutboundMessages,
-          conversationHistory: chronologicalTurns.map((t) => ({
-            createdAt: t.createdAt,
-            clientMessageEn: t.clientMessageEn,
-            sentReplyEn: t.sentReplyEn,
-            objection: t.objection,
-          })),
-          concessionAlreadyUsedByClient: Boolean(existingClientConcession),
-          concession: lead.concession
-            ? {
-                ...lead.concession,
-                deadlineDate: formatDateEnShort(lead.concession.deadlineDate),
-              }
-            : null,
-        }),
+        body: JSON.stringify(
+          buildCopilotRequestBody({
+            lead,
+            config,
+            pricing,
+            clientMessage: copilotClientInput,
+            conversationHistory: chronologicalTurns,
+            previousOutboundMessages,
+            calendarAvailability,
+            existingClientConcession,
+            idealPrice,
+            competitivePrice,
+            minimumPrice,
+          })
+        ),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as Partial<
-        CopilotAnalysisResult
-      > & { error?: string };
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as CopilotApiPayload;
 
       if (
         !response.ok ||
@@ -276,26 +239,7 @@ export const ConversationThreadPanel: React.FC<ConversationThreadPanelProps> = (
         );
       }
 
-      const needsConfirmation = Boolean(payload.needsDaniConfirmation);
-
-      const fullResult: CopilotAnalysisResult = {
-        clientMessageEn: copilotClientInput.trim(),
-        clientMessagePt: (payload.clientMessagePt ?? '').trim(),
-        realIntentPt: (payload.realIntentPt ?? '').trim(),
-        identifiedObjection:
-          payload.identifiedObjection || 'duvida_sem_objeccao',
-        recommendedStrategyPt: (payload.recommendedStrategyPt ?? '').trim(),
-        nextMoveHintPt: (payload.nextMoveHintPt ?? '').trim(),
-        replyEnglish: needsConfirmation
-          ? ''
-          : (payload.replyEnglish ?? '').trim(),
-        replyPortuguese: needsConfirmation
-          ? ''
-          : (payload.replyPortuguese ?? '').trim(),
-        needsDaniConfirmation: needsConfirmation,
-        confirmWithDaniReasonPt: (payload.confirmWithDaniReasonPt ?? '').trim(),
-        analyzedAt: new Date().toISOString(),
-      };
+      const fullResult = toCopilotResult(copilotClientInput, payload);
 
       setCopilotResult(fullResult);
       setCopilotReplyEn(fullResult.replyEnglish);
@@ -345,78 +289,21 @@ export const ConversationThreadPanel: React.FC<ConversationThreadPanelProps> = (
 
   const handleMarkCopilotReplySent = () => {
     if (!copilotReplyEn.trim()) return;
-    const nowIso = new Date().toISOString();
-    const detectedObj =
-      copilotResult?.identifiedObjection ?? 'duvida_sem_objeccao';
-    const mappedObjection: ObjectionType | null =
-      detectedObj !== 'duvida_sem_objeccao'
-        ? (detectedObj as ObjectionType)
-        : lead.objection;
+    const { updatedLead, mappedObjection, next } = applySentReplyToLead({
+      lead,
+      config,
+      today,
+      clientMessageEn: copilotClientInput,
+      result: copilotResult,
+      replyEn: copilotReplyEn,
+      replyPt: copilotReplyPt,
+    });
 
     if (mappedObjection === 'procurando_emprego') {
       onSavePotentialHelper(lead);
     }
 
-    const next = getNextFollowUpAfterStep(
-      lead.followUpStep,
-      today,
-      config.negotiation.defaultHibernateDate,
-      mappedObjection
-    );
-
-    const updatedStage: NegotiationStage =
-      mappedObjection === 'eu_te_aviso'
-        ? 'Objeção'
-        : lead.stage === 'Novo' || lead.stage === 'Aguardando fotos'
-        ? mappedObjection && detectedObj !== 'duvida_sem_objeccao'
-          ? 'Objeção'
-          : 'Orçamento enviado'
-        : next.nextStage ?? lead.stage;
-
-    const historyEntry: LeadInteractionEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: nowIso,
-      clientMessageEn: copilotClientInput.trim(),
-      clientMessagePt: copilotResult?.clientMessagePt ?? '',
-      realIntentPt: copilotResult?.realIntentPt ?? '',
-      recommendedStrategyPt: copilotResult?.recommendedStrategyPt ?? '',
-      objection: detectedObj,
-      sentReplyEn: copilotReplyEn.trim(),
-      sentReplyPt: copilotReplyPt.trim(),
-      step: lead.followUpStep,
-      kind: 'copilot_turn',
-    };
-
-    onUpdateLead({
-      ...lead,
-      stage: updatedStage,
-      status:
-        updatedStage === 'Agendado' || updatedStage === 'Cliente fixo'
-          ? 'Fechou'
-          : updatedStage === 'Perdido'
-          ? 'Perdeu'
-          : 'Enviado',
-      objection: mappedObjection,
-      followUpStep: next.nextStep,
-      nextFollowUpDate: next.nextDate,
-      blockedUntilDate: next.blockedUntilDate,
-      hibernateUntilDate: next.hibernateUntilDate ?? lead.hibernateUntilDate,
-      firstInboundAt: lead.firstInboundAt ?? nowIso,
-      lastInboundAt: nowIso,
-      firstOutboundAt: lead.firstOutboundAt ?? nowIso,
-      lastOutboundAt: nowIso,
-      consecutiveOutboundCount: 1,
-      priceAlreadySent:
-        lead.priceAlreadySent || /\$\s*\d+/.test(copilotReplyEn),
-      lastGeneratedMessage: {
-        english: copilotReplyEn.trim(),
-        portuguese: copilotReplyPt.trim(),
-        generatedAt: nowIso,
-        step: lead.followUpStep,
-        objection: mappedObjection,
-      },
-      interactionHistory: [...(lead.interactionHistory ?? []), historyEntry],
-    });
+    onUpdateLead(updatedLead);
 
     // Limpa o rascunho atual para ficar pronto para a próxima mensagem da cliente
     setCopilotClientInput('');

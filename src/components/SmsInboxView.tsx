@@ -1,0 +1,771 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Link2,
+  Loader2,
+  MessageSquareText,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { CopilotAnalysisResult, LeadQuoteRecord, PricingConfig } from '../types/pricing';
+import { SmsInboxState } from '../hooks/useSmsInbox';
+import { apiFetch } from '../utils/apiClient';
+import {
+  applySentReplyToLead,
+  buildCopilotRequestBody,
+  CopilotApiPayload,
+  toCopilotResult,
+} from '../utils/copilotRequest';
+import {
+  computeNegotiationPrices,
+  findClientConcession,
+  getLocalDateString,
+  validateNegotiationCompliance,
+  validatePortugueseCompliance,
+} from '../utils/negotiationEngine';
+import { resolveLeadPricingFromEngine } from '../utils/pricingEngine';
+import {
+  buildSmsHistoryTurns,
+  findLeadForPhone,
+  formatUsPhone,
+  loadLeadLinks,
+  loadTranslations,
+  messageText,
+  pendingInboundMessages,
+  saveLeadLinks,
+  saveTranslations,
+  smsKeywordKind,
+  smsSegmentInfo,
+  SmsMessage,
+  SmsThread,
+  unreadCount,
+} from '../utils/smsInbox';
+
+interface SmsInboxViewProps {
+  inbox: SmsInboxState;
+  leads: LeadQuoteRecord[];
+  config: PricingConfig;
+  onUpdateLead: (updated: LeadQuoteRecord) => void;
+  onOpenLead: (leadId: string) => void;
+}
+
+function formatWhen(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  const sameDay = dt.toDateString() === new Date().toDateString();
+  return sameDay
+    ? dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    : dt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  queued: 'na fila',
+  accepted: 'aceita',
+  sending: 'enviando',
+  sent: 'enviada',
+  delivered: 'entregue',
+  undelivered: 'não entregue',
+  failed: 'falhou',
+};
+
+function newRequestId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
+  inbox,
+  leads,
+  config,
+  onUpdateLead,
+  onOpenLead,
+}) => {
+  const { status, threads, loading, error, readMap, refresh, markRead, addLocalOutbound } = inbox;
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [leadLinks, setLeadLinks] = useState<Record<string, string>>(() => loadLeadLinks());
+  const [translations, setTranslations] = useState<Record<string, string>>(() => loadTranslations());
+
+  const selectedThread = useMemo(
+    () => threads.find((t) => t.phone === selectedPhone) ?? null,
+    [threads, selectedPhone]
+  );
+
+  // Marca como lida a conversa aberta sempre que chegar algo novo nela.
+  useEffect(() => {
+    if (selectedThread && unreadCount(selectedThread, readMap) > 0) {
+      markRead(selectedThread.phone);
+    }
+  }, [selectedThread, readMap, markRead]);
+
+  const rememberTranslations = (entries: Record<string, string>) => {
+    setTranslations((prev) => {
+      const next = { ...prev, ...entries };
+      saveTranslations(next);
+      return next;
+    });
+  };
+
+  const linkLead = (phone: string, leadId: string) => {
+    setLeadLinks((prev) => {
+      const next = { ...prev };
+      if (leadId) next[phone] = leadId;
+      else delete next[phone];
+      saveLeadLinks(next);
+      return next;
+    });
+  };
+
+  if (!status) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin" /> Carregando conversas…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <SetupNotice status={status} />
+
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] min-h-[560px]">
+        {/* Lista de conversas */}
+        <aside
+          className={`min-w-0 lg:border-r border-slate-200 flex-col min-h-0 ${
+            selectedThread ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
+          <div className="h-12 px-4 flex items-center justify-between border-b border-slate-100">
+            <p className="text-sm font-semibold text-slate-900">
+              Conversas{status.phoneLast4 ? ` · número final ${status.phoneLast4}` : ''}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refresh(true)}
+              disabled={loading || !status.twilioConfigured}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+              aria-label="Atualizar conversas"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          {error && (
+            <p className="mx-3 mt-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+              {error}
+            </p>
+          )}
+          <div className="flex-1 overflow-y-auto">
+            {threads.length === 0 && (
+              <p className="p-5 text-sm text-slate-500">
+                {status.twilioConfigured
+                  ? 'Nenhuma mensagem ainda. Quando uma cliente mandar SMS para o número do negócio, a conversa aparece aqui.'
+                  : 'As conversas aparecem aqui depois que o Twilio for ligado no servidor.'}
+              </p>
+            )}
+            {threads.map((t) => {
+              const lead = findLeadForPhone(leads, t.phone, leadLinks);
+              const unread = unreadCount(t, readMap);
+              const last = t.messages[t.messages.length - 1];
+              const isActive = t.phone === selectedPhone;
+              return (
+                <button
+                  key={t.phone}
+                  type="button"
+                  onClick={() => setSelectedPhone(t.phone)}
+                  className={`w-full text-left px-4 py-3 border-b border-slate-100 transition-colors ${
+                    isActive ? 'bg-[#E7F3F5]' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-sm truncate ${unread > 0 ? 'font-bold text-slate-900' : 'font-medium text-slate-800'}`}>
+                      {lead?.clientName || formatUsPhone(t.phone)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 shrink-0 tabular-nums">{formatWhen(t.lastAt)}</span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <span className="text-xs text-slate-500 truncate">
+                      {last?.direction === 'out' ? 'Você: ' : ''}
+                      {last ? messageText(last) : ''}
+                    </span>
+                    {t.optedOut ? (
+                      <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 shrink-0">
+                        STOP
+                      </span>
+                    ) : unread > 0 ? (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0B6273] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {unread}
+                      </span>
+                    ) : null}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Conversa aberta */}
+        <section className={`min-w-0 min-h-0 flex-col ${selectedThread ? 'flex' : 'hidden lg:flex'}`}>
+          {selectedThread ? (
+            <ConversationPane
+              key={selectedThread.phone}
+              thread={selectedThread}
+              leads={leads}
+              config={config}
+              status={status}
+              lead={findLeadForPhone(leads, selectedThread.phone, leadLinks)}
+              manuallyLinked={Boolean(leadLinks[selectedThread.phone])}
+              translations={translations}
+              onRememberTranslations={rememberTranslations}
+              onLinkLead={(leadId) => linkLead(selectedThread.phone, leadId)}
+              onBack={() => setSelectedPhone(null)}
+              onUpdateLead={onUpdateLead}
+              onOpenLead={onOpenLead}
+              onSent={(message) => {
+                addLocalOutbound(selectedThread.phone, message);
+                markRead(selectedThread.phone);
+                window.setTimeout(() => void refresh(true), 2500);
+              }}
+            />
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-500">
+              <MessageSquareText className="w-10 h-10 text-slate-300 mb-3" />
+              <p className="text-sm font-medium text-slate-700">Escolha uma conversa</p>
+              <p className="text-xs mt-1 max-w-sm">
+                O Claude lê a mensagem da cliente, sugere a resposta em inglês e mostra tudo em
+                português. Nada é enviado sem você clicar em Enviar.
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};
+
+const SetupNotice: React.FC<{ status: NonNullable<SmsInboxState['status']> }> = ({ status }) => {
+  if (status.twilioConfigured && status.claudeConfigured) return null;
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1.5">
+      <p className="font-semibold flex items-center gap-2">
+        <AlertTriangle className="w-4 h-4" /> Falta ligar no servidor
+      </p>
+      {!status.twilioConfigured && (
+        <p>
+          Twilio (receber e enviar SMS): configure {status.missing.join(', ')} nas variáveis de
+          ambiente do servidor.
+        </p>
+      )}
+      {!status.claudeConfigured && (
+        <p>
+          Claude (sugestões de resposta): configure ANTHROPIC_API_KEY nas variáveis de ambiente do
+          servidor.
+        </p>
+      )}
+      <p className="text-xs text-amber-800">
+        As chaves ficam só no servidor, nunca no código. Enquanto isso, nenhuma mensagem é enviada.
+      </p>
+    </div>
+  );
+};
+
+interface ConversationPaneProps {
+  thread: SmsThread;
+  leads: LeadQuoteRecord[];
+  config: PricingConfig;
+  status: NonNullable<SmsInboxState['status']>;
+  lead: LeadQuoteRecord | null;
+  manuallyLinked: boolean;
+  translations: Record<string, string>;
+  onRememberTranslations: (entries: Record<string, string>) => void;
+  onLinkLead: (leadId: string) => void;
+  onBack: () => void;
+  onUpdateLead: (updated: LeadQuoteRecord) => void;
+  onOpenLead: (leadId: string) => void;
+  onSent: (message: SmsMessage) => void;
+}
+
+const ConversationPane: React.FC<ConversationPaneProps> = ({
+  thread,
+  leads,
+  config,
+  status,
+  lead,
+  manuallyLinked,
+  translations,
+  onRememberTranslations,
+  onLinkLead,
+  onBack,
+  onUpdateLead,
+  onOpenLead,
+  onSent,
+}) => {
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const [result, setResult] = useState<CopilotAnalysisResult | null>(null);
+  const [replyEn, setReplyEn] = useState('');
+  const [replyPt, setReplyPt] = useState('');
+  const [suggestedEn, setSuggestedEn] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sentFeedback, setSentFeedback] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState(newRequestId);
+  const [basedOnSids, setBasedOnSids] = useState<string[]>([]);
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [thread.messages.length]);
+
+  const pending = useMemo(() => pendingInboundMessages(thread), [thread]);
+  const recentLeads = useMemo(
+    () => [...leads].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 80),
+    [leads]
+  );
+
+  const edited = Boolean(suggestedEn) && replyEn.trim() !== suggestedEn.trim();
+  const compliance = validateNegotiationCompliance(replyEn);
+  const ptIssues = replyPt && !edited ? validatePortugueseCompliance(replyPt) : [];
+  const violations = Array.from(new Set([...compliance.violations, ...ptIssues]));
+  const segments = smsSegmentInfo(replyEn.trim());
+  const canSend =
+    status.twilioConfigured && !thread.optedOut && replyEn.trim().length > 0 && !isSending;
+
+  const resetDraft = () => {
+    setResult(null);
+    setReplyEn('');
+    setReplyPt('');
+    setSuggestedEn('');
+    setAiError(null);
+    setConfirming(false);
+    setSendError(null);
+    setRequestId(newRequestId());
+    setBasedOnSids([]);
+    setComposerOpen(false);
+  };
+
+  const handleGenerate = async () => {
+    setAiError(null);
+    setSentFeedback(null);
+    setSendError(null);
+    setConfirming(false);
+    if (pending.length === 0) {
+      setAiError('Ainda não há mensagem da cliente para responder.');
+      return;
+    }
+    const clientMessage = pending.map(messageText).join('\n');
+    const pendingSids = new Set(pending.map((m) => m.sid));
+    const history = buildSmsHistoryTurns(thread.messages, pendingSids);
+    const previousOutbound = thread.messages
+      .filter((m) => m.direction === 'out')
+      .map((m) => m.body.trim())
+      .filter(Boolean)
+      .slice(-6);
+
+    let body: Record<string, unknown>;
+    if (lead) {
+      const pricing = resolveLeadPricingFromEngine(lead, config);
+      const prices = computeNegotiationPrices(lead, config);
+      body = buildCopilotRequestBody({
+        lead,
+        config,
+        pricing,
+        clientMessage,
+        conversationHistory: [
+          ...(lead.interactionHistory ?? []).filter((t) => t.kind !== 'client_note').slice(-6),
+          ...history,
+        ],
+        previousOutboundMessages: [
+          ...(lead.lastGeneratedMessage?.english ? [lead.lastGeneratedMessage.english] : []),
+          ...previousOutbound,
+        ],
+        calendarAvailability: null,
+        existingClientConcession: findClientConcession(lead, leads),
+        idealPrice: prices.idealPrice,
+        competitivePrice: prices.competitivePrice,
+        minimumPrice: prices.minimumPrice,
+        channel: 'sms',
+      });
+    } else {
+      body = {
+        channel: 'sms',
+        unknownContact: true,
+        clientMessage,
+        clientName: '',
+        companyFacts: config.companyFacts,
+        stage: 'Novo',
+        priceAlreadySent: false,
+        twoHourPackagePrice: config.negotiation.twoHourPackagePrice,
+        previousOutboundMessages: previousOutbound,
+        conversationHistory: history,
+        concessionAlreadyUsedByClient: false,
+        concession: null,
+      };
+    }
+
+    setIsGenerating(true);
+    try {
+      const response = await apiFetch('/api/copilot-reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const payload = (await response.json().catch(() => ({}))) as CopilotApiPayload;
+      if (!response.ok || (!payload.replyEnglish && !payload.needsDaniConfirmation)) {
+        throw new Error(payload.error || 'O Claude não conseguiu sugerir uma resposta agora.');
+      }
+      const full = toCopilotResult(clientMessage, payload);
+      setResult(full);
+      setReplyEn(full.replyEnglish);
+      setReplyPt(full.replyPortuguese);
+      setSuggestedEn(full.replyEnglish);
+      setBasedOnSids(pending.map((m) => m.sid));
+      setRequestId(newRequestId());
+      if (full.clientMessagePt && pending.length > 0) {
+        onRememberTranslations({ [pending[pending.length - 1].sid]: full.clientMessagePt });
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Erro ao consultar o Claude.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSend = async () => {
+    if (!canSend) return;
+    setIsSending(true);
+    setSendError(null);
+    const textEn = replyEn.trim();
+    try {
+      const response = await apiFetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: thread.phone,
+          body: textEn,
+          humanConfirmed: true,
+          clientRequestId: requestId,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: SmsMessage;
+      };
+      if (!response.ok || !payload.ok || !payload.message) {
+        throw new Error(payload.error || 'O SMS não foi enviado. Tente de novo.');
+      }
+
+      if (replyPt && !edited) {
+        onRememberTranslations({ [payload.message.sid]: replyPt });
+      }
+
+      if (lead) {
+        const basedOn = thread.messages.filter((m) => basedOnSids.includes(m.sid));
+        const { updatedLead } = applySentReplyToLead({
+          lead,
+          config,
+          today: getLocalDateString(),
+          clientMessageEn: basedOn.map(messageText).join('\n'),
+          result,
+          replyEn: textEn,
+          replyPt: edited ? '' : replyPt,
+        });
+        onUpdateLead(updatedLead);
+      }
+
+      onSent(payload.message);
+      resetDraft();
+      setSentFeedback(
+        lead
+          ? 'SMS enviado e registrado na conversa do lead.'
+          : 'SMS enviado.'
+      );
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Erro ao enviar o SMS.');
+      setConfirming(false);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <>
+      {/* Cabeçalho */}
+      <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="lg:hidden w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100"
+          aria-label="Voltar para a lista"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-slate-900 truncate">
+            {lead?.clientName || formatUsPhone(thread.phone)}
+          </p>
+          <p className="text-xs text-slate-500 truncate">
+            {formatUsPhone(thread.phone)}
+            {lead ? ` · ${lead.city || 'cidade não informada'} · ${lead.stage}` : ' · sem lead na calculadora'}
+          </p>
+        </div>
+        {lead && (
+          <button
+            type="button"
+            onClick={() => onOpenLead(lead.id)}
+            className="text-xs font-semibold text-[#0B6273] hover:underline"
+          >
+            Abrir lead
+          </button>
+        )}
+        <label className="flex items-center gap-1.5 text-xs text-slate-600">
+          <Link2 className="w-3.5 h-3.5" />
+          <select
+            value={manuallyLinked && lead ? lead.id : ''}
+            onChange={(e) => onLinkLead(e.target.value)}
+            className="max-w-[180px] h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
+            aria-label="Vincular a um lead"
+          >
+            <option value="">{lead && !manuallyLinked ? 'Vinculado pelo telefone' : 'Vincular a um lead…'}</option>
+            {recentLeads.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.clientName || 'Sem nome'} · {l.city || '—'}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {thread.optedOut && (
+        <div className="mx-4 mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 flex gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          Esta cliente respondeu STOP e não quer mais receber SMS. O envio fica bloqueado até ela
+          mandar START.
+        </div>
+      )}
+
+      {/* Mensagens */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-slate-50/60 max-h-[420px]">
+        {thread.messages.map((m) => {
+          const kind = smsKeywordKind(m.body);
+          const isIn = m.direction === 'in';
+          const pt = translations[m.sid];
+          return (
+            <div key={m.sid} className={`flex ${isIn ? 'justify-start' : 'justify-end'}`}>
+              <div
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-xs ${
+                  isIn
+                    ? 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
+                    : 'bg-[#0B6273] text-white rounded-br-sm'
+                }`}
+              >
+                <p className="whitespace-pre-wrap break-words">{messageText(m) || '(sem texto)'}</p>
+                {pt && (
+                  <p className={`mt-1.5 pt-1.5 border-t text-xs whitespace-pre-wrap ${isIn ? 'border-slate-100 text-slate-600' : 'border-white/20 text-white/85'}`}>
+                    <span className="font-semibold">PT:</span> {pt}
+                  </p>
+                )}
+                {kind && (
+                  <p className={`mt-1 text-[11px] font-semibold ${isIn ? 'text-rose-700' : ''}`}>
+                    {kind === 'opt_out'
+                      ? 'Pediu para parar de receber SMS (o Twilio já respondeu automaticamente).'
+                      : kind === 'opt_in'
+                      ? 'Voltou a aceitar SMS.'
+                      : 'Pediu ajuda (o Twilio já respondeu automaticamente).'}
+                  </p>
+                )}
+                <p className={`mt-1 text-[10px] tabular-nums ${isIn ? 'text-slate-400' : 'text-white/70'}`}>
+                  {formatWhen(m.at)}
+                  {!isIn && m.status ? ` · ${STATUS_LABELS[m.status] || m.status}` : ''}
+                  {m.errorCode ? ` · erro ${m.errorCode}` : ''}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+        <div ref={endRef} />
+      </div>
+
+      {/* Resposta */}
+      <div className="border-t border-slate-200 p-4 space-y-3">
+        {!result && !composerOpen && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleGenerate()}
+              disabled={
+                isGenerating || pending.length === 0 || !status.claudeConfigured || thread.optedOut
+              }
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#0C232B] text-white text-sm font-semibold hover:bg-[#123844] disabled:opacity-50"
+            >
+              {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {isGenerating ? 'Claude está escrevendo…' : 'Pedir resposta ao Claude'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className="h-10 px-3 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+            >
+              Escrever eu mesmo
+            </button>
+            {thread.lastDirection === 'in' && !thread.optedOut && (
+              <span className="text-xs text-amber-700">A cliente está esperando resposta.</span>
+            )}
+          </div>
+        )}
+
+        {aiError && <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{aiError}</p>}
+        {sentFeedback && (
+          <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" /> {sentFeedback}
+          </p>
+        )}
+
+        {result && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs text-slate-700">
+            {result.clientMessagePt && (
+              <p>
+                <span className="font-semibold text-slate-900">A cliente disse: </span>
+                {result.clientMessagePt}
+              </p>
+            )}
+            {result.realIntentPt && (
+              <p>
+                <span className="font-semibold text-slate-900">O que ela quer: </span>
+                {result.realIntentPt}
+              </p>
+            )}
+            {result.nextMoveHintPt && (
+              <p>
+                <span className="font-semibold text-slate-900">Dica: </span>
+                {result.nextMoveHintPt}
+              </p>
+            )}
+          </div>
+        )}
+
+        {result?.needsDaniConfirmation && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Confirmar com a Dani antes de responder.</strong>{' '}
+              {result.confirmWithDaniReasonPt || 'A pergunta da cliente não está nos Fatos da Empresa.'}{' '}
+              O Claude não escreveu resposta para não inventar. Se quiser, escreva você mesmo abaixo.
+            </span>
+          </div>
+        )}
+
+        {(result || composerOpen) && (
+          <div className="space-y-2">
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-900">
+                Resposta em inglês (é isto que vai para a cliente)
+              </span>
+              <textarea
+                value={replyEn}
+                onChange={(e) => {
+                  setReplyEn(e.target.value);
+                  setConfirming(false);
+                }}
+                rows={4}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B6273]/40"
+                placeholder="Escreva ou ajuste a resposta em inglês"
+              />
+            </label>
+            <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
+              <span>
+                {segments.chars} caracteres · {segments.segments} {segments.segments === 1 ? 'SMS' : 'SMS cobrados'}
+                {segments.unicode ? ' (tem acento ou emoji, cada SMS leva menos texto)' : ''}
+              </span>
+              {suggestedEn && <span>Sugerido pelo Claude</span>}
+            </div>
+
+            {replyPt && (
+              <div className="rounded-xl border border-[#0B6273]/20 bg-[#E7F3F5] p-3 text-sm text-slate-800">
+                <p className="text-xs font-semibold text-[#0B6273] mb-1">Em português, para você conferir</p>
+                <p className="whitespace-pre-wrap">{replyPt}</p>
+                {edited && (
+                  <p className="mt-1.5 text-[11px] text-amber-800">
+                    Você mudou o texto em inglês. Esta tradução é da sugestão original do Claude.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {violations.length > 0 && (
+              <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-0.5 list-disc list-inside">
+                {violations.map((v) => (
+                  <li key={v}>{v}</li>
+                ))}
+              </ul>
+            )}
+
+            {sendError && (
+              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{sendError}</p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!confirming ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirming(true)}
+                  disabled={!canSend}
+                  className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#09525F] disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" /> Enviar SMS
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSend()}
+                    disabled={!canSend}
+                    className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    {isSending ? 'Enviando…' : `Confirmar envio para ${formatUsPhone(thread.phone)}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(false)}
+                    disabled={isSending}
+                    className="h-10 px-3 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+                  >
+                    Voltar
+                  </button>
+                </>
+              )}
+              {result && (
+                <button
+                  type="button"
+                  onClick={() => void handleGenerate()}
+                  disabled={isSending || isGenerating}
+                  className="inline-flex items-center gap-1 h-10 px-3 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+                >
+                  {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  Outra versão
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={resetDraft}
+                disabled={isSending}
+                className="inline-flex items-center gap-1 h-10 px-3 rounded-xl text-sm text-slate-500 hover:bg-slate-100 ml-auto"
+              >
+                <X className="w-4 h-4" /> Descartar
+              </button>
+            </div>
+            {!status.twilioConfigured && (
+              <p className="text-[11px] text-slate-500">O botão Enviar só funciona depois que o Twilio for ligado no servidor.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  );
+};

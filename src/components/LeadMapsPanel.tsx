@@ -467,7 +467,7 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
           {insight.groundingSummaryPt && (
             <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
               <div className="text-xs font-semibold text-slate-800">
-                Contexto da região (Google Maps + Gemini)
+                Contexto da região (Google Maps + Claude)
               </div>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                 {insight.groundingSummaryPt}
