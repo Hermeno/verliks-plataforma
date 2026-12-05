@@ -346,7 +346,7 @@ app.post('/api/parse-lead', requireApiAuth, async (req, res) => {
 
     const promptText = [
       'Extraia os dados do lead para limpeza residencial (CT, EUA). Não invente dados nem preços.',
-      'Regras: 4+ = 4; deep cleaning -> deep_clean; move in/out -> move_in_out; se faltar frequencia/tipo use nao_informado; deduza cidade de CT se houver ZIP; promocao true se citar desconto/oferta/%.',
+      'Regras: 4+ = 4; deep cleaning -> deep_clean; move in/out -> move_in_out; se faltar frequencia/tipo use nao_informado; deduza cidade de CT se houver ZIP; cidade NUNCA é link/URL (facebook.com, www, http): se só houver link, deixe cidade vazia; promocao true se citar desconto/oferta/%.',
       '',
       text.trim(),
     ].join('\n');
@@ -423,7 +423,12 @@ app.post('/api/parse-lead', requireApiAuth, async (req, res) => {
       telefone: cleanOptionalText(parsed.telefone),
       email: cleanOptionalText(parsed.email),
       zip_code: cleanOptionalText(parsed.zip_code),
-      cidade: cleanOptionalText(parsed.cidade),
+      // Link (ex.: página do Facebook do anúncio) nunca é cidade.
+      cidade: cleanOptionalText(parsed.cidade)
+        .replace(/(?:https?:\/\/|www\.)\S*|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|co|us|me|info|biz|app|link|ly)\b(?:\/\S*)?/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s,;:|-]+|[\s,;:|-]+$/g, '')
+        .trim(),
       data_desejada: cleanOptionalText(parsed.data_desejada),
       melhor_contato: cleanOptionalText(parsed.melhor_contato),
       promocao_nome: cleanOptionalText(parsed.promocao_nome),

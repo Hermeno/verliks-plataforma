@@ -224,8 +224,12 @@ export function parseLeadLocally(rawText: string): {
     }
 
     if (/\bcity\b|\btown\b|\bcidade\b/.test(q)) {
-      payload.cidade = formatOfficialCityName(answer);
-      markMatched('cidade');
+      // Se a resposta for só um link (ex.: facebook.com/...), fica vazia.
+      const city = formatOfficialCityName(answer);
+      if (city) {
+        payload.cidade = city;
+        markMatched('cidade');
+      }
       continue;
     }
 

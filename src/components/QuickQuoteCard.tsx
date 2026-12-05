@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   MessageCircle,
+  MessagesSquare,
   Smartphone,
   Users,
   Zap,
@@ -37,6 +38,14 @@ interface QuickQuoteCardProps {
   justSaved: boolean;
   saveError?: string | null;
   teamWhatsAppNumbers: string[];
+  /**
+   * Abre a aba Conversas SMS com o orçamento pronto para esta cliente. A
+   * mensagem sai pelo número da empresa (Twilio), então a resposta dela
+   * aparece no chat. Nada é enviado sem os cliques Enviar SMS + Confirmar.
+   */
+  onSendViaChat?: (text: string) => void;
+  /** null = pode usar; texto = motivo para o botão ficar desligado. */
+  chatBlockedReason?: string | null;
 }
 
 const inputClass =
@@ -55,6 +64,8 @@ export const QuickQuoteCard: React.FC<QuickQuoteCardProps> = ({
   justSaved,
   saveError,
   teamWhatsAppNumbers,
+  onSendViaChat,
+  chatBlockedReason = null,
 }) => {
   const [copied, setCopied] = useState(false);
   const [teamIndex, setTeamIndex] = useState(0);
@@ -239,6 +250,26 @@ export const QuickQuoteCard: React.FC<QuickQuoteCardProps> = ({
           {english}
         </pre>
       </div>
+
+      {/* Enviar pelo chat (número da empresa): a resposta da cliente cai na aba Conversas SMS */}
+      {onSendViaChat && (
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => onSendViaChat(english)}
+            disabled={copyBlocked || Boolean(chatBlockedReason)}
+            className="w-full inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-[#0C232B] text-white text-sm font-semibold hover:bg-[#123844] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors"
+          >
+            <MessagesSquare className="w-5 h-5" />
+            <span>Enviar pelo chat (número da empresa)</span>
+          </button>
+          <p className="text-xs text-slate-500">
+            {chatBlockedReason && !copyBlocked
+              ? chatBlockedReason
+              : 'Abre a conversa com o texto pronto. Você confere e clica em Enviar SMS. A resposta da cliente aparece em Conversas SMS.'}
+          </p>
+        </div>
+      )}
 
       {/* Ações */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

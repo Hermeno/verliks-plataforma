@@ -39,6 +39,7 @@ import { PricingEngineLayer } from './components/PricingEngineLayer';
 import { SettingsView } from './components/SettingsView';
 import { SmsInboxView } from './components/SmsInboxView';
 import { useSmsInbox } from './hooks/useSmsInbox';
+import { buildFirstSmsDraft, normalizeUsPhone, SmsChatDraft } from './utils/smsInbox';
 import {
   AiPhotoAnalysis,
   FrequencyType,
@@ -415,6 +416,33 @@ export default function App() {
 
   // Conversas SMS (Twilio): lê do servidor; atualiza mais rápido com a tela aberta.
   const smsInbox = useSmsInbox(authStatus.authenticated, activeTab === 'conversas');
+  // Orçamento enviado da calculadora para a aba Conversas SMS (texto pronto, sem enviar).
+  const [smsChatDraft, setSmsChatDraft] = useState<SmsChatDraft | null>(null);
+  const quotePhoneE164 = normalizeUsPhone(input.phone);
+  const quotePhoneThread = quotePhoneE164
+    ? smsInbox.threads.find((t) => t.phone === quotePhoneE164) ?? null
+    : null;
+  const chatBlockedReason: string | null = !smsInbox.status
+    ? 'Carregando o chat SMS…'
+    : !smsInbox.status.twilioConfigured
+    ? 'O chat SMS ainda não está ligado no servidor (Twilio).'
+    : !quotePhoneE164
+    ? 'Para enviar pelo chat, preencha um telefone dos EUA válido no lead.'
+    : quotePhoneThread?.optedOut
+    ? 'Esta cliente respondeu STOP. O envio por SMS está bloqueado.'
+    : null;
+  const handleSendQuoteViaChat = (text: string) => {
+    if (chatBlockedReason || !quotePhoneE164) return;
+    const alreadyMessaged = Boolean(
+      quotePhoneThread?.messages.some((m) => m.direction === 'out')
+    );
+    setSmsChatDraft({
+      phone: quotePhoneE164,
+      body: buildFirstSmsDraft(text, !alreadyMessaged),
+      nonce: Date.now(),
+    });
+    runWithSettingsGuard(() => setActiveTab('conversas'));
+  };
 
   useEffect(() => {
     saveQuoteHistory(history);
@@ -934,7 +962,8 @@ export default function App() {
     sourceBadge: 'Lido em 0,1 s' | 'Lido com IA'
   ) => {
     const zipCode = (payload.zip_code ?? '').trim();
-    const rawCity = (payload.cidade ?? '').trim();
+    // Link (ex.: página do Facebook) não é cidade: descarta e tenta pelo ZIP.
+    const rawCity = formatOfficialCityName(payload.cidade ?? '');
     const deducedCity = rawCity || inferConnecticutCityFromZip(zipCode);
     const formattedCity = deducedCity ? formatOfficialCityName(deducedCity) : '';
 
@@ -1867,6 +1896,8 @@ export default function App() {
               justSaved={justSaved}
               saveError={saveError}
               teamWhatsAppNumbers={config.teamWhatsAppNumbers}
+              onSendViaChat={handleSendQuoteViaChat}
+              chatBlockedReason={chatBlockedReason}
             />
 
             <SmartScheduleSuggestions
@@ -2091,6 +2122,8 @@ export default function App() {
           >
             <SmsInboxView
               inbox={smsInbox}
+              draft={smsChatDraft}
+              onDraftConsumed={() => setSmsChatDraft(null)}
               leads={history}
               config={config}
               onUpdateLead={handleUpdateNegotiationLead}

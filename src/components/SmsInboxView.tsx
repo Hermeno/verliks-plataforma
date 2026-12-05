@@ -41,13 +41,18 @@ import {
   saveTranslations,
   smsKeywordKind,
   smsSegmentInfo,
+  SmsChatDraft,
   SmsMessage,
+  stripOptOutNotice,
   SmsThread,
   unreadCount,
 } from '../utils/smsInbox';
 
 interface SmsInboxViewProps {
   inbox: SmsInboxState;
+  /** Orçamento vindo da calculadora: abre esta conversa com o texto pronto. */
+  draft?: SmsChatDraft | null;
+  onDraftConsumed?: () => void;
   leads: LeadQuoteRecord[];
   config: PricingConfig;
   onUpdateLead: (updated: LeadQuoteRecord) => void;
@@ -79,6 +84,8 @@ function newRequestId(): string {
 
 export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
   inbox,
+  draft = null,
+  onDraftConsumed,
   leads,
   config,
   onUpdateLead,
@@ -89,10 +96,35 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
   const [leadLinks, setLeadLinks] = useState<Record<string, string>>(() => loadLeadLinks());
   const [translations, setTranslations] = useState<Record<string, string>>(() => loadTranslations());
 
-  const selectedThread = useMemo(
-    () => threads.find((t) => t.phone === selectedPhone) ?? null,
-    [threads, selectedPhone]
-  );
+  // Conversa nova (cliente do anúncio que ainda não recebeu SMS) e texto pronto da calculadora.
+  const [newThreadPhone, setNewThreadPhone] = useState<string | null>(null);
+  const [activeDraft, setActiveDraft] = useState<SmsChatDraft | null>(null);
+
+  useEffect(() => {
+    if (!draft) return;
+    setSelectedPhone(draft.phone);
+    setNewThreadPhone(draft.phone);
+    setActiveDraft(draft);
+    onDraftConsumed?.();
+  }, [draft, onDraftConsumed]);
+
+  const selectedThread = useMemo<SmsThread | null>(() => {
+    const found = threads.find((t) => t.phone === selectedPhone);
+    if (found) return found;
+    if (selectedPhone && selectedPhone === newThreadPhone) {
+      return {
+        phone: selectedPhone,
+        messages: [],
+        lastAt: new Date().toISOString(),
+        lastDirection: 'out',
+        optedOut: false,
+      };
+    }
+    return null;
+  }, [threads, selectedPhone, newThreadPhone]);
+
+  const draftForSelected =
+    activeDraft && selectedThread && activeDraft.phone === selectedThread.phone ? activeDraft : null;
 
   // Marca como lida a conversa aberta sempre que chegar algo novo nela.
   useEffect(() => {
@@ -210,8 +242,9 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
         <section className={`min-w-0 min-h-0 flex-col ${selectedThread ? 'flex' : 'hidden lg:flex'}`}>
           {selectedThread ? (
             <ConversationPane
-              key={selectedThread.phone}
+              key={`${selectedThread.phone}-${draftForSelected?.nonce ?? 0}`}
               thread={selectedThread}
+              initialDraft={draftForSelected?.body ?? ''}
               leads={leads}
               config={config}
               status={status}
@@ -220,10 +253,14 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
               translations={translations}
               onRememberTranslations={rememberTranslations}
               onLinkLead={(leadId) => linkLead(selectedThread.phone, leadId)}
-              onBack={() => setSelectedPhone(null)}
+              onBack={() => {
+                setSelectedPhone(null);
+                setActiveDraft(null);
+              }}
               onUpdateLead={onUpdateLead}
               onOpenLead={onOpenLead}
               onSent={(message) => {
+                setActiveDraft(null);
                 addLocalOutbound(selectedThread.phone, message);
                 markRead(selectedThread.phone);
                 window.setTimeout(() => void refresh(true), 2500);
@@ -285,6 +322,8 @@ interface ConversationPaneProps {
   onUpdateLead: (updated: LeadQuoteRecord) => void;
   onOpenLead: (leadId: string) => void;
   onSent: (message: SmsMessage) => void;
+  /** Texto do orçamento vindo da calculadora (já abre no campo de resposta). */
+  initialDraft?: string;
 }
 
 const ConversationPane: React.FC<ConversationPaneProps> = ({
@@ -301,10 +340,12 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   onUpdateLead,
   onOpenLead,
   onSent,
+  initialDraft = '',
 }) => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const [result, setResult] = useState<CopilotAnalysisResult | null>(null);
-  const [replyEn, setReplyEn] = useState('');
+  const [replyEn, setReplyEn] = useState(initialDraft);
+  const fromCalculator = Boolean(initialDraft);
   const [replyPt, setReplyPt] = useState('');
   const [suggestedEn, setSuggestedEn] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -315,7 +356,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(newRequestId);
   const [basedOnSids, setBasedOnSids] = useState<string[]>([]);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(Boolean(initialDraft));
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
@@ -328,7 +369,8 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   );
 
   const edited = Boolean(suggestedEn) && replyEn.trim() !== suggestedEn.trim();
-  const compliance = validateNegotiationCompliance(replyEn);
+  // O aviso "Reply STOP to opt out." é obrigatório e não conta nas regras de tamanho.
+  const compliance = validateNegotiationCompliance(stripOptOutNotice(replyEn));
   const ptIssues = replyPt && !edited ? validatePortugueseCompliance(replyPt) : [];
   const violations = Array.from(new Set([...compliance.violations, ...ptIssues]));
   const segments = smsSegmentInfo(replyEn.trim());
@@ -588,6 +630,11 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
             </div>
           );
         })}
+        {thread.messages.length === 0 && (
+          <p className="text-center text-xs text-slate-500 py-6">
+            Nenhuma mensagem com este número ainda. A primeira sai daqui, pelo número da empresa.
+          </p>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -660,6 +707,14 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
           </div>
         )}
 
+        {fromCalculator && !result && composerOpen && (
+          <p className="text-xs text-[#0B6273] bg-[#E7F3F5] border border-[#0B6273]/20 rounded-lg p-2.5">
+            Orçamento da calculadora pronto. Confira o texto e clique em <strong>Enviar SMS</strong>.
+            Ele sai pelo número da empresa e a resposta da cliente aparece aqui.
+            {thread.messages.length === 0 && ' Primeira mensagem para este número: o aviso "Reply STOP to opt out." vai no final.'}
+          </p>
+        )}
+
         {(result || composerOpen) && (
           <div className="space-y-2">
             <label className="block">
@@ -672,7 +727,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
                   setReplyEn(e.target.value);
                   setConfirming(false);
                 }}
-                rows={4}
+                rows={fromCalculator ? 9 : 4}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B6273]/40"
                 placeholder="Escreva ou ajuste a resposta em inglês"
               />

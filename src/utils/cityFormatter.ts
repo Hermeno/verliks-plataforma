@@ -186,8 +186,24 @@ function stripDiacritics(str: string): string {
   return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+/**
+ * Links (Facebook, sites, e-mails) nunca são cidade. Formulários de anúncio às
+ * vezes trazem o link da página no lugar da cidade; aqui eles são descartados.
+ */
+const URL_TOKEN =
+  /(?:https?:\/\/|www\.)\S*|\S+@\S+\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|co|us|me|info|biz|app|link|ly)\b(?:\/\S*)?/gi;
+
+export function stripUrlsFromCity(raw: string): string {
+  return (raw || '')
+    .replace(URL_TOKEN, ' ')
+    .replace(/[|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,;:\-–]+|[\s,;:\-–]+$/g, '')
+    .trim();
+}
+
 export function formatOfficialCityName(raw: string): string {
-  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  const collapsed = stripUrlsFromCity(raw);
   if (!collapsed) return '';
 
   const lookupKey = stripDiacritics(collapsed).toLowerCase();

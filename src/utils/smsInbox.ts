@@ -35,6 +35,32 @@ export interface SmsStatus {
   claudeModel: string;
 }
 
+/** Orçamento que a calculadora manda para a aba Conversas SMS (ainda não enviado). */
+export interface SmsChatDraft {
+  phone: string;
+  body: string;
+  nonce: number;
+}
+
+/** Aviso de opt-out exigido na primeira mensagem para um número (A2P 10DLC / TCPA). */
+export const SMS_OPT_OUT_NOTICE = 'Reply STOP to opt out.';
+const OPT_OUT_NOTICE_RE = /\s*reply\s+stop\s+to\s+(opt\s*out|unsubscribe|stop)\.?\s*$/i;
+
+/** Tira o aviso de STOP do fim do texto (para as regras de tamanho da mensagem). */
+export function stripOptOutNotice(text: string): string {
+  return text.replace(OPT_OUT_NOTICE_RE, '').trim();
+}
+
+/**
+ * Primeira mensagem para a cliente: o texto já se apresenta como Dany Clean Pro;
+ * aqui só garante o "Reply STOP to opt out." no final.
+ */
+export function buildFirstSmsDraft(text: string, firstMessage: boolean): string {
+  const clean = text.trim();
+  if (!firstMessage || OPT_OUT_NOTICE_RE.test(clean)) return clean;
+  return `${clean}\n\n${SMS_OPT_OUT_NOTICE}`;
+}
+
 export function normalizeUsPhone(raw: string | null | undefined): string {
   const trimmed = (raw ?? '').trim();
   const digits = trimmed.replace(/\D/g, '');

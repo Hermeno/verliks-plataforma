@@ -9,6 +9,7 @@ import {
   validatePortugueseCompliance,
 } from '../utils/negotiationEngine';
 import { CalendarAvailabilityResult } from '../utils/googleCalendarApi';
+import { formatOfficialCityName } from '../utils/cityFormatter';
 
 interface UseQuoteMessageArgs {
   input: LeadInputState;
@@ -39,7 +40,8 @@ export function useQuoteMessage({
 }: UseQuoteMessageArgs) {
   const missingName = !input.clientName.trim();
   const missingOrigin = !input.origin;
-  const missingCity = !input.city.trim();
+  // Um link (ex.: facebook.com/...) no campo cidade conta como cidade vazia.
+  const missingCity = !formatOfficialCityName(input.city);
 
   const { english, portuguese } = buildQuoteMessages(
     input,
