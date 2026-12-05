@@ -1,0 +1,133 @@
+import React, { useState } from 'react';
+import { Facebook, Loader2, RefreshCw, X, Zap } from 'lucide-react';
+import { FacebookLeadsState } from '../hooks/useFacebookLeads';
+import { FacebookLead, formatLeadAge } from '../utils/facebookLeads';
+
+interface FacebookLeadsCardProps {
+  state: FacebookLeadsState;
+  /** Preenche a calculadora com o lead (o orçamento aparece no cartão abaixo). */
+  onOpenLead: (lead: FacebookLead) => void;
+  /** Lead que está aberto agora na calculadora, para destacar. */
+  openLeadId: string | null;
+}
+
+const MAX_VISIBLE = 5;
+
+/**
+ * Leads novos do formulário instantâneo do Facebook. Um toque em
+ * "Fazer orçamento" preenche a calculadora; daí a Dani usa
+ * "Enviar pelo chat" no cartão de orçamento. Nada é enviado daqui.
+ */
+export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onOpenLead, openLeadId }) => {
+  const [showAll, setShowAll] = useState(false);
+  const { configured, pending, loading, error, refresh, mark } = state;
+
+  // Ainda não ligado no servidor: não ocupa espaço na tela da Dani.
+  if (configured !== true) return null;
+  if (pending.length === 0 && !error) {
+    return (
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-500">
+        <span className="flex items-center gap-2">
+          <Facebook className="w-4 h-4 text-[#1877F2]" />
+          Nenhum lead novo do Facebook.
+        </span>
+        <button
+          type="button"
+          onClick={() => void refresh(true)}
+          disabled={loading}
+          className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+        >
+          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          Atualizar
+        </button>
+      </div>
+    );
+  }
+
+  const visible = showAll ? pending : pending.slice(0, MAX_VISIBLE);
+
+  return (
+    <section
+      aria-label="Leads novos do Facebook"
+      className="bg-white border-2 border-[#1877F2]/70 rounded-xl p-4 sm:p-5 space-y-3"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <Facebook className="w-4 h-4 text-[#1877F2]" />
+          Leads novos do Facebook
+          {pending.length > 0 && (
+            <span className="min-w-6 h-6 px-2 inline-flex items-center justify-center rounded-full bg-[#1877F2] text-white text-xs font-bold">
+              {pending.length}
+            </span>
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() => void refresh(true)}
+          disabled={loading}
+          className="inline-flex items-center gap-1 text-xs font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+        >
+          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          Atualizar
+        </button>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+          {error}
+        </p>
+      )}
+
+      <ul className="space-y-2">
+        {visible.map((lead) => {
+          const place = [lead.city, lead.zip].filter(Boolean).join(' ');
+          const details = lead.answers.map((a) => a.answer).filter(Boolean).join(' · ');
+          const isOpen = openLeadId === lead.id;
+          return (
+            <li
+              key={lead.id}
+              className={`rounded-lg border p-3 ${isOpen ? 'border-[#0B6273] bg-[#0B6273]/5' : 'border-slate-200'}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 truncate">{lead.name || 'Sem nome'}</p>
+                  <p className="text-xs text-slate-600">
+                    {[place || 'cidade não informada', formatLeadAge(lead.createdAt)].filter(Boolean).join(' · ')}
+                  </p>
+                  {details && <p className="mt-1 text-xs text-slate-500 line-clamp-2">{details}</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => mark(lead.id, 'dispensado')}
+                  aria-label={`Dispensar lead ${lead.name || ''}`.trim()}
+                  title="Dispensar (some da lista neste aparelho)"
+                  className="shrink-0 p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenLead(lead)}
+                className="mt-2 w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#094f5c]"
+              >
+                <Zap className="w-4 h-4" />
+                Fazer orçamento
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {pending.length > MAX_VISIBLE && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          className="text-xs font-medium text-[#0B6273] hover:underline"
+        >
+          {showAll ? 'Mostrar menos' : `Ver todos (${pending.length})`}
+        </button>
+      )}
+    </section>
+  );
+};

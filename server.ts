@@ -15,6 +15,12 @@ import {
   CLAUDE_MODEL,
   isClaudeConfigured,
 } from './server/claude.ts';
+import {
+  clearFacebookLeadsCache,
+  describeMetaError,
+  getMetaConfig,
+  loadFacebookLeads,
+} from './server/facebookLeads.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'crypto';
@@ -2486,6 +2492,31 @@ app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res)
   } catch (err) {
     console.error('Erro ao enviar SMS:', err);
     const info = describeTwilioError(err);
+    return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// Leads do formulário instantâneo do Facebook: o app busca na Meta quando está
+// aberto (sem webhook, então o endereço do app pode mudar sem problema).
+app.get('/api/facebook-leads/status', requireApiAuth, (_req, res) => {
+  const cfg = getMetaConfig();
+  return res.json({ configured: cfg.configured, missing: cfg.missing, hasPageId: Boolean(cfg.pageId) });
+});
+
+app.get('/api/facebook-leads', requireApiAuth, async (req, res) => {
+  const cfg = getMetaConfig();
+  if (!cfg.configured) {
+    return res.json({ configured: false, missing: cfg.missing, leads: [] });
+  }
+  try {
+    const force = req.query.refresh === '1';
+    if (force) clearFacebookLeadsCache();
+    const days = Number(req.query.days) || undefined;
+    const result = await loadFacebookLeads({ days, force });
+    return res.json({ configured: true, missing: [], ...result, fetchedAt: new Date().toISOString() });
+  } catch (err) {
+    const info = describeMetaError(err);
+    console.error('Erro ao ler leads do Facebook:', info.message);
     return res.status(info.status).json({ error: info.message });
   }
 });
