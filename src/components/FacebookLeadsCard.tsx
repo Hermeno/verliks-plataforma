@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Facebook, Loader2, RefreshCw, X, Zap } from 'lucide-react';
+import { Bell, Facebook, Loader2, RefreshCw, X, Zap } from 'lucide-react';
+import { askNotificationPermission, notificationsSupported } from '../utils/newLeadAlert';
 import { FacebookLeadsState } from '../hooks/useFacebookLeads';
 import { FacebookLead, formatLeadAge } from '../utils/facebookLeads';
 
@@ -12,6 +13,25 @@ interface FacebookLeadsCardProps {
 }
 
 const MAX_VISIBLE = 5;
+
+/** Botão para o navegador deixar mostrar "Lead novo" na tela (só aparece se ainda não pediu). */
+const EnableNotificationsButton: React.FC = () => {
+  const [permission, setPermission] = useState(() =>
+    notificationsSupported() ? Notification.permission : 'unsupported'
+  );
+  if (permission !== 'default') return null;
+  return (
+    <button
+      type="button"
+      onClick={async () => setPermission(await askNotificationPermission())}
+      title="Mostra um aviso na tela quando chegar lead novo (com o app aberto)"
+      className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline"
+    >
+      <Bell className="w-3.5 h-3.5" />
+      Ativar aviso
+    </button>
+  );
+};
 
 /**
  * Leads novos do formulário instantâneo do Facebook. Um toque em
@@ -31,15 +51,18 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
           <Facebook className="w-4 h-4 text-[#1877F2]" />
           Nenhum lead novo do Facebook.
         </span>
-        <button
-          type="button"
-          onClick={() => void refresh(true)}
-          disabled={loading}
-          className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-          Atualizar
-        </button>
+        <span className="flex items-center gap-3">
+          <EnableNotificationsButton />
+          <button
+            type="button"
+            onClick={() => void refresh(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+          >
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            Atualizar
+          </button>
+        </span>
       </div>
     );
   }
@@ -61,15 +84,18 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             </span>
           )}
         </p>
-        <button
-          type="button"
-          onClick={() => void refresh(true)}
-          disabled={loading}
-          className="inline-flex items-center gap-1 text-xs font-medium text-[#0B6273] hover:underline disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-          Atualizar
-        </button>
+        <span className="flex items-center gap-3 text-xs">
+          <EnableNotificationsButton />
+          <button
+            type="button"
+            onClick={() => void refresh(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+          >
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            Atualizar
+          </button>
+        </span>
       </div>
 
       {error && (

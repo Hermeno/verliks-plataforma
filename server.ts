@@ -33,6 +33,14 @@ import {
   getCalendarOAuthClientId,
   initCalendarOAuth,
 } from './server/googleCalendarOAuth.ts';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  createFirestoreStore,
+  getLeadAlertConfig,
+  isValidAlertKey,
+  runLeadAlertCheck,
+  sendLeadAlertTest,
+} from './server/leadAlerts.ts';
 
 dotenv.config();
 
@@ -2530,6 +2538,67 @@ app.get('/api/facebook-leads', requireApiAuth, async (req, res) => {
   } catch (err) {
     const info = describeMetaError(err);
     console.error('Erro ao ler leads do Facebook:', info.message);
+    return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// Aviso de LEAD NOVO por SMS para o dono (nunca para a cliente). Quem chama é
+// o verificador do GitHub Actions a cada ~5 min, com a chave LEAD_ALERT_KEY.
+// A resposta só traz contagens: o log do GitHub é público.
+const leadAlertStore = createFirestoreStore(() => {
+  // Sem credencial do Google (fora do Cloud Run) o Firestore derruba o processo
+  // com um erro que não dá para capturar: aí usa só a memória.
+  const hasGoogleCredentials = Boolean(
+    process.env.K_SERVICE || process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.FIRESTORE_EMULATOR_HOST
+  );
+  if (!hasGoogleCredentials) return null;
+  try {
+    const dbId = (firebaseAppletConfig.firestoreDatabaseId || '').trim();
+    return dbId && dbId !== '(default)' ? getFirestore(firebaseAdminApp, dbId) : getFirestore(firebaseAdminApp);
+  } catch {
+    return null;
+  }
+});
+
+async function sendOwnerAlertSms(to: string, text: string) {
+  const cfg = getTwilioConfig();
+  const form: Record<string, string> = { To: to, Body: text.slice(0, SMS_MAX_BODY_CHARS) };
+  if (cfg.messagingServiceSid) form.MessagingServiceSid = cfg.messagingServiceSid;
+  else form.From = cfg.phoneNumber;
+  await twilioRequest<TwilioMessageResource>(`/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`, {
+    method: 'POST',
+    form,
+  });
+}
+
+app.post('/api/lead-alerts/check', async (req, res) => {
+  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
+  if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
+    return res.status(401).json({ error: 'Chave inválida.' });
+  }
+  const twilioCfg = getTwilioConfig();
+  const metaCfg = getMetaConfig();
+  const missing = [...alertCfg.missing, ...twilioCfg.missing, ...metaCfg.missing];
+  if (missing.length > 0) {
+    return res.status(503).json({ error: `Aviso de lead não configurado. Falta: ${missing.join(', ')}.` });
+  }
+  // Nunca avisar o próprio número do Twilio.
+  const phones = alertCfg.phones.filter((p) => p !== twilioCfg.phoneNumber);
+  try {
+    if (req.query.test === '1') {
+      const test = await sendLeadAlertTest({ phones, sendSms: sendOwnerAlertSms });
+      return res.json({ ok: true, test: true, phones: phones.length, ...test });
+    }
+    const result = await runLeadAlertCheck({
+      phones,
+      sendSms: sendOwnerAlertSms,
+      store: leadAlertStore,
+      loadLeads: async () => (await loadFacebookLeads({ days: 1, force: true })).leads,
+    });
+    return res.json({ ok: true, phones: phones.length, ...result });
+  } catch (err) {
+    const info = describeMetaError(err);
+    console.error('Aviso de lead: erro na verificação:', info.message);
     return res.status(info.status).json({ error: info.message });
   }
 });
