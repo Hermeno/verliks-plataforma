@@ -4,14 +4,23 @@ import {
   BookmarkCheck,
   Check,
   Copy,
+  MessageCircle,
   MessageSquare,
+  MessagesSquare,
+  Smartphone,
+  Users,
 } from 'lucide-react';
 import {
   CityFixedDayRule,
   LeadInputState,
   PriceCalculationResult,
 } from '../types/pricing';
-import { copyTextToClipboard, useQuoteMessage } from '../hooks/useQuoteMessage';
+import {
+  buildSmsLink,
+  buildWhatsAppLink,
+  copyTextToClipboard,
+  useQuoteMessage,
+} from '../hooks/useQuoteMessage';
 import { formatOfficialCityName } from '../utils/cityFormatter';
 import {
   WEEKDAY_CHOICES,
@@ -37,6 +46,15 @@ interface MessageAndHistoryLayerProps {
   onOpenLastSavedConversation?: () => void;
   justSaved: boolean;
   saveError?: string | null;
+  /** Números do WhatsApp da equipe (Ajustes). */
+  teamWhatsAppNumbers?: string[];
+  /**
+   * Abre a aba Conversas SMS com o orçamento pronto (número da empresa).
+   * Nada é enviado sem os cliques Enviar SMS + Confirmar.
+   */
+  onSendViaChat?: (text: string) => void;
+  /** null = pode usar; texto = motivo para o botão ficar desligado. */
+  chatBlockedReason?: string | null;
 }
 
 export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
@@ -54,8 +72,12 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   onOpenLastSavedConversation,
   justSaved,
   saveError,
+  teamWhatsAppNumbers = [],
+  onSendViaChat,
+  chatBlockedReason = null,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [teamIndex, setTeamIndex] = useState(0);
   const [previewLang, setPreviewLang] = useState<'en' | 'pt'>('en');
 
   const {
@@ -97,6 +119,32 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
         calc.parsedSqFt ? ` · ${calc.parsedSqFt} sq ft` : ''
       }`;
 
+  const hasPhone = input.phone.replace(/\D/g, '').length > 0;
+  const blockedTitle = copyBlocked
+    ? [...missingFieldAlerts, ...allViolations].join(' · ')
+    : undefined;
+  const selectedTeamNumber =
+    teamWhatsAppNumbers[Math.min(teamIndex, teamWhatsAppNumbers.length - 1)] ??
+    '';
+  const linkProps = (href: string) =>
+    copyBlocked
+      ? {
+          'aria-disabled': true as const,
+          title: blockedTitle,
+          onClick: (e: React.MouseEvent) => e.preventDefault(),
+        }
+      : {
+          href,
+          target: href.startsWith('http') ? '_blank' : undefined,
+          rel: 'noopener noreferrer',
+        };
+  const linkClass = (enabled: string) =>
+    `inline-flex items-center justify-center gap-2 h-11 px-3 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+      copyBlocked
+        ? 'pointer-events-none bg-slate-200 text-slate-500 cursor-not-allowed'
+        : enabled
+    }`;
+
   const handleCopy = async () => {
     if (copyBlocked) return;
     await copyTextToClipboard(english);
@@ -105,7 +153,10 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   };
 
   return (
-    <section className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
+    <section
+      id="orcamento-rapido"
+      className="scroll-mt-4 bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
@@ -321,6 +372,49 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
 
       {/* Ações principais */}
       <div className="space-y-2.5 pt-1">
+        {/* Enviar pelo chat (número da empresa): a resposta cai em Conversas SMS */}
+        {onSendViaChat && (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => onSendViaChat(english)}
+              disabled={copyBlocked || Boolean(chatBlockedReason)}
+              title={blockedTitle}
+              className="w-full inline-flex items-center justify-center gap-2 h-12 px-4 rounded-xl bg-[#0C232B] text-white text-sm font-semibold hover:bg-[#123844] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors"
+            >
+              <MessagesSquare className="w-5 h-5" />
+              <span>Enviar pelo chat (número da empresa)</span>
+            </button>
+            <p className="text-xs text-slate-500">
+              {chatBlockedReason && !copyBlocked
+                ? chatBlockedReason
+                : 'Abre a conversa com o texto pronto. Você confere e clica em Enviar SMS. A resposta da cliente aparece em Conversas SMS.'}
+            </p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            {...linkProps(buildWhatsAppLink(input.phone, english))}
+            className={linkClass('bg-[#25D366] text-white hover:bg-[#1EB656]')}
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Enviar no WhatsApp</span>
+          </a>
+          <a
+            {...linkProps(buildSmsLink(input.phone, english))}
+            className={linkClass('border border-[#0B6273] text-[#0B6273] bg-white hover:bg-[#EAF4F6]')}
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>Enviar por SMS do celular</span>
+          </a>
+        </div>
+        <p className="text-xs text-slate-500">
+          {hasPhone
+            ? `WhatsApp e SMS abrem para ${input.phone.trim()}.`
+            : 'Sem telefone no lead: o WhatsApp e o SMS vão pedir o contato.'}
+        </p>
+
         <button
           type="button"
           onClick={handleCopy}
@@ -369,6 +463,38 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
           )}
         </div>
       </div>
+
+      {/* Enviar para o WhatsApp da equipe (números vêm de Ajustes) */}
+      {teamWhatsAppNumbers.length > 0 && (
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          {teamWhatsAppNumbers.length > 1 && (
+            <select
+              aria-label="Número da equipe"
+              value={Math.min(teamIndex, teamWhatsAppNumbers.length - 1)}
+              onChange={(e) => setTeamIndex(Number(e.target.value))}
+              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] sm:w-56"
+            >
+              {teamWhatsAppNumbers.map((num, idx) => (
+                <option key={num} value={idx}>
+                  {num}
+                </option>
+              ))}
+            </select>
+          )}
+          <a
+            href={buildWhatsAppLink(selectedTeamNumber, english)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl border-2 border-[#25D366] text-[#128C4A] bg-white text-sm font-semibold hover:bg-[#25D366]/10 transition-colors"
+          >
+            <Users className="w-4 h-4" />
+            <span>
+              Enviar para a equipe
+              {teamWhatsAppNumbers.length === 1 ? ` (${selectedTeamNumber})` : ''}
+            </span>
+          </a>
+        </div>
+      )}
 
       {saveError && (
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2 text-xs font-medium text-red-700">

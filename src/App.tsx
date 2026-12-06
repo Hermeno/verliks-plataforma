@@ -11,7 +11,6 @@ import {
   BarChart3,
   Calculator,
   Calendar,
-  ChevronDown,
   Download,
   LogOut,
   MessageSquare,
@@ -32,7 +31,6 @@ import { LeadInputLayer } from './components/LeadInputLayer';
 import { LeadMessageParserBox } from './components/LeadMessageParserBox';
 import { MessageAndHistoryLayer } from './components/MessageAndHistoryLayer';
 import { NegotiationSubTab, NegotiationView } from './components/NegotiationView';
-import { QuickQuoteCard } from './components/QuickQuoteCard';
 import { SmartScheduleSuggestions } from './components/SmartScheduleSuggestions';
 import { PhotoAnalysisLayer } from './components/PhotoAnalysisLayer';
 import { PricingEngineLayer } from './components/PricingEngineLayer';
@@ -161,7 +159,6 @@ export default function App() {
       setNegotiationStartTab('hoje');
     }
   }, [activeTab, negotiationStartTab]);
-  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [config, setConfig] = useState<PricingConfig>(() => loadPricingConfig());
   const [history, setHistory] = useState<LeadQuoteRecord[]>(() =>
     loadQuoteHistory()
@@ -1917,26 +1914,6 @@ export default function App() {
               openLeadId={openFacebookLeadId}
             />
 
-            <QuickQuoteCard
-              input={input}
-              calc={calc}
-              finalPrimaryPrice={finalPrimaryPrice}
-              finalRecurringPrice={finalRecurringPrice}
-              deepCleanRangeMarginPercent={config.deepCleanRangeMarginPercent}
-              servedCities={config.servedCities}
-              cityFixedDays={config.cityFixedDays}
-              onChangeInput={(updater) => {
-                setInput(updater);
-                setJustSaved(false);
-              }}
-              onSaveToHistory={handleSaveToHistory}
-              justSaved={justSaved}
-              saveError={saveError}
-              teamWhatsAppNumbers={config.teamWhatsAppNumbers}
-              onSendViaChat={handleSendQuoteViaChat}
-              chatBlockedReason={chatBlockedReason}
-            />
-
             <SmartScheduleSuggestions
               leadCity={input.city}
               leadZip={input.zipCode}
@@ -1948,29 +1925,8 @@ export default function App() {
               homeStartAddress={config.homeStartAddress}
             />
 
-            <button
-              type="button"
-              onClick={() => setShowMoreDetails((v) => !v)}
-              aria-expanded={showMoreDetails}
-              aria-controls="maisDetalhes"
-              className="w-full flex items-center justify-between gap-3 h-12 px-4 rounded-2xl border border-slate-200/90 bg-white text-sm font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-slate-50 transition-colors"
-            >
-              <span>
-                Mais detalhes
-                <span className="ml-2 text-xs font-normal text-slate-500">
-                  campos, preço, fotos e datas
-                </span>
-              </span>
-              <ChevronDown
-                className={`w-5 h-5 text-slate-500 transition-transform ${
-                  showMoreDetails ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
             <div
               id="maisDetalhes"
-              hidden={!showMoreDetails}
               className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6 items-start"
             >
               {/* Coluna esquerda: entrada de dados e análise de fotos */}
@@ -2089,6 +2045,9 @@ export default function App() {
                   }
                   justSaved={justSaved}
                   saveError={saveError}
+                  teamWhatsAppNumbers={config.teamWhatsAppNumbers}
+                  onSendViaChat={handleSendQuoteViaChat}
+                  chatBlockedReason={chatBlockedReason}
                 />
               </div>
             </div>
