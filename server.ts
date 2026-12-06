@@ -2146,7 +2146,9 @@ function getTwilioConfig() {
   const authToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
   const apiKeySid = (process.env.TWILIO_API_KEY_SID || '').trim();
   const apiKeySecret = (process.env.TWILIO_API_KEY_SECRET || '').trim();
-  const phoneNumber = normalizeUsPhone(process.env.TWILIO_PHONE_NUMBER || '');
+  // Número do Twilio da empresa (público, é quem manda os SMS). O AI Studio
+  // aceita poucos segredos, então fica como padrão; TWILIO_PHONE_NUMBER troca.
+  const phoneNumber = normalizeUsPhone(process.env.TWILIO_PHONE_NUMBER || '+12183575938');
   const messagingServiceSid = (process.env.TWILIO_MESSAGING_SERVICE_SID || '').trim();
   const useApiKey = Boolean(apiKeySid && apiKeySecret);
   const missing: string[] = [];
