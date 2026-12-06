@@ -48,7 +48,6 @@ import {
   evaluateCalendarSlotAvailability,
 } from '../utils/googleCalendarApi';
 import { isCityInServedList } from '../utils/messageBuilder';
-import { ConversationThreadPanel } from './ConversationThreadPanel';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { LeadCalendarModal } from './LeadCalendarModal';
 import { LeadMapsPanel } from './LeadMapsPanel';
@@ -916,26 +915,6 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
           </div>
         )}
       </section>
-
-      {/* ESPAÇO DE CONVERSA CONTÍNUA (prioridade principal) */}
-      <ConversationThreadPanel
-        lead={lead}
-        config={config}
-        resolvedPricing={resolvedPricing}
-        calendarAvailability={workspaceCalendarAvailability}
-        existingClientConcession={existingClientConcession}
-        idealPrice={idealPrice}
-        competitivePrice={competitivePrice}
-        minimumPrice={minimumPrice}
-        onUpdateLead={onUpdateLead}
-        onSavePotentialHelper={onSavePotentialHelper}
-        onJumpToConcessions={() =>
-          concessionsRef.current?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start',
-          })
-        }
-      />
 
       {/* Mapa, rota e contexto da região (Google Maps + resumo do Claude) */}
       <LeadMapsPanel
