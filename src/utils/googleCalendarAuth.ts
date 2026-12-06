@@ -6,6 +6,7 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, isAuthorizedFirebaseUser } from './firebaseClient';
+import { apiFetch } from './apiClient';
 import {
   GOOGLE_CALENDAR_SCOPES,
   clearGoogleCalendarAccessToken,
@@ -44,7 +45,27 @@ interface GisTokenClient {
   }) => void;
 }
 
+interface GisCodeResponse {
+  code?: string;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisCodeClient {
+  requestCode: () => void;
+}
+
 interface GisOAuth2Namespace {
+  initCodeClient?: (config: {
+    client_id: string;
+    scope: string;
+    ux_mode?: 'popup' | 'redirect';
+    select_account?: boolean;
+    include_granted_scopes?: boolean;
+    callback: (response: GisCodeResponse) => void;
+    error_callback?: (error: GisTokenClientError) => void;
+  }) => GisCodeClient;
   initTokenClient: (config: {
     client_id: string;
     scope: string;
@@ -68,7 +89,7 @@ declare global {
 export interface CalendarSignInResult {
   accessToken: string;
   userEmail: string | null;
-  method: 'gis' | 'firebase';
+  method: 'gis' | 'firebase' | 'server';
 }
 
 function getGisOAuth2(): GisOAuth2Namespace | null {
@@ -151,6 +172,12 @@ export function initGoogleCalendarAuth(
 
   const unsubscribeAuth = onAuthStateChanged(auth, (user: User | null) => {
     emitCurrentState(user, 'auth');
+    if (user && isAuthorizedFirebaseUser(user)) {
+      // Agenda conectada no servidor: pega um token novo sem janela nem clique.
+      void restoreServerCalendarToken();
+    } else {
+      stopServerTokenTimer();
+    }
   });
 
   const unsubscribeToken = subscribeGoogleCalendarAccessToken((token) => {
@@ -299,6 +326,11 @@ export async function googleCalendarSignInViaFirebase(
 export function googleCalendarSignIn(
   options: { forceConsent?: boolean } = {}
 ): Promise<CalendarSignInResult> {
+  // Conexão permanente (o servidor guarda a autorização): usa quando estiver ligada.
+  const serverPromise = requestPermanentConnectionViaGis();
+  if (serverPromise) {
+    return serverPromise;
+  }
   const gisPromise = requestTokenViaGis(Boolean(options.forceConsent));
   if (gisPromise) {
     return gisPromise;
@@ -306,8 +338,244 @@ export function googleCalendarSignIn(
   return googleCalendarSignInViaFirebase(Boolean(options.forceConsent));
 }
 
-// Desconectar a agenda remove apenas o token OAuth do Calendar em memória,
-// mantendo a sessão principal do aplicativo intacta.
+// Desconectar a agenda: apaga o token em memória e, se a conexão permanente
+// estiver ativa, também a autorização guardada no servidor.
+// Sair do aplicativo NÃO chama isto, então a agenda continua ligada.
 export async function googleCalendarLogout(): Promise<void> {
+  stopServerTokenTimer();
   clearGoogleCalendarAccessToken();
+  if (serverCalendarState.connected) {
+    serverCalendarState.connected = false;
+    await apiFetch('/api/calendar/disconnect', { method: 'POST' }).catch(
+      () => undefined
+    );
+  }
+}
+
+// ==========================================================
+// Conexão permanente: o servidor guarda a autorização do Google
+// (refresh token criptografado) e entrega tokens de 1h ao app.
+// ==========================================================
+
+const serverCalendarState: {
+  checked: boolean;
+  configured: boolean;
+  connected: boolean;
+  clientId: string;
+  calendarEmail: string | null;
+} = {
+  checked: false,
+  configured: false,
+  connected: false,
+  clientId: '',
+  calendarEmail: null,
+};
+
+let serverTokenTimer: ReturnType<typeof setTimeout> | null = null;
+let restoreInFlight: Promise<boolean> | null = null;
+let visibilityListenerAttached = false;
+let serverTokenExpiresAt = 0;
+
+function stopServerTokenTimer(): void {
+  if (serverTokenTimer) {
+    clearTimeout(serverTokenTimer);
+    serverTokenTimer = null;
+  }
+}
+
+function scheduleServerTokenRefresh(expiresAt: number): void {
+  stopServerTokenTimer();
+  serverTokenExpiresAt = expiresAt;
+  // Renova 5 minutos antes de vencer (mínimo 30 s).
+  const delay = Math.max(30_000, expiresAt - Date.now() - 5 * 60 * 1000);
+  serverTokenTimer = setTimeout(() => {
+    void restoreServerCalendarToken();
+  }, delay);
+
+  if (!visibilityListenerAttached && typeof document !== 'undefined') {
+    visibilityListenerAttached = true;
+    // Celular/computador que "dormiu": ao voltar, confere se o token venceu.
+    document.addEventListener('visibilitychange', () => {
+      if (
+        document.visibilityState === 'visible' &&
+        serverCalendarState.connected &&
+        serverTokenExpiresAt - Date.now() < 5 * 60 * 1000
+      ) {
+        void restoreServerCalendarToken();
+      }
+    });
+  }
+}
+
+export function isPermanentCalendarConnectionActive(): boolean {
+  return serverCalendarState.connected;
+}
+
+export function getPermanentCalendarEmail(): string | null {
+  return serverCalendarState.connected ? serverCalendarState.calendarEmail : null;
+}
+
+async function loadServerCalendarStatus(): Promise<void> {
+  try {
+    const response = await apiFetch('/api/calendar/status');
+    if (!response.ok) return;
+    const data = (await response.json()) as {
+      configured?: boolean;
+      connected?: boolean;
+      clientId?: string;
+      calendarEmail?: string | null;
+    };
+    serverCalendarState.checked = true;
+    serverCalendarState.configured = Boolean(data.configured && data.clientId);
+    serverCalendarState.connected = Boolean(data.configured && data.connected);
+    serverCalendarState.clientId = (data.clientId || '').trim();
+    serverCalendarState.calendarEmail = data.calendarEmail || null;
+  } catch {
+    // Sem servidor: continua no modo manual.
+  }
+}
+
+/**
+ * Busca no servidor um token de acesso novo para a agenda.
+ * Retorna true se a agenda ficou conectada sem precisar de clique.
+ */
+let lastForcedRestoreAt = 0;
+
+export function restoreServerCalendarToken(
+  options: { force?: boolean } = {}
+): Promise<boolean> {
+  if (restoreInFlight) return restoreInFlight;
+  const force = Boolean(options.force);
+  if (force) {
+    // Evita repetir sem parar se o Google recusar o token recém-renovado.
+    if (Date.now() - lastForcedRestoreAt < 60_000) {
+      return Promise.resolve(false);
+    }
+    lastForcedRestoreAt = Date.now();
+  }
+  restoreInFlight = (async () => {
+    await loadServerCalendarStatus();
+    if (!serverCalendarState.connected) return false;
+    try {
+      const response = await apiFetch('/api/calendar/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force }),
+      });
+      if (response.status === 409) {
+        serverCalendarState.connected = false;
+        stopServerTokenTimer();
+        return false;
+      }
+      if (!response.ok) {
+        // Falha temporária: tenta de novo em 1 minuto.
+        scheduleServerTokenRefresh(Date.now() + 6 * 60 * 1000);
+        return false;
+      }
+      const data = (await response.json()) as {
+        accessToken?: string;
+        expiresAt?: number;
+        calendarEmail?: string | null;
+      };
+      if (!data.accessToken) return false;
+      setGoogleCalendarAccessToken(data.accessToken);
+      scheduleServerTokenRefresh(Number(data.expiresAt) || Date.now() + 3600_000);
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    restoreInFlight = null;
+  });
+  return restoreInFlight;
+}
+
+/**
+ * Abre a janela do Google pedindo um código (uma vez só). O servidor troca o
+ * código por uma autorização permanente. A chamada requestCode() é síncrona
+ * dentro do clique para o Safari do iPhone não bloquear a janela.
+ */
+function requestPermanentConnectionViaGis(): Promise<CalendarSignInResult> | null {
+  const oauth2 = getGisOAuth2();
+  if (
+    !oauth2?.initCodeClient ||
+    !serverCalendarState.configured ||
+    !serverCalendarState.clientId
+  ) {
+    return null;
+  }
+
+  return new Promise<CalendarSignInResult>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      isSigningIn = false;
+      reject(new Error(formatCalendarAuthError(err)));
+    };
+
+    try {
+      isSigningIn = true;
+      const codeClient = oauth2.initCodeClient!({
+        client_id: serverCalendarState.clientId,
+        scope: GOOGLE_CALENDAR_SCOPES.join(' '),
+        ux_mode: 'popup',
+        select_account: true,
+        include_granted_scopes: true,
+        callback: (response: GisCodeResponse) => {
+          if (response.error || !response.code) {
+            fail(
+              new Error(
+                response.error_description || response.error || 'access_denied'
+              )
+            );
+            return;
+          }
+          void (async () => {
+            try {
+              const result = await apiFetch('/api/calendar/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: response.code }),
+              });
+              const data = (await result.json().catch(() => ({}))) as {
+                accessToken?: string;
+                expiresAt?: number;
+                calendarEmail?: string | null;
+                error?: string;
+              };
+              if (!result.ok || !data.accessToken) {
+                throw new Error(
+                  data.error || 'Não foi possível conectar a agenda.'
+                );
+              }
+              serverCalendarState.connected = true;
+              serverCalendarState.calendarEmail = data.calendarEmail || null;
+              if (settled) return;
+              settled = true;
+              isSigningIn = false;
+              setGoogleCalendarAccessToken(data.accessToken);
+              scheduleServerTokenRefresh(
+                Number(data.expiresAt) || Date.now() + 3600_000
+              );
+              resolve({
+                accessToken: data.accessToken,
+                userEmail:
+                  data.calendarEmail || auth.currentUser?.email || null,
+                method: 'server',
+              });
+            } catch (err) {
+              fail(err);
+            }
+          })();
+        },
+        error_callback: (err: GisTokenClientError) => {
+          fail(new Error(err?.type || err?.message || 'popup_closed'));
+        },
+      });
+      codeClient.requestCode();
+    } catch (err) {
+      fail(err);
+    }
+  });
 }

@@ -1,4 +1,4 @@
-import { getCurrentFirebaseIdToken } from './firebaseClient';
+import { auth, getCurrentFirebaseIdToken } from './firebaseClient';
 
 let onUnauthorizedCallback: (() => void) | null = null;
 
@@ -30,8 +30,9 @@ export async function apiFetch(
     headers: await buildHeaders(),
   });
 
+  let refreshedToken: string | null = null;
   if (response.status === 401) {
-    const refreshedToken = await getCurrentFirebaseIdToken(true);
+    refreshedToken = await getCurrentFirebaseIdToken(true);
     if (refreshedToken) {
       response = await fetch(input, {
         ...init,
@@ -40,7 +41,15 @@ export async function apiFetch(
     }
   }
 
-  if (response.status === 401 && onUnauthorizedCallback) {
+  // Só derruba o login se a conta Google realmente saiu do aparelho.
+  // Um 401 do servidor com a conta ainda logada (falha passageira, servidor
+  // reiniciando) não pode obrigar a Dani a entrar de novo.
+  if (
+    response.status === 401 &&
+    onUnauthorizedCallback &&
+    !refreshedToken &&
+    !auth.currentUser
+  ) {
     onUnauthorizedCallback();
   }
 

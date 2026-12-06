@@ -24,6 +24,15 @@ import {
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'crypto';
+import {
+  CalendarReconnectNeededError,
+  connectCalendarWithCode,
+  disconnectCalendar,
+  getCalendarAccessToken,
+  getCalendarConnectionStatus,
+  getCalendarOAuthClientId,
+  initCalendarOAuth,
+} from './server/googleCalendarOAuth.ts';
 
 dotenv.config();
 
@@ -47,13 +56,17 @@ const firebaseAppletConfigPath = path.resolve(
 );
 const firebaseAppletConfig = JSON.parse(
   fs.readFileSync(firebaseAppletConfigPath, 'utf8')
-) as { projectId: string; firestoreDatabaseId?: string };
+) as { projectId: string; firestoreDatabaseId?: string; oAuthClientId?: string };
 
 const firebaseAdminApp =
   getApps().length > 0
     ? getApp()
     : initializeApp({ projectId: firebaseAppletConfig.projectId });
 const adminAuth = getAuth(firebaseAdminApp);
+initCalendarOAuth(firebaseAdminApp, {
+  clientId: firebaseAppletConfig.oAuthClientId || '',
+  firestoreDatabaseId: firebaseAppletConfig.firestoreDatabaseId,
+});
 
 const DEFAULT_ALLOWED_EMAILS = [
   'wagnergoisoficial@gmail.com',
@@ -2518,6 +2531,71 @@ app.get('/api/facebook-leads', requireApiAuth, async (req, res) => {
     const info = describeMetaError(err);
     console.error('Erro ao ler leads do Facebook:', info.message);
     return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// ==========================================================
+// Agenda do Google sempre conectada (refresh token só no servidor)
+// ==========================================================
+app.get('/api/calendar/status', requireApiAuth, async (_req, res) => {
+  try {
+    const status = await getCalendarConnectionStatus();
+    return res.json({ ...status, clientId: status.configured ? getCalendarOAuthClientId() : '' });
+  } catch (err) {
+    console.error('Erro ao ler status da agenda:', err);
+    return res.json({ configured: false, connected: false, calendarEmail: null, connectedAt: null, clientId: '' });
+  }
+});
+
+app.post('/api/calendar/connect', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!code || code.length > 2048) {
+    return res.status(400).json({ error: 'Código do Google ausente.' });
+  }
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+  try {
+    const token = await connectCalendarWithCode(code, {
+      connectedByEmail: req.authenticatedUser?.email || '',
+      origin: originHeader,
+    });
+    return res.json({
+      accessToken: token.accessToken,
+      expiresAt: token.expiresAt,
+      calendarEmail: token.calendarEmail,
+    });
+  } catch (err) {
+    console.error('Erro ao conectar agenda:', err instanceof Error ? err.message : err);
+    return res.status(400).json({
+      error: err instanceof Error ? err.message : 'Não foi possível conectar a agenda.',
+    });
+  }
+});
+
+app.post('/api/calendar/token', requireApiAuth, async (req, res) => {
+  try {
+    const token = await getCalendarAccessToken(req.body?.force === true);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      accessToken: token.accessToken,
+      expiresAt: token.expiresAt,
+      calendarEmail: token.calendarEmail,
+    });
+  } catch (err) {
+    if (err instanceof CalendarReconnectNeededError) {
+      return res.status(409).json({ reconnect: true, error: err.message });
+    }
+    console.error('Erro ao renovar token da agenda:', err instanceof Error ? err.message : err);
+    return res.status(503).json({ error: 'Não foi possível renovar o acesso à agenda agora.' });
+  }
+});
+
+app.post('/api/calendar/disconnect', requireApiAuth, async (_req, res) => {
+  try {
+    await disconnectCalendar();
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Erro ao desconectar agenda:', err);
+    return res.status(500).json({ error: 'Não foi possível desconectar a agenda.' });
   }
 });
 

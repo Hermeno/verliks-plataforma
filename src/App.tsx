@@ -96,7 +96,9 @@ import {
   googleCalendarLogout,
   googleCalendarSignIn,
   googleCalendarSignInViaFirebase,
+  getPermanentCalendarEmail,
   initGoogleCalendarAuth,
+  restoreServerCalendarToken,
 } from './utils/googleCalendarAuth';
 import { resolveDateOptionsForCity } from './utils/dateOptions';
 import {
@@ -547,6 +549,8 @@ export default function App() {
         ) {
           lastLoadedCalendarTokenRef.current = null;
           clearGoogleCalendarAccessToken();
+          // Conexão permanente: pede um token novo ao servidor (sem janela).
+          void restoreServerCalendarToken({ force: true });
           setCalendarToken(null);
           setCalendars([]);
           setCalendarEvents([]);
@@ -576,7 +580,9 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = initGoogleCalendarAuth(
       (user, token) => {
-        setCalendarUserEmail(user.email || user.displayName || null);
+        setCalendarUserEmail(
+          getPermanentCalendarEmail() || user.email || user.displayName || null
+        );
         setCalendarToken(token);
         if (lastLoadedCalendarTokenRef.current !== token) {
           void loadCalendarData(token, undefined, {
@@ -681,6 +687,8 @@ export default function App() {
           err instanceof GoogleCalendarPermissionError
         ) {
           clearGoogleCalendarAccessToken();
+          // Conexão permanente: pede um token novo ao servidor (sem janela).
+          void restoreServerCalendarToken({ force: true });
           setCalendarToken(null);
           setCalendars([]);
           setCalendarEvents([]);
@@ -726,6 +734,8 @@ export default function App() {
           err instanceof GoogleCalendarPermissionError
         ) {
           clearGoogleCalendarAccessToken();
+          // Conexão permanente: pede um token novo ao servidor (sem janela).
+          void restoreServerCalendarToken({ force: true });
           setCalendarToken(null);
           setCalendars([]);
           setCalendarEvents([]);
@@ -762,6 +772,8 @@ export default function App() {
           err instanceof GoogleCalendarPermissionError
         ) {
           clearGoogleCalendarAccessToken();
+          // Conexão permanente: pede um token novo ao servidor (sem janela).
+          void restoreServerCalendarToken({ force: true });
           setCalendarToken(null);
           setCalendars([]);
           setCalendarEvents([]);
