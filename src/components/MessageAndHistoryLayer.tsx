@@ -4,10 +4,8 @@ import {
   BookmarkCheck,
   Check,
   Copy,
-  MessageCircle,
   MessageSquare,
   MessagesSquare,
-  Smartphone,
   Users,
 } from 'lucide-react';
 import {
@@ -16,7 +14,6 @@ import {
   PriceCalculationResult,
 } from '../types/pricing';
 import {
-  buildSmsLink,
   buildWhatsAppLink,
   copyTextToClipboard,
   useQuoteMessage,
@@ -119,32 +116,12 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
         calc.parsedSqFt ? ` · ${calc.parsedSqFt} sq ft` : ''
       }`;
 
-  const hasPhone = input.phone.replace(/\D/g, '').length > 0;
   const blockedTitle = copyBlocked
     ? [...missingFieldAlerts, ...allViolations].join(' · ')
     : undefined;
   const selectedTeamNumber =
     teamWhatsAppNumbers[Math.min(teamIndex, teamWhatsAppNumbers.length - 1)] ??
     '';
-  const linkProps = (href: string) =>
-    copyBlocked
-      ? {
-          'aria-disabled': true as const,
-          title: blockedTitle,
-          onClick: (e: React.MouseEvent) => e.preventDefault(),
-        }
-      : {
-          href,
-          target: href.startsWith('http') ? '_blank' : undefined,
-          rel: 'noopener noreferrer',
-        };
-  const linkClass = (enabled: string) =>
-    `inline-flex items-center justify-center gap-2 h-11 px-3 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
-      copyBlocked
-        ? 'pointer-events-none bg-slate-200 text-slate-500 cursor-not-allowed'
-        : enabled
-    }`;
-
   const handleCopy = async () => {
     if (copyBlocked) return;
     await copyTextToClipboard(english);
@@ -392,28 +369,6 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             </p>
           </div>
         )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <a
-            {...linkProps(buildWhatsAppLink(input.phone, english))}
-            className={linkClass('bg-[#25D366] text-white hover:bg-[#1EB656]')}
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>Enviar no WhatsApp</span>
-          </a>
-          <a
-            {...linkProps(buildSmsLink(input.phone, english))}
-            className={linkClass('border border-[#0B6273] text-[#0B6273] bg-white hover:bg-[#EAF4F6]')}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>Enviar por SMS do celular</span>
-          </a>
-        </div>
-        <p className="text-xs text-slate-500">
-          {hasPhone
-            ? `WhatsApp e SMS abrem para ${input.phone.trim()}.`
-            : 'Sem telefone no lead: o WhatsApp e o SMS vão pedir o contato.'}
-        </p>
 
         <button
           type="button"
