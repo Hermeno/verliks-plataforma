@@ -1179,8 +1179,15 @@ export default function App() {
     applyParsedLeadPayload(payload, 'Lido em 0,1 s');
     setInput((prev) => ({
       ...prev,
-      origin: 'Facebook',
-      adCode: extractAdCode(lead.adName),
+      origin:
+        lead.origin === 'site'
+          ? lead.originLabel === 'Thumbtack'
+            ? 'Thumbtack'
+            : lead.originLabel === 'Ligação'
+              ? 'Ligação'
+              : 'Site'
+          : 'Facebook',
+      adCode: lead.origin === 'site' ? '' : extractAdCode(lead.adName),
       streetAddress: buildStreetAddress(lead),
     }));
     setLeadPasteText(text);

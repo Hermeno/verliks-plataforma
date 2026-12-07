@@ -47,6 +47,10 @@ export interface FacebookLeadDto {
   street: string;
   state: string;
   answers: FacebookLeadAnswer[];
+  /** De onde veio: Facebook (padrão) ou o site danycleanpro.com. */
+  origin?: 'facebook' | 'site';
+  /** Nome curto da origem para o cartão (ex.: "Ligação", "SMS"). */
+  originLabel?: string;
 }
 
 interface GraphFieldData {

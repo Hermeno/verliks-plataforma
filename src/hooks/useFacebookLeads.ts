@@ -50,6 +50,7 @@ export function useFacebookLeads(enabled: boolean): FacebookLeadsState {
           configured?: boolean;
           leads?: FacebookLead[];
           error?: string;
+          siteError?: string | null;
           fetchedAt?: string;
         };
         if (!resp.ok) {
@@ -70,7 +71,8 @@ export function useFacebookLeads(enabled: boolean): FacebookLeadsState {
         announceNewLeads(arrived);
         setLeads(nextLeads);
         setLastFetchedAt(payload.fetchedAt || new Date().toISOString());
-        setError(null);
+        // Um lado com problema (Facebook ou site) não esconde o outro.
+        setError([payload.error, payload.siteError].filter(Boolean).join(' ') || null);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Erro ao ler os leads do Facebook.');
       } finally {

@@ -21,6 +21,7 @@ import {
   getMetaConfig,
   loadFacebookLeads,
 } from './server/facebookLeads.ts';
+import { clearSiteLeadsCache, loadSiteLeads } from './server/siteLeads.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'crypto';
@@ -2526,20 +2527,53 @@ app.get('/api/facebook-leads/status', requireApiAuth, (_req, res) => {
   return res.json({ configured: cfg.configured, missing: cfg.missing, hasPageId: Boolean(cfg.pageId) });
 });
 
+// Os leads do site (danycleanpro.com) entram na mesma lista: um CRM só.
 app.get('/api/facebook-leads', requireApiAuth, async (req, res) => {
   const cfg = getMetaConfig();
+  const force = req.query.refresh === '1';
+  const days = Number(req.query.days) || undefined;
+  if (force) {
+    clearFacebookLeadsCache();
+    clearSiteLeadsCache();
+  }
+  const sitePromise = loadSiteLeads({ days, force });
   if (!cfg.configured) {
-    return res.json({ configured: false, missing: cfg.missing, leads: [] });
+    const site = await sitePromise;
+    if (!site.configured) return res.json({ configured: false, missing: cfg.missing, leads: [] });
+    return res.json({
+      configured: true,
+      missing: cfg.missing,
+      leads: site.leads,
+      siteError: site.error,
+      fetchedAt: new Date().toISOString(),
+    });
   }
   try {
-    const force = req.query.refresh === '1';
-    if (force) clearFacebookLeadsCache();
-    const days = Number(req.query.days) || undefined;
-    const result = await loadFacebookLeads({ days, force });
-    return res.json({ configured: true, missing: [], ...result, fetchedAt: new Date().toISOString() });
+    const [result, site] = await Promise.all([loadFacebookLeads({ days, force }), sitePromise]);
+    const leads = [...result.leads, ...site.leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return res.json({
+      configured: true,
+      missing: [],
+      ...result,
+      leads,
+      siteError: site.error,
+      fetchedAt: new Date().toISOString(),
+    });
   } catch (err) {
     const info = describeMetaError(err);
     console.error('Erro ao ler leads do Facebook:', info.message);
+    const site = await sitePromise;
+    // Facebook com problema não esconde os leads do site.
+    if (site.leads.length > 0) {
+      return res.json({
+        configured: true,
+        missing: [],
+        leads: site.leads,
+        error: info.message,
+        siteError: site.error,
+        fetchedAt: new Date().toISOString(),
+      });
+    }
     return res.status(info.status).json({ error: info.message });
   }
 });

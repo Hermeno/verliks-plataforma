@@ -49,7 +49,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
       <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-500">
         <span className="flex items-center gap-2">
           <Facebook className="w-4 h-4 text-[#1877F2]" />
-          Nenhum lead novo do Facebook.
+          Nenhum lead novo (Facebook e site).
         </span>
         <span className="flex items-center gap-3">
           <EnableNotificationsButton />
@@ -71,13 +71,13 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
 
   return (
     <section
-      aria-label="Leads novos do Facebook"
+      aria-label="Leads novos do Facebook e do site"
       className="bg-white border-2 border-[#1877F2]/70 rounded-xl p-4 sm:p-5 space-y-3"
     >
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <Facebook className="w-4 h-4 text-[#1877F2]" />
-          Leads novos do Facebook
+          Leads novos
           {pending.length > 0 && (
             <span className="min-w-6 h-6 px-2 inline-flex items-center justify-center rounded-full bg-[#1877F2] text-white text-xs font-bold">
               {pending.length}
@@ -116,7 +116,16 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900 truncate">{lead.name || 'Sem nome'}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 min-w-0">
+                    <span className="truncate">{lead.name || lead.phone || 'Sem nome'}</span>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        lead.origin === 'site' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#1877F2]/10 text-[#1877F2]'
+                      }`}
+                    >
+                      {lead.origin === 'site' ? `Site · ${lead.originLabel || 'Formulário'}` : 'Facebook'}
+                    </span>
+                  </p>
                   <p className="text-xs text-slate-600">
                     {[place || 'cidade não informada', formatLeadAge(lead.createdAt)].filter(Boolean).join(' · ')}
                   </p>

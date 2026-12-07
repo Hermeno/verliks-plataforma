@@ -64,7 +64,7 @@ export function announceNewLeads(leads: { name: string }[]) {
   if (leads.length === 0) return;
   playChime();
   if (!notificationsSupported() || Notification.permission !== 'granted') return;
-  const title = leads.length === 1 ? 'Lead novo do Facebook' : `${leads.length} leads novos do Facebook`;
+  const title = leads.length === 1 ? 'Lead novo' : `${leads.length} leads novos`;
   const body =
     leads.length === 1
       ? `${leads[0].name || 'Sem nome'}: abra a calculadora para responder.`
