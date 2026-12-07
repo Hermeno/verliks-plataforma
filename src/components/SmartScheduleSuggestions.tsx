@@ -35,6 +35,10 @@ interface SmartScheduleSuggestionsProps {
   hideConnectPrompt?: boolean;
   /** Endereço de partida (casa), digitado em Ajustes. */
   homeStartAddress?: string;
+  /** Dias que já vão na mensagem para a cliente (etapa 2). */
+  proposalDateKeys?: string[];
+  /** Linha final de ajuda (ex.: como agendar depois que a cliente confirmar). */
+  footerHint?: string;
 }
 
 /** Espera o usuário parar de digitar antes de chamar o Maps. */
@@ -63,7 +67,8 @@ const SuggestionRow: React.FC<{
   onPick?: (dateKey: string) => void;
   drive?: DriveLeg | null;
   driveLoading?: boolean;
-}> = ({ item, isBest, onPick, drive, driveLoading }) => {
+  inMessage?: boolean;
+}> = ({ item, isBest, onPick, drive, driveLoading, inMessage }) => {
   const driveText = drive ? formatDriveLeg(drive) : '';
   const content = (
     <>
@@ -76,6 +81,11 @@ const SuggestionRow: React.FC<{
           {isBest && (
             <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#0B6273] text-white">
               Melhor opção
+            </span>
+          )}
+          {inMessage && (
+            <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-600 text-white">
+              Na mensagem
             </span>
           )}
         </div>
@@ -144,6 +154,8 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
   onPickDate,
   hideConnectPrompt = false,
   homeStartAddress = '',
+  proposalDateKeys = [],
+  footerHint,
 }) => {
   const result = useMemo(
     () =>
@@ -353,6 +365,7 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
                 item={item}
                 isBest={item.dateKey === bestKey}
                 onPick={onPickDate}
+                inMessage={proposalDateKeys.includes(item.dateKey)}
                 drive={legFor(item.nearAddress)}
                 driveLoading={driveStatus === 'loading'}
               />
@@ -367,7 +380,13 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
             Dias padrão (sem serviço por perto)
           </div>
           {result.others.map((item) => (
-            <SuggestionRow key={item.dateKey} item={item} isBest={false} onPick={onPickDate} />
+            <SuggestionRow
+              key={item.dateKey}
+              item={item}
+              isBest={false}
+              onPick={onPickDate}
+              inMessage={proposalDateKeys.includes(item.dateKey)}
+            />
           ))}
         </div>
       )}
@@ -387,6 +406,13 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
             : ''}
         </span>
       </div>
+
+      {footerHint && (
+        <div className="flex items-start gap-1.5 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+          <Calendar className="w-3.5 h-3.5 mt-px shrink-0" />
+          <span>{footerHint}</span>
+        </div>
+      )}
     </section>
   );
 };

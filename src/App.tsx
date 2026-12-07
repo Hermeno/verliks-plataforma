@@ -102,6 +102,8 @@ import {
   restoreServerCalendarToken,
 } from './utils/googleCalendarAuth';
 import { resolveDateOptionsForCity } from './utils/dateOptions';
+import { buildSmartScheduleSuggestions } from './utils/smartSchedule';
+import { pickProposalDates } from './utils/scheduleProposal';
 import {
   CalendarWorkspaceBridge,
   CreateCalendarEventInput,
@@ -819,30 +821,60 @@ export default function App() {
     ]
   );
 
-  const calculatorCalendarAvailability = useMemo(() => {
+  // Etapa 2: os 2 dias da mensagem vêm primeiro dos dias com serviço da Dani
+  // perto da casa do lead (agenda inteligente). Sem vizinho, dias padrão.
+  const calculatorSmartSchedule = useMemo(
+    () =>
+      buildSmartScheduleSuggestions({
+        leadCity: input.city,
+        leadZip: input.zipCode,
+        leadStreetAddress: input.streetAddress,
+        events: calendarIntegration.connected ? calendarIntegration.events : [],
+        cityFixedDays: config.cityFixedDays,
+        defaultDay1: input.dayOption1 || config.defaultDayOption1,
+        defaultDay2: input.dayOption2 || config.defaultDayOption2,
+      }),
+    [
+      input.city,
+      input.zipCode,
+      input.streetAddress,
+      calendarIntegration.connected,
+      calendarIntegration.events,
+      config.cityFixedDays,
+      input.dayOption1,
+      input.dayOption2,
+      config.defaultDayOption1,
+      config.defaultDayOption2,
+    ]
+  );
+
+  const calculatorProposalDates = useMemo(() => {
     const resolvedDates = resolveDateOptionsForCity(
       input.city,
       config.cityFixedDays,
       input.dayOption1,
       input.dayOption2
     );
+    return pickProposalDates(calculatorSmartSchedule, resolvedDates.dates);
+  }, [
+    calculatorSmartSchedule,
+    input.city,
+    input.dayOption1,
+    input.dayOption2,
+    config.cityFixedDays,
+  ]);
+
+  const calculatorCalendarAvailability = useMemo(() => {
     const durationHours =
       input.serviceType === 'deep_clean' || input.serviceType === 'move_in_out'
         ? 4
         : 3;
     return evaluateCalendarSlotAvailability(
       calendarIntegration,
-      resolvedDates.dates,
+      calculatorProposalDates,
       durationHours
     );
-  }, [
-    calendarIntegration,
-    input.city,
-    input.dayOption1,
-    input.dayOption2,
-    input.serviceType,
-    config.cityFixedDays,
-  ]);
+  }, [calendarIntegration, calculatorProposalDates, input.serviceType]);
 
   const handleSaveConfig = (nextConfig: PricingConfig) => {
     const stampedConfig: PricingConfig = {
@@ -1946,6 +1978,8 @@ export default function App() {
               defaultDay2={input.dayOption2 || config.defaultDayOption2}
               calendarIntegration={calendarIntegration}
               homeStartAddress={config.homeStartAddress}
+              proposalDateKeys={calculatorProposalDates.map((d) => d.dateKey)}
+              footerHint='Os dias marcados "Na mensagem" já vão na proposta para a cliente. Nada é marcado na agenda sozinho: quando a cliente confirmar, salve o lead e clique em "Agendar limpeza" na aba Leads.'
             />
 
             <div

@@ -52,6 +52,8 @@ import { GoogleSignInButton } from './GoogleSignInButton';
 import { LeadCalendarModal } from './LeadCalendarModal';
 import { LeadMapsPanel } from './LeadMapsPanel';
 import { SmartScheduleSuggestions } from './SmartScheduleSuggestions';
+import { buildSmartScheduleSuggestions } from '../utils/smartSchedule';
+import { pickProposalDates } from '../utils/scheduleProposal';
 import {
   addDaysToDateString,
   checkNameMismatch,
@@ -176,6 +178,36 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
     [calendarIntegration.events]
   );
 
+  // Etapa 2: dias com serviço da Dani perto da casa do lead vão primeiro.
+  const proposalDates = useMemo(
+    () =>
+      pickProposalDates(
+        buildSmartScheduleSuggestions({
+          leadCity: lead.city,
+          leadZip: lead.zipCode,
+          leadStreetAddress: lead.streetAddress,
+          events: calendarIntegration.connected ? calendarIntegration.events : [],
+          cityFixedDays: config.cityFixedDays,
+          defaultDay1: lead.dayOption1 || config.defaultDayOption1,
+          defaultDay2: lead.dayOption2 || config.defaultDayOption2,
+        }),
+        resolvedSuggestedDates.dates
+      ),
+    [
+      lead.city,
+      lead.zipCode,
+      lead.streetAddress,
+      lead.dayOption1,
+      lead.dayOption2,
+      calendarIntegration.connected,
+      calendarIntegration.events,
+      config.cityFixedDays,
+      config.defaultDayOption1,
+      config.defaultDayOption2,
+      resolvedSuggestedDates.dates,
+    ]
+  );
+
   const workspaceCalendarAvailability = useMemo(() => {
     const durationHours =
       lead.serviceType === 'deep_clean' || lead.serviceType === 'move_in_out'
@@ -183,10 +215,10 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
         : 3;
     return evaluateCalendarSlotAvailability(
       calendarIntegration,
-      resolvedSuggestedDates.dates,
+      proposalDates,
       durationHours
     );
-  }, [calendarIntegration, resolvedSuggestedDates.dates, lead.serviceType]);
+  }, [calendarIntegration, proposalDates, lead.serviceType]);
 
   const selectedCalendarName = useMemo(() => {
     const match = calendarIntegration.calendars.find(
@@ -871,7 +903,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
                   type="button"
                   onClick={() =>
                     setCalendarModalDateKey(
-                      resolvedSuggestedDates.dates[0].dateKey
+                      (proposalDates[0] ?? resolvedSuggestedDates.dates[0]).dateKey
                     )
                   }
                   className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0B6273] text-white text-xs font-semibold hover:bg-[#084E5C]"
@@ -902,6 +934,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
               defaultDay2={lead.dayOption2 || config.defaultDayOption2}
               calendarIntegration={calendarIntegration}
               onPickDate={(dateKey) => setCalendarModalDateKey(dateKey)}
+              proposalDateKeys={proposalDates.map((d) => d.dateKey)}
               hideConnectPrompt
               homeStartAddress={config.homeStartAddress}
             />
@@ -1415,11 +1448,11 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
                     : ''}
                   :{' '}
                   <strong className="text-slate-700">
-                    {resolvedSuggestedDates.dates[0].en}
+                    {(proposalDates[0] ?? resolvedSuggestedDates.dates[0]).en}
                   </strong>{' '}
                   ou{' '}
                   <strong className="text-slate-700">
-                    {resolvedSuggestedDates.dates[1].en}
+                    {(proposalDates[1] ?? resolvedSuggestedDates.dates[1]).en}
                   </strong>
                   . Sem data e horário verificados na agenda, o rascunho pergunta a preferência e informa que a disponibilidade será confirmada.
                 </>
