@@ -26,6 +26,9 @@ export type LeadOrigin =
   | 'Thumbtack'
   | 'Nextdoor'
   | 'Indicação'
+  | 'Grupo do Facebook'
+  | 'WhatsApp'
+  | 'SMS'
   | 'Outro';
 
 export type NegotiationStage =

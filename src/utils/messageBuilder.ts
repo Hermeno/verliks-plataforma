@@ -46,6 +46,12 @@ function formatOriginEn(origin: LeadOrigin | ''): string {
       return 'on the phone';
     case 'Indicação':
       return 'on a referral';
+    case 'Grupo do Facebook':
+      return 'in a Facebook group';
+    case 'WhatsApp':
+      return 'on WhatsApp';
+    case 'SMS':
+      return 'by text';
     case 'Outro':
       return 'on our form';
     default:
@@ -68,6 +74,12 @@ function formatOriginPt(origin: LeadOrigin | ''): string {
       return 'por ligação';
     case 'Indicação':
       return 'por indicação';
+    case 'Grupo do Facebook':
+      return 'num grupo do Facebook';
+    case 'WhatsApp':
+      return 'pelo WhatsApp';
+    case 'SMS':
+      return 'por mensagem de texto';
     case 'Outro':
       return 'por outro canal';
     default:

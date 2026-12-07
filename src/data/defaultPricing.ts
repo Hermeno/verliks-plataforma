@@ -50,6 +50,9 @@ export const LEAD_ORIGIN_OPTIONS: LeadOrigin[] = [
   'Thumbtack',
   'Nextdoor',
   'Indicação',
+  'Grupo do Facebook',
+  'WhatsApp',
+  'SMS',
   'Outro',
 ];
 

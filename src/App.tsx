@@ -971,6 +971,7 @@ export default function App() {
     setParseSourceBadge(null);
     setMissingFields(new Set());
     setMapsInsight(null);
+    setOpenFacebookLeadId(null);
     setActiveTab('calculadora');
   };
 
@@ -1953,7 +1954,41 @@ export default function App() {
             >
               {/* Coluna esquerda: entrada de dados e análise de fotos */}
               <div className="xl:col-span-7 space-y-5 sm:space-y-6 min-w-0">
+                <section
+                  id="leadAvulsoCard"
+                  className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <h2 className="text-base font-semibold text-slate-900">
+                        {openFacebookLeadId
+                          ? 'Lead aberto da lista'
+                          : 'Lead avulso'}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {openFacebookLeadId
+                          ? 'Lead do Facebook ou do site. Confira os dados abaixo.'
+                          : 'Lead que chegou fora do Meta e do site: grupo do Facebook, WhatsApp, SMS. Cole a mensagem, clique em Preencher e confira tudo aqui.'}
+                      </p>
+                    </div>
+                    {openFacebookLeadId && (
+                      <button
+                        type="button"
+                        onClick={handleNewQuote}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#0B6273] hover:text-[#0B6273]"
+                      >
+                        <span>Novo lead avulso</span>
+                      </button>
+                    )}
+                  </div>
                 <LeadMessageParserBox
+                  embedded
+                  origin={input.origin}
+                  onPickOrigin={(nextOrigin) => {
+                    setInput((prev) => ({ ...prev, origin: nextOrigin, adCode: '' }));
+                    clearMissingField('origin');
+                    setJustSaved(false);
+                  }}
                   text={leadPasteText}
                   isParsing={isParsingLead}
                   error={parseLeadError}
@@ -1973,6 +2008,7 @@ export default function App() {
                 />
 
                 <LeadInputLayer
+                  embedded
                   input={input}
                   config={config}
                   calc={calc}
@@ -1995,6 +2031,35 @@ export default function App() {
                     setAnalysisError(null);
                   }}
                 />
+
+                  {/* Atalho: começar a conversa por SMS com o número da empresa */}
+                  <div
+                    className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                      quotePhoneE164
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : 'border-amber-200 bg-amber-50/80 text-amber-900'
+                    }`}
+                  >
+                    <span>
+                      {quotePhoneE164
+                        ? `SMS pelo número da empresa: telefone ${input.phone} pronto. Confira a mensagem e use "Enviar pelo chat (número da empresa)".`
+                        : 'Para começar a conversa por SMS, preencha um telefone dos EUA válido (10 dígitos).'}
+                    </span>
+                    {quotePhoneE164 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById('orcamento-rapido')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                        className="inline-flex items-center justify-center h-9 px-3.5 rounded-xl bg-[#0C232B] text-white text-xs font-semibold hover:bg-[#123844] whitespace-nowrap shrink-0"
+                      >
+                        Ir para a mensagem
+                      </button>
+                    )}
+                  </div>
+                </section>
 
                 <PhotoAnalysisLayer
                   photos={photos}

@@ -10,7 +10,22 @@ interface LeadMessageParserBoxProps {
   onChangeText: (value: string) => void;
   onParse: () => void;
   onClear: () => void;
+  /** Dentro do cartão "Lead avulso": sem borda própria, título menor. */
+  embedded?: boolean;
+  /** Origem atual do lead (para marcar o botão escolhido). */
+  origin?: string;
+  /** Botões rápidos de origem para lead avulso. */
+  onPickOrigin?: (origin: AvulsoOrigin) => void;
 }
+
+export type AvulsoOrigin = 'Grupo do Facebook' | 'WhatsApp' | 'SMS' | 'Indicação';
+
+const AVULSO_ORIGINS: AvulsoOrigin[] = [
+  'Grupo do Facebook',
+  'WhatsApp',
+  'SMS',
+  'Indicação',
+];
 
 export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
   text,
@@ -21,12 +36,28 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
   onChangeText,
   onParse,
   onClear,
+  embedded = false,
+  origin,
+  onPickOrigin,
 }) => {
+  const Wrapper = embedded ? 'div' : 'section';
   return (
-    <section className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
+    <Wrapper
+      className={
+        embedded
+          ? 'space-y-4'
+          : 'bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4'
+      }
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2
+            className={
+              embedded
+                ? 'text-sm font-semibold text-slate-800'
+                : 'text-base font-semibold text-slate-900'
+            }
+          >
             Leitura rápida de mensagem
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -69,6 +100,32 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
         className="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] resize-y transition-colors"
       />
 
+      {onPickOrigin && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-600">
+            De onde veio?
+          </span>
+          {AVULSO_ORIGINS.map((opt) => {
+            const active = origin === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => onPickOrigin(opt)}
+                aria-pressed={active}
+                className={`h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-[#0B6273] border-[#0B6273] text-white'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-[#0B6273] hover:text-[#0B6273]'
+                }`}
+              >
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="button"
@@ -102,6 +159,6 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
           {error}
         </div>
       )}
-    </section>
+    </Wrapper>
   );
 };
