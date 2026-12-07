@@ -13,6 +13,7 @@ import {
   formatResponseMinutes,
 } from '../utils/negotiationEngine';
 import { resolveLeadPricingSummary } from '../utils/pricingEngine';
+import { MetaCrmCard } from './MetaCrmCard';
 
 interface DashboardAndHistoryViewProps {
   records: LeadQuoteRecord[];
@@ -121,6 +122,8 @@ export const DashboardAndHistoryView: React.FC<
 
   return (
     <div className="space-y-5 sm:space-y-6">
+      <MetaCrmCard records={records} />
+
       {/* Faixa executiva de KPIs (elevação única com divisórias finas) */}
       <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex flex-wrap items-baseline justify-between gap-2">

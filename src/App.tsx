@@ -26,6 +26,7 @@ import {
 import { AuthGate } from './components/AuthGate';
 import { CalendarView } from './components/CalendarView';
 import { DashboardAndHistoryView } from './components/DashboardAndHistoryView';
+import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './utils/metaCrm';
 import { FollowUpsTodayCard } from './components/FollowUpsTodayCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
@@ -1451,8 +1452,14 @@ export default function App() {
       kind: 'initial_quote',
     };
 
+    // Lead do formulário do Facebook: o ID da Meta vai dentro do id do registro
+    // para depois avisar a Meta se fechou ou não (sem campo novo na nuvem).
+    const metaLeadId =
+      input.origin === 'Facebook' && isMetaLeadId(openFacebookLeadId) ? openFacebookLeadId : null;
     const newRecord: LeadQuoteRecord = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: metaLeadId
+        ? buildFacebookRecordId(metaLeadId)
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       createdAt: nowIso,
       clientName: input.clientName.trim() || 'Lead sem nome',
       phone: input.phone.trim(),
@@ -1516,6 +1523,7 @@ export default function App() {
     const docId = normalizeDocId(newRecord.id);
     pendingLeadIdsRef.current.add(docId);
     setHistory((prev) => [newRecord, ...prev]);
+    void syncMetaCrmForRecord(newRecord);
     void upsertLeadToFirestore(newRecord)
       .then(() => {
         pendingLeadIdsRef.current.delete(docId);
@@ -1571,6 +1579,7 @@ export default function App() {
     setHistory((prev) =>
       prev.map((rec) => (rec.id === id ? updatedRecord : rec))
     );
+    void syncMetaCrmForRecord(updatedRecord);
     void upsertLeadToFirestore(updatedRecord)
       .then(() => {
         pendingLeadIdsRef.current.delete(docId);
@@ -1594,6 +1603,7 @@ export default function App() {
     setHistory((prev) =>
       prev.map((rec) => (rec.id === stamped.id ? stamped : rec))
     );
+    void syncMetaCrmForRecord(stamped);
     void upsertLeadToFirestore(stamped)
       .then(() => {
         pendingLeadIdsRef.current.delete(docId);

@@ -50,6 +50,18 @@ import {
 } from './server/googleCalendarOAuth.ts';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
+  buildCrmEvent,
+  createMetaCrmStore,
+  describeMetaCrmError,
+  getMetaCrmConfig,
+  isMetaLeadId,
+  parseEventInputs,
+  postCrmEvents,
+  publicStatus,
+  sendCrmEvents,
+  updateCrmSettings,
+} from './server/metaCrm.ts';
+import {
   createFirestoreStore,
   getLeadAlertConfig,
   isValidAlertKey,
@@ -2753,7 +2765,7 @@ app.post('/api/messenger/send', requireApiAuth, async (req: AuthenticatedRequest
 // Aviso de LEAD NOVO por SMS para o dono (nunca para a cliente). Quem chama é
 // o verificador do GitHub Actions a cada ~5 min, com a chave LEAD_ALERT_KEY.
 // A resposta só traz contagens: o log do GitHub é público.
-const leadAlertStore = createFirestoreStore(() => {
+function getServerFirestore() {
   // Sem credencial do Google (fora do Cloud Run) o Firestore derruba o processo
   // com um erro que não dá para capturar: aí usa só a memória.
   const hasGoogleCredentials = Boolean(
@@ -2766,7 +2778,10 @@ const leadAlertStore = createFirestoreStore(() => {
   } catch {
     return null;
   }
-});
+}
+
+const leadAlertStore = createFirestoreStore(getServerFirestore);
+const metaCrmStore = createMetaCrmStore(getServerFirestore);
 
 async function sendOwnerAlertSms(to: string, text: string) {
   const cfg = getTwilioConfig();
@@ -2801,13 +2816,62 @@ app.post('/api/lead-alerts/check', async (req, res) => {
       phones,
       sendSms: sendOwnerAlertSms,
       store: leadAlertStore,
-      loadLeads: async () => (await loadFacebookLeads({ days: 1, force: true })).leads,
+      loadLeads: async () => {
+        const leads = (await loadFacebookLeads({ days: 1, force: true })).leads;
+        // Aproveita a leitura para avisar a Meta de cada lead recebido (etapa
+        // "Raw Lead"), mesmo os que ninguém abriu. Só faz algo no modo "live".
+        void sendCrmEvents(
+          metaCrmStore,
+          leads.filter((l) => isMetaLeadId(l.id)).map((l) => ({ leadId: l.id, stage: 'raw_lead' as const }))
+        ).catch(() => undefined);
+        return leads;
+      },
     });
     return res.json({ ok: true, phones: phones.length, ...result });
   } catch (err) {
     const info = describeMetaError(err);
     console.error('Aviso de lead: erro na verificação:', info.message);
     return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// Resultado dos leads do Facebook para a Meta (Conversions API para CRM).
+// Só vai o ID do lead da Meta e a etapa. Modo off / test / live no servidor.
+app.get('/api/meta-crm/status', requireApiAuth, async (_req, res) => {
+  const state = await metaCrmStore.load();
+  return res.json(publicStatus(state, getMetaCrmConfig()));
+});
+
+app.post('/api/meta-crm/settings', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const state = await updateCrmSettings(metaCrmStore, { mode: body.mode, testCode: body.testCode });
+  console.log(`Meta CRM: modo ${state.mode} por ${req.authenticatedUser?.email || 'usuário'}`);
+  return res.json(publicStatus(state, getMetaCrmConfig()));
+});
+
+app.post('/api/meta-crm/events', requireApiAuth, async (req, res) => {
+  const events = parseEventInputs((req.body || {}).events);
+  if (events.length === 0) return res.status(400).json({ error: 'Nenhuma etapa válida.' });
+  const result = await sendCrmEvents(metaCrmStore, events);
+  return res.json(result);
+});
+
+// Teste: manda 1 evento "Raw Lead" do lead do Facebook mais recente com o código
+// de teste. Aparece em Gerenciador de Eventos > Eventos de teste.
+app.post('/api/meta-crm/test', requireApiAuth, async (_req, res) => {
+  const cfg = getMetaCrmConfig();
+  if (!cfg.configured) return res.status(503).json({ error: `Falta: ${cfg.missing.join(', ')}` });
+  const state = await metaCrmStore.load();
+  if (!state.testCode) return res.status(400).json({ error: 'Cole primeiro o código de teste da Meta.' });
+  try {
+    const leads = (await loadFacebookLeads({ days: 7 })).leads.filter((l) => isMetaLeadId(l.id));
+    if (leads.length === 0) return res.status(404).json({ error: 'Nenhum lead do Facebook nos últimos 7 dias para testar.' });
+    const result = await postCrmEvents(cfg, [buildCrmEvent({ leadId: leads[0].id, stage: 'raw_lead' }, Date.now())], state.testCode);
+    return res.json({ ok: true, eventsReceived: result.eventsReceived });
+  } catch (err) {
+    const message = describeMetaCrmError(err);
+    console.error('Meta CRM: teste falhou:', err instanceof Error ? err.message : err);
+    return res.status(502).json({ error: message });
   }
 });
 
