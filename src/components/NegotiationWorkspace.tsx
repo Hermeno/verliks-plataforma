@@ -53,7 +53,8 @@ import { LeadCalendarModal } from './LeadCalendarModal';
 import { LeadMapsPanel } from './LeadMapsPanel';
 import { SmartScheduleSuggestions } from './SmartScheduleSuggestions';
 import { buildSmartScheduleSuggestions } from '../utils/smartSchedule';
-import { pickProposalDates } from '../utils/scheduleProposal';
+import { buildFallbackDates, pickProposalDates } from '../utils/scheduleProposal';
+import { getCurrentOwnerOrders, getDayControls } from '../utils/claudeOrders';
 import {
   addDaysToDateString,
   checkNameMismatch,
@@ -191,7 +192,19 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
           defaultDay1: lead.dayOption1 || config.defaultDayOption1,
           defaultDay2: lead.dayOption2 || config.defaultDayOption2,
         }),
-        resolvedSuggestedDates.dates
+        buildFallbackDates(
+          lead.city,
+          config.cityFixedDays,
+          lead.dayOption1 || config.defaultDayOption1,
+          lead.dayOption2 || config.defaultDayOption2
+        ),
+        new Set(
+          Array.from(
+            getDayControls(calendarIntegration.connected ? calendarIntegration.events : []).entries()
+          )
+            .filter(([, c]) => c.state === 'bloqueado')
+            .map(([k]) => k)
+        )
       ),
     [
       lead.city,
@@ -484,6 +497,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
             ? workspaceCalendarAvailability.verifiedSlots.map((s) => s.pt)
             : [],
           companyFacts: config.companyFacts,
+          ownerOrders: getCurrentOwnerOrders(),
           houseLabel: lead.effectiveHouseLabel || lead.houseLabel,
           serviceType: SERVICE_TYPE_LABELS[lead.serviceType],
           isRecurring: resolvedPricing.isRecurring,

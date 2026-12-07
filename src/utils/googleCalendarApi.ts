@@ -37,6 +37,8 @@ export interface CreateCalendarEventInput {
   date: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   durationHours: number;
+  /** Evento de dia inteiro (usado em "Recados para o Claude"). */
+  allDay?: boolean;
 }
 
 export interface CalendarWorkspaceBridge {
@@ -234,26 +236,40 @@ export async function createGoogleCalendarEvent(
   calendarId: string,
   input: CreateCalendarEventInput
 ): Promise<GoogleCalendarEvent> {
+  const url = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`;
+  if (input.allDay) {
+    const [y, m, d] = input.date.split('-').map(Number);
+    const next = new Date(y, (m || 1) - 1, (d || 1) + 1);
+    const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+    return calendarFetch<GoogleCalendarEvent>(url, accessToken, {
+      method: 'POST',
+      body: JSON.stringify({
+        summary: input.summary.trim(),
+        description: (input.description || '').trim() || undefined,
+        start: { date: input.date },
+        end: { date: nextKey },
+        // Não aparece como "ocupado" para quem vê a agenda.
+        transparency: 'transparent',
+      }),
+    });
+  }
+
   const { startIso, endIso, timeZone } = buildStartEndIso(
     input.date,
     input.startTime,
     input.durationHours
   );
 
-  return calendarFetch<GoogleCalendarEvent>(
-    `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`,
-    accessToken,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        summary: input.summary.trim(),
-        location: (input.location || '').trim() || undefined,
-        description: (input.description || '').trim() || undefined,
-        start: { dateTime: startIso, timeZone },
-        end: { dateTime: endIso, timeZone },
-      }),
-    }
-  );
+  return calendarFetch<GoogleCalendarEvent>(url, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      summary: input.summary.trim(),
+      location: (input.location || '').trim() || undefined,
+      description: (input.description || '').trim() || undefined,
+      start: { dateTime: startIso, timeZone },
+      end: { dateTime: endIso, timeZone },
+    }),
+  });
 }
 
 export async function updateGoogleCalendarEvent(
@@ -381,6 +397,14 @@ function parseDateKeyLocal(dateKey: string): Date | null {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
+function isAllowMarkerTitle(summary: string | undefined): boolean {
+  const t = (summary || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\b(liberad[oa]|claude pode)\b/.test(t);
+}
+
 function isSlotFreeOnDate(
   dateKey: string,
   startTime: string,
@@ -403,6 +427,8 @@ function isSlotFreeOnDate(
 
   for (const evt of events) {
     if (evt.status === 'cancelled') continue;
+    // "Liberado - Claude pode agendar" (Recados para o Claude) não ocupa horário.
+    if (isAllowMarkerTitle(evt.summary)) continue;
 
     // All-day event: start.date inclusive, end.date exclusive in Google Calendar API
     if (evt.start?.date && !evt.start?.dateTime) {

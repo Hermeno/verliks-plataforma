@@ -103,7 +103,17 @@ import {
 } from './utils/googleCalendarAuth';
 import { resolveDateOptionsForCity } from './utils/dateOptions';
 import { buildSmartScheduleSuggestions } from './utils/smartSchedule';
-import { pickProposalDates } from './utils/scheduleProposal';
+import { buildFallbackDates, pickProposalDates } from './utils/scheduleProposal';
+import {
+  CLAUDE_ALLOW_TITLE,
+  CLAUDE_BLOCK_TITLE,
+  buildOwnerOrdersText,
+  getDayControls,
+  loadClaudeRecado,
+  saveClaudeRecado,
+  setCurrentOwnerOrders,
+} from './utils/claudeOrders';
+import { ClaudeOrdersPanel } from './components/ClaudeOrdersPanel';
 import {
   CalendarWorkspaceBridge,
   CreateCalendarEventInput,
@@ -848,16 +858,85 @@ export default function App() {
     ]
   );
 
+  // Etapa 3: "Recados para o Claude" (Não pode / Pode por dia + recado escrito).
+  const claudeDayControls = useMemo(
+    () => getDayControls(calendarIntegration.connected ? calendarIntegration.events : []),
+    [calendarIntegration.connected, calendarIntegration.events]
+  );
+  const claudeBlockedKeys = useMemo(
+    () =>
+      new Set(
+        Array.from(claudeDayControls.entries())
+          .filter(([, c]) => c.state === 'bloqueado')
+          .map(([k]) => k)
+      ),
+    [claudeDayControls]
+  );
+  const [claudeRecado, setClaudeRecado] = useState<string>(() => loadClaudeRecado());
+  const [claudeDayBusy, setClaudeDayBusy] = useState<string | null>(null);
+  const [claudeDayError, setClaudeDayError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCurrentOwnerOrders(buildOwnerOrdersText(claudeDayControls, claudeRecado));
+  }, [claudeDayControls, claudeRecado]);
+
+  const handleSaveClaudeRecado = (text: string) => {
+    saveClaudeRecado(text);
+    setClaudeRecado(loadClaudeRecado());
+  };
+
+  // Normal -> Não pode -> Pode -> Normal. Cada toque é um evento de dia
+  // inteiro na agenda (vale no celular do Wagner e da Dani).
+  const handleToggleClaudeDay = async (dateKey: string) => {
+    const current = claudeDayControls.get(dateKey);
+    if (current?.manual) return;
+    setClaudeDayBusy(dateKey);
+    setClaudeDayError(null);
+    try {
+      if (!current) {
+        await handleCreateCalendarEvent({
+          summary: CLAUDE_BLOCK_TITLE,
+          description: 'Criado em Recados para o Claude. O Claude não oferece este dia.',
+          date: dateKey,
+          startTime: '00:00',
+          durationHours: 24,
+          allDay: true,
+        });
+      } else if (current.state === 'bloqueado') {
+        if (current.eventId) await handleDeleteCalendarEvent(current.eventId);
+        await handleCreateCalendarEvent({
+          summary: CLAUDE_ALLOW_TITLE,
+          description: 'Criado em Recados para o Claude. O Claude pode oferecer este dia.',
+          date: dateKey,
+          startTime: '00:00',
+          durationHours: 24,
+          allDay: true,
+        });
+      } else if (current.eventId) {
+        await handleDeleteCalendarEvent(current.eventId);
+      }
+    } catch (err) {
+      setClaudeDayError(
+        err instanceof Error
+          ? `Não consegui mudar o dia na agenda: ${err.message}`
+          : 'Não consegui mudar o dia na agenda. Tente de novo.'
+      );
+    } finally {
+      setClaudeDayBusy(null);
+    }
+  };
+
   const calculatorProposalDates = useMemo(() => {
-    const resolvedDates = resolveDateOptionsForCity(
+    const fallback = buildFallbackDates(
       input.city,
       config.cityFixedDays,
       input.dayOption1,
       input.dayOption2
     );
-    return pickProposalDates(calculatorSmartSchedule, resolvedDates.dates);
+    return pickProposalDates(calculatorSmartSchedule, fallback, claudeBlockedKeys);
   }, [
     calculatorSmartSchedule,
+    claudeBlockedKeys,
     input.city,
     input.dayOption1,
     input.dayOption2,
@@ -1980,6 +2059,16 @@ export default function App() {
               homeStartAddress={config.homeStartAddress}
               proposalDateKeys={calculatorProposalDates.map((d) => d.dateKey)}
               footerHint='Os dias marcados "Na mensagem" já vão na proposta para a cliente. Nada é marcado na agenda sozinho: quando a cliente confirmar, salve o lead e clique em "Agendar limpeza" na aba Leads.'
+            />
+
+            <ClaudeOrdersPanel
+              calendarConnected={calendarIntegration.connected}
+              controls={claudeDayControls}
+              busyDateKey={claudeDayBusy}
+              error={claudeDayError}
+              onToggleDay={(key) => void handleToggleClaudeDay(key)}
+              recado={claudeRecado}
+              onSaveRecado={handleSaveClaudeRecado}
             />
 
             <div

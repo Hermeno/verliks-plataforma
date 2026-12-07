@@ -1,3 +1,4 @@
+import { getCurrentOwnerOrders } from './claudeOrders';
 /**
  * Monta o pedido para /api/copilot-reply e registra no lead a resposta enviada.
  *
@@ -80,6 +81,7 @@ export function buildCopilotRequestBody(input: CopilotRequestInput) {
       ? calendarAvailability?.verifiedSlots.map((s) => s.pt) ?? []
       : [],
     companyFacts: config.companyFacts,
+    ownerOrders: getCurrentOwnerOrders(),
     houseLabel: lead.effectiveHouseLabel || lead.houseLabel,
     serviceType: SERVICE_TYPE_LABELS[lead.serviceType],
     isRecurring: pricing.isRecurring,

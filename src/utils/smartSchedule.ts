@@ -50,7 +50,7 @@ interface ZipRow {
   state: string;
 }
 
-function normalizeText(value: string): string {
+export function normalizeText(value: string): string {
   return (value || '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -201,7 +201,9 @@ export function distanceMiles(a: GeoPoint, b: GeoPoint): number {
 const DAY_OFF_PATTERN =
   /\b(folga|off|day off|ferias|vacation|bloquead[oa]|blocked|feriado|holiday|nao agendar|indisponivel)\b/;
 
-function isDayOffEvent(evt: GoogleCalendarEvent): boolean {
+const ALLOW_DAY_PATTERN = /\b(liberad[oa]|claude pode)\b/;
+
+export function isDayOffEvent(evt: GoogleCalendarEvent): boolean {
   return DAY_OFF_PATTERN.test(normalizeText(evt.summary || ''));
 }
 
@@ -223,6 +225,8 @@ export interface SmartDateSuggestion {
   /** Eventos já marcados no dia. */
   eventsCount: number;
   tier: SmartSuggestionTier;
+  /** Dia liberado por Wagner/Dani em "Recados para o Claude". */
+  allowedByOwner?: boolean;
 }
 
 export interface SmartScheduleResult {
@@ -273,9 +277,15 @@ export function buildSmartScheduleSuggestions(params: {
 
   // Agrupa eventos por dia.
   const byDay = new Map<string, GoogleCalendarEvent[]>();
+  // Dias "Liberado - Claude pode agendar" (Recados para o Claude).
+  const allowedKeys = new Set<string>();
   for (const evt of params.events) {
     const key = getCalendarEventDateKey(evt);
     if (!key) continue;
+    if (ALLOW_DAY_PATTERN.test(normalizeText(evt.summary || ''))) {
+      allowedKeys.add(key);
+      continue;
+    }
     const list = byDay.get(key);
     if (list) list.push(evt);
     else byDay.set(key, [evt]);
@@ -373,7 +383,29 @@ export function buildSmartScheduleSuggestions(params: {
   const topNear = near.slice(0, SMART_SCHEDULE_MAX_NEAR_RESULTS);
 
   // Dias padrão (sem vizinho) aparecem depois, sem distância.
+  // Dias liberados por Wagner/Dani entram primeiro.
   const others: SmartDateSuggestion[] = [];
+  const startKey = toDateKey(start);
+  for (const key of Array.from(allowedKeys).sort()) {
+    if (key <= startKey || nearKeys.has(key)) continue;
+    const info = dayInfo(key);
+    if (info.dayOff) continue;
+    const [y, m, d] = key.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    others.push({
+      dateKey: key,
+      date,
+      pt: formatDateOptionPt(date),
+      en: formatDateOptionEn(date),
+      distanceMiles: null,
+      nearCity: null,
+      nearAddress: null,
+      sameCity: false,
+      eventsCount: info.list.length,
+      tier: 'sem-vizinho',
+      allowedByOwner: true,
+    });
+  }
   for (const opt of standard.dates) {
     if (nearKeys.has(opt.dateKey)) continue;
     if (others.some((o) => o.dateKey === opt.dateKey)) continue;

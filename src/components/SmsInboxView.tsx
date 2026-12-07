@@ -22,6 +22,7 @@ import {
   CopilotApiPayload,
   toCopilotResult,
 } from '../utils/copilotRequest';
+import { getCurrentOwnerOrders } from '../utils/claudeOrders';
 import {
   computeNegotiationPrices,
   findClientConcession,
@@ -475,6 +476,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
         clientMessage,
         clientName: '',
         companyFacts: config.companyFacts,
+        ownerOrders: getCurrentOwnerOrders(),
         stage: 'Novo',
         priceAlreadySent: false,
         twoHourPackagePrice: config.negotiation.twoHourPackagePrice,
