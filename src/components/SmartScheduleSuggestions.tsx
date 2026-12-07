@@ -39,6 +39,9 @@ interface SmartScheduleSuggestionsProps {
   proposalDateKeys?: string[];
   /** Linha final de ajuda (ex.: como agendar depois que a cliente confirmar). */
   footerHint?: string;
+  /** Recados para o Claude: dias sem período livre / com período liberado. */
+  ownerBlockedKeys?: Set<string>;
+  ownerAllowedKeys?: Set<string>;
 }
 
 /** Espera o usuário parar de digitar antes de chamar o Maps. */
@@ -156,6 +159,8 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
   homeStartAddress = '',
   proposalDateKeys = [],
   footerHint,
+  ownerBlockedKeys,
+  ownerAllowedKeys,
 }) => {
   const result = useMemo(
     () =>
@@ -167,8 +172,12 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
         cityFixedDays,
         defaultDay1,
         defaultDay2,
+        ownerBlockedKeys,
+        ownerAllowedKeys,
       }),
     [
+      ownerBlockedKeys,
+      ownerAllowedKeys,
       leadCity,
       leadZip,
       leadStreetAddress,

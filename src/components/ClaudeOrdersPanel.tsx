@@ -1,13 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { Ban, Check, Loader2, MessageSquareText, Save } from 'lucide-react';
-import { CLAUDE_RECADO_MAX, DayControl } from '../utils/claudeOrders';
+import { Loader2, MessageSquareText, Save, X } from 'lucide-react';
+import {
+  CLAUDE_RECADO_MAX,
+  DayControl,
+  PERIODS,
+  PERIOD_LABEL,
+  PeriodKey,
+  PeriodMode,
+  PeriodRule,
+  countJobsInPeriod,
+  describePeriodRule,
+} from '../utils/claudeOrders';
+import { GoogleCalendarEvent } from '../utils/googleCalendarApi';
+
+export type PeriodChoice = { mode: 'normal' | PeriodMode; max?: number };
 
 interface ClaudeOrdersPanelProps {
   calendarConnected: boolean;
   controls: Map<string, DayControl>;
+  /** Eventos da agenda (para contar casas já marcadas em cada período). */
+  events: GoogleCalendarEvent[];
   busyDateKey: string | null;
   error: string | null;
-  onToggleDay: (dateKey: string) => void;
+  onSetPeriod: (dateKey: string, period: PeriodKey, choice: PeriodChoice) => void;
   recado: string;
   onSaveRecado: (text: string) => void;
   /** Quantos dias mostrar a partir de hoje. */
@@ -20,18 +35,42 @@ function dateKeyOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const CHOICES: Array<{ label: string; choice: PeriodChoice; tone: string }> = [
+  { label: 'Normal', choice: { mode: 'normal' }, tone: 'border-slate-300 bg-white text-slate-800' },
+  { label: 'Não pode', choice: { mode: 'nao' }, tone: 'border-rose-300 bg-rose-50 text-rose-800' },
+  { label: 'Pode', choice: { mode: 'pode' }, tone: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
+  { label: 'Até 1 casa', choice: { mode: 'ate', max: 1 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
+  { label: 'Até 2 casas', choice: { mode: 'ate', max: 2 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
+  { label: 'Até 3 casas', choice: { mode: 'ate', max: 3 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
+];
+
+function ruleTone(rule: PeriodRule | null): string {
+  if (!rule) return 'border-slate-200 bg-white text-slate-700';
+  if (rule.mode === 'nao') return 'border-rose-300 bg-rose-50 text-rose-800';
+  if (rule.mode === 'pode') return 'border-emerald-300 bg-emerald-50 text-emerald-800';
+  return 'border-sky-300 bg-sky-50 text-sky-800';
+}
+
+function sameChoice(rule: PeriodRule | null, c: PeriodChoice): boolean {
+  if (!rule) return c.mode === 'normal';
+  if (rule.mode !== c.mode) return false;
+  return rule.mode !== 'ate' || rule.max === c.max;
+}
+
 export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
   calendarConnected,
   controls,
+  events,
   busyDateKey,
   error,
-  onToggleDay,
+  onSetPeriod,
   recado,
   onSaveRecado,
   daysAhead = 14,
 }) => {
   const [draft, setDraft] = useState(recado);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [picking, setPicking] = useState<{ key: string; period: PeriodKey } | null>(null);
   useEffect(() => setDraft(recado), [recado]);
 
   const today = new Date();
@@ -41,6 +80,11 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
   });
 
   const dirty = draft.trim() !== recado.trim();
+  const dayName = (date: Date, isToday: boolean) =>
+    `${isToday ? 'Hoje' : WEEKDAY_PT[date.getDay()]} ${date.getDate()}/${date.getMonth() + 1}`;
+  const pickedDay = picking ? days.find((d) => d.key === picking.key) : null;
+  const pickedRule = picking ? controls.get(picking.key)?.[picking.period] ?? null : null;
+  const pickedUsed = picking ? countJobsInPeriod(events, picking.key, picking.period) : 0;
 
   return (
     <section
@@ -48,69 +92,113 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
       className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
     >
       <div>
-        <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-          <MessageSquareText className="w-4 h-4 text-[#0B6273]" />
+        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+          <MessageSquareText className="w-5 h-5 text-[#0B6273]" />
           Recados para o Claude
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Vocês mandam. Toque no dia: <strong>Não pode</strong> → <strong>Pode</strong> → normal.
-          O Claude respeita ao sugerir dias e ao escrever. Nada é enviado nem marcado sem o seu clique.
+        <p className="text-sm text-slate-600 mt-1">
+          Toque em <strong>Manhã</strong> ou <strong>Tarde</strong> do dia e escolha:
+          Não pode, Pode ou Pode até 1, 2 ou 3 casas. O Claude só oferece o que couber.
+          Nada é enviado nem marcado sem o seu clique.
         </p>
       </div>
 
       {calendarConnected ? (
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-          {days.map(({ key, date, isToday }) => {
-            const ctl = controls.get(key);
-            const state = ctl?.state ?? null;
-            const busy = busyDateKey === key;
-            const tone =
-              state === 'bloqueado'
-                ? 'border-rose-300 bg-rose-50 text-rose-800'
-                : state === 'liberado'
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#0B6273]';
-            const label =
-              state === 'bloqueado' ? 'Não pode' : state === 'liberado' ? 'Pode' : 'Normal';
-            return (
-              <button
-                key={key}
-                type="button"
-                disabled={busy || Boolean(busyDateKey) || Boolean(ctl?.manual)}
-                onClick={() => onToggleDay(key)}
-                title={
-                  ctl?.manual
-                    ? 'Folga/bloqueio feito direto na agenda. Para mudar, apague o evento na agenda.'
-                    : undefined
-                }
-                aria-label={`${isToday ? 'Hoje' : WEEKDAY_PT[date.getDay()]} ${date.getDate()}/${date.getMonth() + 1}: ${label}`}
-                className={`rounded-xl border px-2 py-2 text-center transition-colors disabled:cursor-not-allowed ${tone} ${
-                  ctl?.manual ? 'opacity-80' : ''
-                }`}
-              >
-                <div className="text-[11px] font-semibold uppercase">
-                  {isToday ? 'Hoje' : WEEKDAY_PT[date.getDay()]}
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {days.map(({ key, date, isToday }) => {
+              const ctl = controls.get(key);
+              const busy = busyDateKey === key;
+              return (
+                <div
+                  key={key}
+                  className={`rounded-xl border p-2 space-y-1.5 ${
+                    picking?.key === key ? 'border-[#0B6273] ring-2 ring-[#0B6273]/20' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="text-center text-sm font-bold text-slate-900 uppercase flex items-center justify-center gap-1">
+                    {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {dayName(date, isToday)}
+                  </div>
+                  {PERIODS.map((p) => {
+                    const rule = ctl?.[p] ?? null;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        disabled={Boolean(busyDateKey) || Boolean(ctl?.manual)}
+                        onClick={() => setPicking({ key, period: p })}
+                        title={
+                          ctl?.manual
+                            ? 'Folga feita direto na agenda. Para mudar, apague o evento na agenda.'
+                            : undefined
+                        }
+                        aria-label={`${dayName(date, isToday)}, ${PERIOD_LABEL[p]}: ${describePeriodRule(rule)}`}
+                        className={`w-full rounded-lg border px-2 py-1.5 text-left transition-colors disabled:cursor-not-allowed ${ruleTone(rule)}`}
+                      >
+                        <div className="text-[11px] font-semibold uppercase opacity-80">
+                          {PERIOD_LABEL[p]}
+                        </div>
+                        <div className="text-sm font-semibold leading-tight">
+                          {describePeriodRule(rule)}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="text-sm font-semibold tabular-nums">
-                  {date.getDate()}/{date.getMonth() + 1}
+              );
+            })}
+          </div>
+
+          {picking && pickedDay && (
+            <div className="rounded-xl border border-[#0B6273] bg-[#EAF4F6]/60 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-base font-semibold text-slate-900">
+                  {dayName(pickedDay.date, pickedDay.isToday)} · {PERIOD_LABEL[picking.period]}
+                  <span className="ml-2 text-sm font-normal text-slate-600">
+                    ({pickedUsed} {pickedUsed === 1 ? 'casa marcada' : 'casas marcadas'} na agenda)
+                  </span>
                 </div>
-                <div className="mt-0.5 text-[11px] font-medium inline-flex items-center gap-1 justify-center">
-                  {busy ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : state === 'bloqueado' ? (
-                    <Ban className="w-3 h-3" />
-                  ) : state === 'liberado' ? (
-                    <Check className="w-3 h-3" />
-                  ) : null}
-                  <span>{ctl?.manual ? 'Folga' : label}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                <button
+                  type="button"
+                  onClick={() => setPicking(null)}
+                  aria-label="Fechar"
+                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {CHOICES.map(({ label, choice, tone }) => {
+                  const active = sameChoice(pickedRule, choice);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={Boolean(busyDateKey)}
+                      onClick={() => {
+                        if (!active) onSetPeriod(picking.key, picking.period, choice);
+                        setPicking(null);
+                      }}
+                      className={`h-12 rounded-xl border text-base font-semibold transition-colors disabled:opacity-50 ${tone} ${
+                        active ? 'ring-2 ring-offset-1 ring-[#0B6273]' : 'hover:brightness-95'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-slate-600">
+                Manhã = 9h ou 10h. Tarde = 13h ou 14h. "Até 2 casas" conta as casas já marcadas
+                naquele período.
+              </p>
+            </div>
+          )}
+        </>
       ) : (
-        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Conecte a agenda Google para marcar dias "Não pode" e "Pode". O recado escrito abaixo já funciona.
+        <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Conecte a agenda Google para marcar Manhã e Tarde. O recado escrito abaixo já funciona.
         </p>
       )}
 

@@ -54,7 +54,12 @@ import { LeadMapsPanel } from './LeadMapsPanel';
 import { SmartScheduleSuggestions } from './SmartScheduleSuggestions';
 import { buildSmartScheduleSuggestions } from '../utils/smartSchedule';
 import { buildFallbackDates, pickProposalDates } from '../utils/scheduleProposal';
-import { getCurrentOwnerOrders, getDayControls } from '../utils/claudeOrders';
+import {
+  buildSlotFilter,
+  getCurrentOwnerOrders,
+  getDayControls,
+  getOwnerDaySets,
+} from '../utils/claudeOrders';
 import {
   addDaysToDateString,
   checkNameMismatch,
@@ -179,6 +184,21 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
     [calendarIntegration.events]
   );
 
+  // Recados para o Claude (Manhã/Tarde) lidos da agenda.
+  const ownerEvents = useMemo(
+    () => (calendarIntegration.connected ? calendarIntegration.events : []),
+    [calendarIntegration.connected, calendarIntegration.events]
+  );
+  const ownerControls = useMemo(() => getDayControls(ownerEvents), [ownerEvents]);
+  const ownerDays = useMemo(
+    () => getOwnerDaySets(ownerControls, ownerEvents),
+    [ownerControls, ownerEvents]
+  );
+  const ownerSlotFilter = useMemo(
+    () => buildSlotFilter(ownerControls, ownerEvents),
+    [ownerControls, ownerEvents]
+  );
+
   // Etapa 2: dias com serviço da Dani perto da casa do lead vão primeiro.
   const proposalDates = useMemo(
     () =>
@@ -187,10 +207,12 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
           leadCity: lead.city,
           leadZip: lead.zipCode,
           leadStreetAddress: lead.streetAddress,
-          events: calendarIntegration.connected ? calendarIntegration.events : [],
+          events: ownerEvents,
           cityFixedDays: config.cityFixedDays,
           defaultDay1: lead.dayOption1 || config.defaultDayOption1,
           defaultDay2: lead.dayOption2 || config.defaultDayOption2,
+          ownerBlockedKeys: ownerDays.blocked,
+          ownerAllowedKeys: ownerDays.allowed,
         }),
         buildFallbackDates(
           lead.city,
@@ -198,13 +220,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
           lead.dayOption1 || config.defaultDayOption1,
           lead.dayOption2 || config.defaultDayOption2
         ),
-        new Set(
-          Array.from(
-            getDayControls(calendarIntegration.connected ? calendarIntegration.events : []).entries()
-          )
-            .filter(([, c]) => c.state === 'bloqueado')
-            .map(([k]) => k)
-        )
+        ownerDays.blocked
       ),
     [
       lead.city,
@@ -212,12 +228,11 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
       lead.streetAddress,
       lead.dayOption1,
       lead.dayOption2,
-      calendarIntegration.connected,
-      calendarIntegration.events,
+      ownerEvents,
+      ownerDays,
       config.cityFixedDays,
       config.defaultDayOption1,
       config.defaultDayOption2,
-      resolvedSuggestedDates.dates,
     ]
   );
 
@@ -229,9 +244,12 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
     return evaluateCalendarSlotAvailability(
       calendarIntegration,
       proposalDates,
-      durationHours
+      durationHours,
+      new Date(),
+      45,
+      ownerSlotFilter
     );
-  }, [calendarIntegration, proposalDates, lead.serviceType]);
+  }, [calendarIntegration, proposalDates, lead.serviceType, ownerSlotFilter]);
 
   const selectedCalendarName = useMemo(() => {
     const match = calendarIntegration.calendars.find(
@@ -949,6 +967,8 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
               calendarIntegration={calendarIntegration}
               onPickDate={(dateKey) => setCalendarModalDateKey(dateKey)}
               proposalDateKeys={proposalDates.map((d) => d.dateKey)}
+              ownerBlockedKeys={ownerDays.blocked}
+              ownerAllowedKeys={ownerDays.allowed}
               hideConnectPrompt
               homeStartAddress={config.homeStartAddress}
             />

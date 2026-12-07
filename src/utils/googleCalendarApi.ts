@@ -1,3 +1,4 @@
+import { isClaudeSoftMarker } from './claudeMarkers';
 import {
   friendlyCalendarApiError,
   friendlyNetworkError,
@@ -397,14 +398,6 @@ function parseDateKeyLocal(dateKey: string): Date | null {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
-function isAllowMarkerTitle(summary: string | undefined): boolean {
-  const t = (summary || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  return /\b(liberad[oa]|claude pode)\b/.test(t);
-}
-
 function isSlotFreeOnDate(
   dateKey: string,
   startTime: string,
@@ -427,8 +420,8 @@ function isSlotFreeOnDate(
 
   for (const evt of events) {
     if (evt.status === 'cancelled') continue;
-    // "Liberado - Claude pode agendar" (Recados para o Claude) não ocupa horário.
-    if (isAllowMarkerTitle(evt.summary)) continue;
+    // Marcas de "Recados para o Claude" (Liberado, Manhã/Tarde) não ocupam horário.
+    if (isClaudeSoftMarker(evt.summary)) continue;
 
     // All-day event: start.date inclusive, end.date exclusive in Google Calendar API
     if (evt.start?.date && !evt.start?.dateTime) {
@@ -476,7 +469,9 @@ export function evaluateCalendarSlotAvailability(
   dateOptions: Array<{ dateKey: string; en: string; pt: string }>,
   durationHours = 3,
   referenceDate: Date = new Date(),
-  syncedDaysAhead = 45
+  syncedDaysAhead = 45,
+  /** Regras de Manhã/Tarde dos "Recados para o Claude". */
+  slotAllowed?: (dateKey: string, startTime: string) => boolean
 ): CalendarAvailabilityResult {
   if (!bridge || !bridge.connected) {
     return { verifiedAvailable: false, reason: 'disconnected', verifiedSlots: [] };
@@ -506,6 +501,7 @@ export function evaluateCalendarSlotAvailability(
     if (diffDays < 1 || diffDays >= syncedDaysAhead) continue;
 
     for (const candidate of CANDIDATE_SLOT_TIMES) {
+      if (slotAllowed && !slotAllowed(dateOpt.dateKey, candidate.startTime)) continue;
       if (
         isSlotFreeOnDate(
           dateOpt.dateKey,

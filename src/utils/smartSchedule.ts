@@ -22,6 +22,7 @@ import {
   getCalendarEventDateKey,
 } from './googleCalendarApi';
 import { inferConnecticutCityFromZip } from './cityFormatter';
+import { isClaudeSoftMarker } from './claudeMarkers';
 
 /** Raio máximo pedido: nada acima de 10 milhas conta como "perto". */
 export const SMART_SCHEDULE_MAX_RADIUS_MILES = 10;
@@ -255,6 +256,10 @@ export function buildSmartScheduleSuggestions(params: {
   defaultDay1: string;
   defaultDay2: string;
   referenceDate?: Date;
+  /** Dias sem nenhum período livre (Recados para o Claude). */
+  ownerBlockedKeys?: Set<string>;
+  /** Dias com Manhã ou Tarde liberada (Recados para o Claude). */
+  ownerAllowedKeys?: Set<string>;
 }): SmartScheduleResult {
   const referenceDate = params.referenceDate ?? new Date();
   const leadPlace = resolveLeadLocation({
@@ -286,19 +291,25 @@ export function buildSmartScheduleSuggestions(params: {
       allowedKeys.add(key);
       continue;
     }
+    // Marcas de Manhã/Tarde não são serviço.
+    if (isClaudeSoftMarker(evt.summary)) continue;
     const list = byDay.get(key);
     if (list) list.push(evt);
     else byDay.set(key, [evt]);
   }
 
+  for (const key of params.ownerAllowedKeys ?? []) allowedKeys.add(key);
+  const ownerBlocked = params.ownerBlockedKeys ?? new Set<string>();
+
   const dayInfo = (key: string) => {
     const list = byDay.get(key) || [];
-    const dayOff = list.some(isDayOffEvent);
+    const dayOff = list.some(isDayOffEvent) || ownerBlocked.has(key);
     const timed = list.filter((e) => Boolean(e.start?.dateTime));
     return {
       list,
       dayOff,
-      full: timed.length >= SMART_SCHEDULE_MAX_JOBS_PER_DAY,
+      // Dia liberado por Wagner/Dani: o limite de casas vem dos recados.
+      full: !allowedKeys.has(key) && timed.length >= SMART_SCHEDULE_MAX_JOBS_PER_DAY,
     };
   };
 
