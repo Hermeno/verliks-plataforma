@@ -39,6 +39,7 @@ import { SmsInboxView } from './components/SmsInboxView';
 import { useSmsInbox } from './hooks/useSmsInbox';
 import { useFacebookLeads } from './hooks/useFacebookLeads';
 import { FacebookLeadsCard } from './components/FacebookLeadsCard';
+import { isTestLead } from './utils/testLead';
 import {
   buildLeadTextForParser,
   buildStreetAddress,
@@ -1179,8 +1180,10 @@ export default function App() {
     applyParsedLeadPayload(payload, 'Lido em 0,1 s');
     setInput((prev) => ({
       ...prev,
-      origin:
-        lead.origin === 'site'
+      // Lead de teste não entra como origem de verdade (não conta nos números).
+      origin: isTestLead(lead)
+        ? ''
+        : lead.origin === 'site'
           ? lead.originLabel === 'Thumbtack'
             ? 'Thumbtack'
             : lead.originLabel === 'Ligação'

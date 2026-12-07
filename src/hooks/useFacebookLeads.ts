@@ -7,6 +7,7 @@ import {
   saveLeadMarks,
 } from '../utils/facebookLeads';
 import { announceNewLeads, findNewlyArrived } from '../utils/newLeadAlert';
+import { buildTestLead, isTestLead, loadTestLead, saveTestLead } from '../utils/testLead';
 
 const POLL_MS = 2 * 60_000;
 
@@ -20,6 +21,10 @@ export interface FacebookLeadsState {
   refresh: (force?: boolean) => Promise<void>;
   mark: (leadId: string, mark: FacebookLeadMark) => void;
   marks: Record<string, { mark: FacebookLeadMark; at: string }>;
+  /** Cria um lead de TESTE só neste aparelho (substitui o anterior). */
+  createTestLead: () => void;
+  /** Apaga o lead de teste deste aparelho. */
+  removeTestLead: () => void;
 }
 
 /**
@@ -34,6 +39,8 @@ export function useFacebookLeads(enabled: boolean): FacebookLeadsState {
   const [error, setError] = useState<string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
   const [marks, setMarks] = useState(() => loadLeadMarks());
+  // Lead de teste: só local, fora do aviso de lead novo e de qualquer envio.
+  const [testLead, setTestLead] = useState(() => loadTestLead());
   const inFlight = useRef(false);
   const knownIds = useRef<Set<string> | null>(null);
   const marksRef = useRef(marks);
@@ -109,7 +116,34 @@ export function useFacebookLeads(enabled: boolean): FacebookLeadsState {
     });
   }, []);
 
-  const pending = useMemo(() => leads.filter((l) => !marks[l.id]), [leads, marks]);
+  const createTestLead = useCallback(() => {
+    const lead = buildTestLead();
+    saveTestLead(lead);
+    setTestLead(lead);
+  }, []);
 
-  return { configured, leads, pending, loading, error, lastFetchedAt, refresh, mark, marks };
+  const removeTestLead = useCallback(() => {
+    saveTestLead(null);
+    setTestLead(null);
+  }, []);
+
+  const allLeads = useMemo(
+    () => (testLead ? [testLead, ...leads.filter((l) => !isTestLead(l))] : leads),
+    [leads, testLead]
+  );
+  const pending = useMemo(() => allLeads.filter((l) => !marks[l.id]), [allLeads, marks]);
+
+  return {
+    configured,
+    leads: allLeads,
+    pending,
+    loading,
+    error,
+    lastFetchedAt,
+    refresh,
+    mark,
+    marks,
+    createTestLead,
+    removeTestLead,
+  };
 }

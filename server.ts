@@ -2138,6 +2138,14 @@ function normalizeUsPhone(raw: unknown): string {
   return '';
 }
 
+// Mesma regra de src/utils/testLead.ts: (xxx) 555-0100 a 555-0199 é faixa
+// fictícia dos EUA, usada pelo lead de TESTE. Nunca manda SMS para ela.
+function isTestPhone(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  return ten.length === 10 && /^\d{3}55501\d{2}$/.test(ten);
+}
+
 function smsKeyword(body: string): string {
   return (body || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
 }
@@ -2464,6 +2472,10 @@ app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res)
   const to = normalizeUsPhone(body.to);
   if (!to || to === cfg.phoneNumber) {
     return res.status(400).json({ error: 'Número da cliente inválido.' });
+  }
+  // Faixa 555-0100 a 555-0199 é fictícia (lead de TESTE): nunca chama o Twilio.
+  if (isTestPhone(to)) {
+    return res.status(400).json({ error: 'Lead de TESTE: número fictício, o SMS NÃO foi enviado.', testLead: true });
   }
   const text = typeof body.body === 'string' ? body.body.replace(/\r\n/g, '\n').trim() : '';
   if (!text) {

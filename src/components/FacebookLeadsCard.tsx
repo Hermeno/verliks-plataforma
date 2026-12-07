@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Bell, Facebook, Loader2, RefreshCw, X, Zap } from 'lucide-react';
+import { Bell, Facebook, FlaskConical, Loader2, RefreshCw, Trash2, X, Zap } from 'lucide-react';
 import { askNotificationPermission, notificationsSupported } from '../utils/newLeadAlert';
 import { FacebookLeadsState } from '../hooks/useFacebookLeads';
 import { FacebookLead, formatLeadAge } from '../utils/facebookLeads';
+import { isTestLead } from '../utils/testLead';
 
 interface FacebookLeadsCardProps {
   state: FacebookLeadsState;
@@ -33,6 +34,19 @@ const EnableNotificationsButton: React.FC = () => {
   );
 };
 
+/** Cria um lead fictício só neste aparelho, para treinar o fluxo. */
+const CreateTestLeadButton: React.FC<{ onCreate: () => void }> = ({ onCreate }) => (
+  <button
+    type="button"
+    onClick={onCreate}
+    title="Cria o lead fictício 'Teste Cliente' só neste aparelho. Nenhum SMS é enviado para ele."
+    className="inline-flex items-center gap-1 font-medium text-amber-700 hover:underline"
+  >
+    <FlaskConical className="w-3.5 h-3.5" />
+    Lead de teste
+  </button>
+);
+
 /**
  * Leads novos do formulário instantâneo do Facebook. Um toque em
  * "Fazer orçamento" preenche a calculadora; daí a Dani usa
@@ -40,10 +54,10 @@ const EnableNotificationsButton: React.FC = () => {
  */
 export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onOpenLead, openLeadId }) => {
   const [showAll, setShowAll] = useState(false);
-  const { configured, pending, loading, error, refresh, mark } = state;
+  const { configured, pending, loading, error, refresh, mark, createTestLead, removeTestLead } = state;
 
   // Ainda não ligado no servidor: não ocupa espaço na tela da Dani.
-  if (configured !== true) return null;
+  if (configured !== true && !pending.some(isTestLead)) return null;
   if (pending.length === 0 && !error) {
     return (
       <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-500">
@@ -52,6 +66,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
           Nenhum lead novo (Facebook e site).
         </span>
         <span className="flex items-center gap-3">
+          <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
           <button
             type="button"
@@ -85,6 +100,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
           )}
         </p>
         <span className="flex items-center gap-3 text-xs">
+          <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
           <button
             type="button"
@@ -109,28 +125,53 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
           const place = [lead.city, lead.zip].filter(Boolean).join(' ');
           const details = lead.answers.map((a) => a.answer).filter(Boolean).join(' · ');
           const isOpen = openLeadId === lead.id;
+          const isTest = isTestLead(lead);
           return (
             <li
               key={lead.id}
-              className={`rounded-lg border p-3 ${isOpen ? 'border-[#0B6273] bg-[#0B6273]/5' : 'border-slate-200'}`}
+              className={`rounded-lg border p-3 ${
+                isOpen ? 'border-[#0B6273] bg-[#0B6273]/5' : isTest ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 min-w-0">
                     <span className="truncate">{lead.name || lead.phone || 'Sem nome'}</span>
-                    <span
-                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                        lead.origin === 'site' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#1877F2]/10 text-[#1877F2]'
-                      }`}
-                    >
-                      {lead.origin === 'site' ? `Site · ${lead.originLabel || 'Formulário'}` : 'Facebook'}
-                    </span>
+                    {isTest ? (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">
+                        TESTE
+                      </span>
+                    ) : (
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          lead.origin === 'site' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#1877F2]/10 text-[#1877F2]'
+                        }`}
+                      >
+                        {lead.origin === 'site' ? `Site · ${lead.originLabel || 'Formulário'}` : 'Facebook'}
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-slate-600">
                     {[place || 'cidade não informada', formatLeadAge(lead.createdAt)].filter(Boolean).join(' · ')}
                   </p>
                   {details && <p className="mt-1 text-xs text-slate-500 line-clamp-2">{details}</p>}
+                  {isTest && (
+                    <p className="mt-1 text-[11px] font-medium text-amber-800">
+                      Lead fictício, só neste aparelho. Nenhum SMS é enviado para ele.
+                    </p>
+                  )}
                 </div>
+                {isTest ? (
+                  <button
+                    type="button"
+                    onClick={removeTestLead}
+                    aria-label="Apagar lead de teste"
+                    title="Apagar lead de teste"
+                    className="shrink-0 p-1.5 rounded-md text-amber-700 hover:text-red-700 hover:bg-amber-100"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                ) : (
                 <button
                   type="button"
                   onClick={() => mark(lead.id, 'dispensado')}
@@ -140,6 +181,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                 >
                   <X className="w-4 h-4" />
                 </button>
+                )}
               </div>
               <button
                 type="button"

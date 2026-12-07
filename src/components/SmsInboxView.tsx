@@ -15,6 +15,7 @@ import {
 import { CopilotAnalysisResult, LeadQuoteRecord, PricingConfig } from '../types/pricing';
 import { SmsInboxState } from '../hooks/useSmsInbox';
 import { apiFetch } from '../utils/apiClient';
+import { isTestPhone } from '../utils/testLead';
 import {
   applySentReplyToLead,
   buildCopilotRequestBody,
@@ -514,6 +515,11 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
 
   const handleSend = async () => {
     if (!canSend) return;
+    if (isTestPhone(thread.phone)) {
+      // Lead de teste: número fictício, nada sai daqui.
+      setSendError('Lead de TESTE: número fictício, o SMS NÃO foi enviado.');
+      return;
+    }
     setIsSending(true);
     setSendError(null);
     const textEn = replyEn.trim();
@@ -818,7 +824,8 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
 
             {sendError && (
               <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
-                {sendError} Confira a conversa acima antes de tentar de novo.
+                {sendError}
+                {!isTestPhone(thread.phone) && ' Confira a conversa acima antes de tentar de novo.'}
               </p>
             )}
 
