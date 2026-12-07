@@ -276,7 +276,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 : 'text-base font-semibold text-slate-900'
             }
           >
-            {embedded ? 'Dados do lead e detalhes do imóvel' : '01. Dados do lead e detalhes do imóvel'}
+            Dados da cliente e da casa
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Preencha o cliente, serviço, tamanho da casa, extras e fotos.
@@ -673,7 +673,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             </span>
           )}
         </label>
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 2xl:grid-cols-5 gap-2">
           {SERVICE_TYPES.map((type) => {
             const active = input.serviceType === type;
             return (

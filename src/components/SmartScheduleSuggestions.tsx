@@ -277,9 +277,9 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
 
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <MapPin className="w-4 h-4 text-[#0B6273]" />
-        <span>Agenda inteligente: dias perto do cliente</span>
+      <div className="calc-card-title flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <MapPin className="w-5 h-5 text-[#7c3aed]" />
+        <span>Agenda: dias perto da cliente</span>
       </div>
       {calendarIntegration.connected && (
         <button

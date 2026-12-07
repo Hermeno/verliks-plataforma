@@ -76,3 +76,93 @@
     scroll-behavior: auto;
   }
 }
+
+/* ------------------------------------------------------------------
+ * Aba Calcular mais fácil de ler (celular e computador)
+ * - letras maiores em todos os cartões da calculadora
+ * - cada cartão com uma cor própria (faixa no topo + fundo claro)
+ * Só aparência: nenhuma regra aqui muda cálculo, envio ou dados.
+ * ------------------------------------------------------------------ */
+.calc-easy {
+  --text-xs: 0.875rem; /* 14px (antes 12px) */
+  --text-xs--line-height: 1.45;
+  --text-sm: 1rem; /* 16px (antes 14px) */
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem; /* 17px */
+  --text-base--line-height: 1.5;
+}
+
+.calc-easy [class~='text-[10px]'] {
+  font-size: 12px;
+}
+
+.calc-easy [class~='text-[11px]'] {
+  font-size: 13px;
+}
+
+.calc-easy input,
+.calc-easy select,
+.calc-easy textarea {
+  font-size: 16px;
+}
+
+.calc-card {
+  --tone: #0b6273;
+  --tone-bg: #f3f8f9;
+  --tone-border: #c9dfe3;
+  min-width: 0;
+}
+
+.calc-card[data-tone='laranja'] { --tone: #ea580c; --tone-bg: #fff7ed; --tone-border: #fed7aa; }
+.calc-card[data-tone='rosa']    { --tone: #db2777; --tone-bg: #fdf2f8; --tone-border: #fbcfe8; }
+.calc-card[data-tone='roxo']    { --tone: #7c3aed; --tone-bg: #f5f3ff; --tone-border: #ddd6fe; }
+.calc-card[data-tone='azul']    { --tone: #0284c7; --tone-bg: #f0f9ff; --tone-border: #bae6fd; }
+.calc-card[data-tone='verde']   { --tone: #059669; --tone-bg: #ecfdf5; --tone-border: #a7f3d0; }
+.calc-card[data-tone='amarelo'] { --tone: #ca8a04; --tone-bg: #fefce8; --tone-border: #fde68a; }
+.calc-card[data-tone='petroleo']{ --tone: #0b6273; --tone-bg: #eef6f8; --tone-border: #b9d7dd; }
+.calc-card[data-tone='indigo']  { --tone: #4f46e5; --tone-bg: #eef2ff; --tone-border: #c7d2fe; }
+
+/* O cartão de dentro (section/div) ganha a cor do seu tom. */
+.calc-card > * {
+  background-color: var(--tone-bg) !important;
+  border: 1px solid var(--tone-border) !important;
+  border-top: 8px solid var(--tone) !important;
+  border-radius: 1.25rem !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* Títulos dos cartões maiores e na cor do cartão. */
+.calc-card h2,
+.calc-card .calc-card-title {
+  font-size: 1.3rem !important;
+  line-height: 1.3 !important;
+  font-weight: 700 !important;
+}
+
+.calc-card h2:not(.text-white),
+.calc-card .calc-card-title {
+  color: #0f172a !important;
+}
+
+/* Caixas de digitar continuam brancas para destacar onde escrever. */
+.calc-card input:not([type='checkbox']):not([type='radio']),
+.calc-card select,
+.calc-card textarea {
+  background-color: #ffffff;
+}
+
+/* Subtítulos dentro de um cartão (ex.: partes do Lead avulso). */
+.calc-card h2.text-sm {
+  font-size: 1.1rem !important;
+}
+
+/* Botões de escolha (serviço, estado da casa, pets) quebram a linha em vez
+ * de cortar o texto quando a letra fica maior. */
+.calc-easy .grid > button {
+  white-space: normal;
+  height: auto;
+  min-height: 2.75rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  line-height: 1.25;
+}

@@ -58,7 +58,7 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
                 : 'text-base font-semibold text-slate-900'
             }
           >
-            Leitura rápida de mensagem
+            Colar mensagem do lead
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Cole um formulário do Facebook, WhatsApp ou SMS para preencher os

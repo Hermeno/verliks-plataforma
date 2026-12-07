@@ -29,7 +29,7 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            03. Análise visual das fotos
+            Fotos da casa (IA)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Avalia estado do imóvel, justificativa e alertas. A IA nunca define

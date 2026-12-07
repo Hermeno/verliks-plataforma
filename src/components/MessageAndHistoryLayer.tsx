@@ -153,7 +153,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            04. Proposta pronta
+            Proposta pronta
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Usa o preço final e datas reais sem feriados.

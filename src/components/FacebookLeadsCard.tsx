@@ -60,10 +60,10 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
   if (configured !== true && !pending.some(isTestLead)) return null;
   if (pending.length === 0 && !error) {
     return (
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-500">
-        <span className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
+        <span className="flex items-center gap-2 font-semibold text-slate-800">
           <Facebook className="w-4 h-4 text-[#1877F2]" />
-          Nenhum lead novo (Facebook e site).
+          Leads novos: nenhum agora
         </span>
         <span className="flex items-center gap-3">
           <CreateTestLeadButton onCreate={createTestLead} />
@@ -90,8 +90,8 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
       className="bg-white border-2 border-[#1877F2]/70 rounded-xl p-4 sm:p-5 space-y-3"
     >
       <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Facebook className="w-4 h-4 text-[#1877F2]" />
+        <p className="calc-card-title flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <Facebook className="w-5 h-5 text-[#1877F2]" />
           Leads novos
           {pending.length > 0 && (
             <span className="min-w-6 h-6 px-2 inline-flex items-center justify-center rounded-full bg-[#1877F2] text-white text-xs font-bold">

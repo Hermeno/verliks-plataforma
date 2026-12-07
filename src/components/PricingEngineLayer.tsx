@@ -54,7 +54,7 @@ export const PricingEngineLayer: React.FC<PricingEngineLayerProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-white">
-              02. Resumo do orçamento
+              Preço
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
               Tabela arredondada para múltiplo de $5
