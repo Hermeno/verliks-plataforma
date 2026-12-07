@@ -21,6 +21,13 @@ import {
   getMetaConfig,
   loadFacebookLeads,
 } from './server/facebookLeads.ts';
+import {
+  clearMessengerCache,
+  describeMessengerError,
+  loadMessengerThreads,
+  MESSENGER_MAX_CHARS,
+  sendMessengerReply,
+} from './server/facebookMessenger.ts';
 import { clearSiteLeadsCache, loadSiteLeads } from './server/siteLeads.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -1441,6 +1448,8 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       'REGRAS ADICIONAIS:',
       body.channel === 'sms'
         ? '- CANAL: esta resposta sai por SMS para o celular da cliente. Texto puro, sem emoji, sem markdown, sem links inventados, sem assinatura longa.'
+        : body.channel === 'messenger'
+        ? '- CANAL: esta resposta sai pelo Messenger da Página do Facebook. Texto puro e curto, sem markdown, sem links inventados, sem assinatura longa. Se ainda não houver telefone, peça o número de celular para mandar o orçamento por SMS.'
         : '',
       '- Nunca listar o catálogo nem oferecer outros espaços, extras ou serviços que a cliente não perguntou.',
       '- Usar o primeiro nome da cliente e um detalhe concreto do que ela escreveu.',
@@ -2613,6 +2622,80 @@ app.get('/api/facebook-leads', requireApiAuth, async (req, res) => {
       });
     }
     return res.status(info.status).json({ error: info.message });
+  }
+});
+
+// Messenger da Página do Facebook: o app busca as conversas na Meta quando
+// está aberto (sem webhook). Responder só com clique e dentro de 24 h.
+app.get('/api/messenger/threads', requireApiAuth, async (req, res) => {
+  const cfg = getMetaConfig();
+  if (!cfg.configured) {
+    return res.json({ configured: false, missing: cfg.missing, threads: [] });
+  }
+  try {
+    const result = await loadMessengerThreads(req.query.refresh === '1');
+    return res.json({
+      configured: true,
+      missing: [],
+      ...result,
+      claudeConfigured: isClaudeConfigured(),
+      fetchedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    const info = describeMessengerError(err);
+    console.error('Erro ao ler o Messenger:', info.message);
+    return res.status(info.status).json({ error: info.message });
+  }
+});
+
+const messengerSendResults = new Map<string, { at: number; payload: Record<string, unknown> }>();
+
+app.post('/api/messenger/send', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const cfg = getMetaConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({ error: 'O Messenger ainda não está ligado no servidor.' });
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  if (body.humanConfirmed !== true) {
+    return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa (botão Enviar).' });
+  }
+  const psid = typeof body.psid === 'string' ? body.psid.trim() : '';
+  if (!/^\d{5,25}$/.test(psid)) {
+    return res.status(400).json({ error: 'Conversa inválida.' });
+  }
+  const text = typeof body.text === 'string' ? body.text.replace(/\r\n/g, '\n').trim() : '';
+  if (!text) return res.status(400).json({ error: 'A mensagem está vazia.' });
+  if (text.length > MESSENGER_MAX_CHARS) {
+    return res.status(400).json({ error: `Mensagem longa demais (máximo ${MESSENGER_MAX_CHARS} caracteres).` });
+  }
+  const requestId = typeof body.clientRequestId === 'string' ? body.clientRequestId.slice(0, 80) : '';
+  const now = Date.now();
+  for (const [key, entry] of messengerSendResults) {
+    if (now - entry.at > 10 * 60_000) messengerSendResults.delete(key);
+  }
+  if (requestId && messengerSendResults.has(requestId)) {
+    return res.json({ ...messengerSendResults.get(requestId)!.payload, duplicate: true });
+  }
+  try {
+    const sent = await sendMessengerReply(psid, text);
+    const payload = {
+      ok: true,
+      message: {
+        id: sent.messageId || `local-${now}`,
+        at: new Date().toISOString(),
+        direction: 'out',
+        text,
+        attachments: [],
+      },
+    };
+    if (requestId) messengerSendResults.set(requestId, { at: now, payload });
+    console.log(`Messenger enviado para ***${psid.slice(-4)} por ${req.authenticatedUser?.email || 'usuário'}`);
+    return res.json(payload);
+  } catch (err) {
+    clearMessengerCache();
+    const info = describeMessengerError(err);
+    console.error('Erro ao enviar pelo Messenger:', info.message);
+    return res.status(info.status).json({ error: info.message, outsideWindow: info.outsideWindow === true });
   }
 });
 

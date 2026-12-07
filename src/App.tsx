@@ -37,7 +37,9 @@ import { PhotoAnalysisLayer } from './components/PhotoAnalysisLayer';
 import { PricingEngineLayer } from './components/PricingEngineLayer';
 import { SettingsView } from './components/SettingsView';
 import { SmsInboxView } from './components/SmsInboxView';
+import { MessengerInboxView } from './components/MessengerInboxView';
 import { useSmsInbox } from './hooks/useSmsInbox';
+import { useMessengerInbox } from './hooks/useMessengerInbox';
 import { useFacebookLeads } from './hooks/useFacebookLeads';
 import { FacebookLeadsCard } from './components/FacebookLeadsCard';
 import { isTestLead } from './utils/testLead';
@@ -440,6 +442,12 @@ export default function App() {
 
   // Conversas SMS (Twilio): lê do servidor; atualiza mais rápido com a tela aberta.
   const smsInbox = useSmsInbox(authStatus.authenticated, activeTab === 'conversas');
+  // Messenger da Página do Facebook: mesma aba, alternando SMS | Messenger.
+  const [conversasChannel, setConversasChannel] = useState<'sms' | 'messenger'>('sms');
+  const messengerInbox = useMessengerInbox(
+    authStatus.authenticated,
+    activeTab === 'conversas' && conversasChannel === 'messenger'
+  );
   // Leads do formulário instantâneo do Facebook (busca na Meta a cada 2 min).
   const facebookLeads = useFacebookLeads(authStatus.authenticated);
   const [openFacebookLeadId, setOpenFacebookLeadId] = useState<string | null>(null);
@@ -468,7 +476,7 @@ export default function App() {
       body: buildFirstSmsDraft(text, !alreadyMessaged),
       nonce: Date.now(),
     });
-    runWithSettingsGuard(() => setActiveTab('conversas'));
+    runWithSettingsGuard(() => { setConversasChannel('sms'); setActiveTab('conversas'); });
   };
 
   useEffect(() => {
@@ -1789,8 +1797,8 @@ export default function App() {
       subtitle: 'Horários sincronizados e agendamento direto de limpezas.',
     },
     conversas: {
-      title: 'Conversas SMS',
-      subtitle: 'Mensagens das clientes, resposta sugerida pelo Claude e envio só com o seu clique.',
+      title: 'Conversas',
+      subtitle: 'SMS e Messenger das clientes, resposta sugerida pelo Claude e envio só com o seu clique.',
     },
     painel: {
       title: 'Painel e Histórico',
@@ -1840,10 +1848,10 @@ export default function App() {
     },
     {
       id: 'conversas',
-      label: 'Conversas SMS',
-      mobileLabel: 'SMS',
+      label: 'Conversas',
+      mobileLabel: 'Conversas',
       icon: MessageSquareText,
-      badgeCount: smsInbox.totalUnread,
+      badgeCount: smsInbox.totalUnread + messengerInbox.totalUnread,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('conversas')),
     },
     {
@@ -2361,9 +2369,36 @@ export default function App() {
 
         {activeTab === 'conversas' && (
           <ErrorBoundary
-            scopeLabel="as Conversas SMS"
+            scopeLabel="as Conversas"
             onResetScope={() => setActiveTab('calculadora')}
           >
+            <div className="mb-4 inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs" role="tablist">
+              {([
+                { id: 'sms', label: 'SMS', count: smsInbox.totalUnread },
+                { id: 'messenger', label: 'Messenger', count: messengerInbox.totalUnread },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={conversasChannel === opt.id}
+                  onClick={() => setConversasChannel(opt.id)}
+                  className={`h-10 px-5 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
+                    conversasChannel === opt.id ? 'bg-[#0C232B] text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                  {opt.count > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                      {opt.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            {conversasChannel === 'messenger' ? (
+              <MessengerInboxView inbox={messengerInbox} config={config} />
+            ) : (
             <SmsInboxView
               inbox={smsInbox}
               draft={smsChatDraft}
@@ -2376,6 +2411,7 @@ export default function App() {
                 setActiveTab('negociacao');
               }}
             />
+            )}
           </ErrorBoundary>
         )}
 

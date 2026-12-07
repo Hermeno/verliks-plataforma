@@ -99,9 +99,9 @@ export function getMetaConfig() {
   return { token, pageId, appSecret, version, missing, configured: missing.length === 0 };
 }
 
-type MetaConfig = ReturnType<typeof getMetaConfig>;
+export type MetaConfig = ReturnType<typeof getMetaConfig>;
 
-async function graphGet<T>(cfg: MetaConfig, token: string, path: string, params: Record<string, string> = {}): Promise<T> {
+export async function graphGet<T>(cfg: MetaConfig, token: string, path: string, params: Record<string, string> = {}): Promise<T> {
   const url = new URL(`${GRAPH_BASE}/${cfg.version}/${path.replace(/^\/+/, '')}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   if (cfg.appSecret) {
@@ -127,7 +127,7 @@ async function graphGet<T>(cfg: MetaConfig, token: string, path: string, params:
 // para ler leads). Se não der, usa o token como veio.
 let pageTokenCache: { source: string; pageId: string; token: string; pageName: string } | null = null;
 
-async function resolvePageAccess(cfg: MetaConfig): Promise<{ pageId: string; token: string; pageName: string }> {
+export async function resolvePageAccess(cfg: MetaConfig): Promise<{ pageId: string; token: string; pageName: string }> {
   if (pageTokenCache && pageTokenCache.source === cfg.token && pageTokenCache.pageId === (cfg.pageId || 'me')) {
     return pageTokenCache;
   }
