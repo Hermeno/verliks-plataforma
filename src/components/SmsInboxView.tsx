@@ -32,6 +32,10 @@ import { resolveLeadPricingFromEngine } from '../utils/pricingEngine';
 import {
   buildSmsHistoryTurns,
   findLeadForPhone,
+  findRecentSameOutbound,
+  findRepeatedOutbound,
+  SMS_DELIVERY_LABELS,
+  smsDeliveryState,
   formatUsPhone,
   loadLeadLinks,
   loadTranslations,
@@ -68,14 +72,26 @@ function formatWhen(iso: string): string {
     : dt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  queued: 'na fila',
-  accepted: 'aceita',
-  sending: 'enviando',
-  sent: 'enviada',
-  delivered: 'entregue',
-  undelivered: 'não entregue',
-  failed: 'falhou',
+/** Etiqueta do status de entrega que o Twilio informa (atualiza a cada 15 s). */
+const DeliveryBadge: React.FC<{ status: string; light?: boolean }> = ({ status, light = false }) => {
+  const state = smsDeliveryState(status);
+  const label = SMS_DELIVERY_LABELS[state] || status;
+  const tone = light
+    ? state === 'failed'
+      ? 'bg-rose-100 text-rose-800'
+      : state === 'delivered'
+      ? 'bg-emerald-100 text-emerald-800'
+      : 'bg-slate-100 text-slate-700'
+    : state === 'failed'
+    ? 'bg-rose-500 text-white'
+    : state === 'delivered'
+    ? 'bg-emerald-400/90 text-emerald-950'
+    : 'bg-white/20 text-white';
+  return (
+    <span className={`inline-flex items-center rounded-full px-1.5 py-px font-semibold ${tone}`} title={`Twilio: ${status}`}>
+      {label}
+    </span>
+  );
 };
 
 function newRequestId(): string {
@@ -99,12 +115,16 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
   // Conversa nova (cliente do anúncio que ainda não recebeu SMS) e texto pronto da calculadora.
   const [newThreadPhone, setNewThreadPhone] = useState<string | null>(null);
   const [activeDraft, setActiveDraft] = useState<SmsChatDraft | null>(null);
+  // Chave da conversa aberta: muda só quando chega um texto novo da calculadora.
+  // (Antes mudava também depois do envio e o aviso "SMS enviado" sumia na hora.)
+  const [paneNonce, setPaneNonce] = useState(0);
 
   useEffect(() => {
     if (!draft) return;
     setSelectedPhone(draft.phone);
     setNewThreadPhone(draft.phone);
     setActiveDraft(draft);
+    setPaneNonce(draft.nonce);
     onDraftConsumed?.();
   }, [draft, onDraftConsumed]);
 
@@ -242,7 +262,7 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
         <section className={`min-w-0 min-h-0 flex-col ${selectedThread ? 'flex' : 'hidden lg:flex'}`}>
           {selectedThread ? (
             <ConversationPane
-              key={`${selectedThread.phone}-${draftForSelected?.nonce ?? 0}`}
+              key={`${selectedThread.phone}-${paneNonce}`}
               thread={selectedThread}
               initialDraft={draftForSelected?.body ?? ''}
               leads={leads}
@@ -354,6 +374,8 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
+  const [lastSentSid, setLastSentSid] = useState<string | null>(null);
+  const [allowRepeat, setAllowRepeat] = useState(false);
   const [requestId, setRequestId] = useState(newRequestId);
   const [basedOnSids, setBasedOnSids] = useState<string[]>([]);
   const [composerOpen, setComposerOpen] = useState(Boolean(initialDraft));
@@ -374,8 +396,20 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const ptIssues = replyPt && !edited ? validatePortugueseCompliance(replyPt) : [];
   const violations = Array.from(new Set([...compliance.violations, ...ptIssues]));
   const segments = smsSegmentInfo(replyEn.trim());
+  // Mesma mensagem já enviada para este número nas últimas 24 h: só envia de novo
+  // se a pessoa marcar que quer repetir (evita SMS duplicado por clique repetido).
+  const sameRecent = useMemo(() => findRecentSameOutbound(thread, replyEn), [thread, replyEn]);
+  const repeatedGroups = useMemo(() => findRepeatedOutbound(thread), [thread]);
+  const lastSentMessage = lastSentSid ? thread.messages.find((m) => m.sid === lastSentSid) : undefined;
+  useEffect(() => {
+    setAllowRepeat(false);
+  }, [replyEn, thread.phone]);
   const canSend =
-    status.twilioConfigured && !thread.optedOut && replyEn.trim().length > 0 && !isSending;
+    status.twilioConfigured &&
+    !thread.optedOut &&
+    replyEn.trim().length > 0 &&
+    !isSending &&
+    (sameRecent.length === 0 || allowRepeat);
 
   const resetDraft = () => {
     setResult(null);
@@ -393,6 +427,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const handleGenerate = async () => {
     setAiError(null);
     setSentFeedback(null);
+    setLastSentSid(null);
     setSendError(null);
     setConfirming(false);
     if (pending.length === 0) {
@@ -521,6 +556,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
       }
 
       onSent(payload.message);
+      setLastSentSid(payload.message.sid);
       resetDraft();
       setSentFeedback(
         lead
@@ -591,6 +627,21 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
         </div>
       )}
 
+      {repeatedGroups.length > 0 && (
+        <div className="mx-4 mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <div>
+            <p className="font-semibold">Mensagem repetida para este número (últimos 7 dias).</p>
+            {repeatedGroups.map((g) => (
+              <p key={g[0].sid}>
+                {g.length} vezes o mesmo texto: {g.map((m) => formatWhen(m.at)).join(', ')}. Confira antes de
+                enviar outra.
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Mensagens */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-slate-50/60 max-h-[420px]">
         {thread.messages.map((m) => {
@@ -621,10 +672,10 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
                       : 'Pediu ajuda (o Twilio já respondeu automaticamente).'}
                   </p>
                 )}
-                <p className={`mt-1 text-[10px] tabular-nums ${isIn ? 'text-slate-400' : 'text-white/70'}`}>
-                  {formatWhen(m.at)}
-                  {!isIn && m.status ? ` · ${STATUS_LABELS[m.status] || m.status}` : ''}
-                  {m.errorCode ? ` · erro ${m.errorCode}` : ''}
+                <p className={`mt-1 text-[10px] tabular-nums flex flex-wrap items-center gap-1 ${isIn ? 'text-slate-400' : 'text-white/70'}`}>
+                  <span>{formatWhen(m.at)}</span>
+                  {!isIn && m.status && <DeliveryBadge status={m.status} />}
+                  {m.errorCode ? <span>· erro {m.errorCode}</span> : null}
                 </p>
               </div>
             </div>
@@ -670,6 +721,11 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
         {sentFeedback && (
           <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4" /> {sentFeedback}
+            {lastSentMessage && (
+              <span className="ml-1">
+                Status agora: <DeliveryBadge status={lastSentMessage.status} light />
+              </span>
+            )}
           </p>
         )}
 
@@ -761,7 +817,26 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
             )}
 
             {sendError && (
-              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{sendError}</p>
+              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                {sendError} Confira a conversa acima antes de tentar de novo.
+              </p>
+            )}
+
+            {sameRecent.length > 0 && (
+              <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-1.5">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" /> Esta mesma mensagem já foi enviada para este número
+                  {' '}({sameRecent.map((m) => formatWhen(m.at)).join(', ')}).
+                </p>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={allowRepeat}
+                    onChange={(e) => setAllowRepeat(e.target.checked)}
+                  />
+                  Sim, quero enviar de novo
+                </label>
+              </div>
             )}
 
             <div className="flex flex-wrap items-center gap-2">

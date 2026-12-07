@@ -45,7 +45,7 @@ import {
   extractAdCode,
   FacebookLead,
 } from './utils/facebookLeads';
-import { buildFirstSmsDraft, normalizeUsPhone, SmsChatDraft } from './utils/smsInbox';
+import { buildFirstSmsDraft, lastOutbound, normalizeUsPhone, SmsChatDraft } from './utils/smsInbox';
 import {
   AiPhotoAnalysis,
   FrequencyType,
@@ -2067,6 +2067,7 @@ export default function App() {
                   teamWhatsAppNumbers={config.teamWhatsAppNumbers}
                   onSendViaChat={handleSendQuoteViaChat}
                   chatBlockedReason={chatBlockedReason}
+                  chatLastSent={lastOutbound(quotePhoneThread)}
                 />
               </div>
             </div>

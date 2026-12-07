@@ -237,3 +237,92 @@ export function loadLeadLinks(): Record<string, string> {
 export function saveLeadLinks(map: Record<string, string>) {
   saveJson(LINKS_KEY, map);
 }
+
+// ---------------------------------------------------------------------------
+// Status de entrega e envios repetidos (só leitura do que o Twilio já informa;
+// o app atualiza as conversas a cada 15 s, então não precisa de webhook).
+// ---------------------------------------------------------------------------
+
+export type SmsDeliveryState = 'sending' | 'sent' | 'delivered' | 'failed' | 'unknown';
+
+export function smsDeliveryState(status: string): SmsDeliveryState {
+  switch ((status || '').toLowerCase()) {
+    case 'queued':
+    case 'accepted':
+    case 'scheduled':
+    case 'sending':
+      return 'sending';
+    case 'sent':
+      return 'sent';
+    case 'delivered':
+    case 'read':
+      return 'delivered';
+    case 'failed':
+    case 'undelivered':
+    case 'canceled':
+      return 'failed';
+    default:
+      return 'unknown';
+  }
+}
+
+export const SMS_DELIVERY_LABELS: Record<SmsDeliveryState, string> = {
+  sending: 'Enviando…',
+  sent: 'Enviado ✓',
+  delivered: 'Entregue ✓✓',
+  failed: 'Falhou',
+  unknown: '',
+};
+
+/** Texto comparável: sem o aviso de STOP, sem diferença de espaços/maiúsculas. */
+export function normalizeSmsForCompare(text: string): string {
+  return stripOptOutNotice(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Mensagens já enviadas (e não falhadas) com o mesmo texto nas últimas 24 h. */
+export function findRecentSameOutbound(
+  thread: SmsThread | null | undefined,
+  text: string,
+  now = Date.now(),
+  windowMs = DAY_MS
+): SmsMessage[] {
+  const target = normalizeSmsForCompare(text);
+  if (!thread || !target) return [];
+  return thread.messages.filter(
+    (m) =>
+      m.direction === 'out' &&
+      smsDeliveryState(m.status) !== 'failed' &&
+      now - new Date(m.at).getTime() <= windowMs &&
+      normalizeSmsForCompare(m.body) === target
+  );
+}
+
+/**
+ * Grupos de mensagens iguais enviadas mais de uma vez para o mesmo número
+ * nos últimos 7 dias (ex.: orçamento mandado 3 vezes sem querer).
+ */
+export function findRepeatedOutbound(
+  thread: SmsThread | null | undefined,
+  now = Date.now(),
+  windowMs = 7 * DAY_MS
+): SmsMessage[][] {
+  if (!thread) return [];
+  const groups = new Map<string, SmsMessage[]>();
+  for (const m of thread.messages) {
+    if (m.direction !== 'out' || smsDeliveryState(m.status) === 'failed') continue;
+    if (now - new Date(m.at).getTime() > windowMs) continue;
+    const key = normalizeSmsForCompare(m.body);
+    if (!key) continue;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+/** Última mensagem que a empresa mandou para este número. */
+export function lastOutbound(thread: SmsThread | null | undefined): SmsMessage | null {
+  if (!thread) return null;
+  const outs = thread.messages.filter((m) => m.direction === 'out');
+  return outs.length ? outs.reduce((a, b) => (b.at > a.at ? b : a)) : null;
+}
