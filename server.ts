@@ -29,6 +29,13 @@ import {
   sendMessengerReply,
 } from './server/facebookMessenger.ts';
 import { clearSiteLeadsCache, loadSiteLeads } from './server/siteLeads.ts';
+import {
+  SALES_PLAYBOOK_PROMPT,
+  HUMAN_STYLE_RETRY_NOTE,
+  findHumanStyleIssues,
+  humanizeClientText,
+  blockingSendIssue,
+} from './server/salesPlaybook.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'crypto';
@@ -559,9 +566,9 @@ function buildFollowUpStepPrompt(
 
   const map: Record<string, string> = {
     '0': `Etapa Dia 0: cumprimente pelo nome, responda em 1 frase focada exclusivamente no serviço específico deste lead para a casa dela, traga 1 argumento de valor não repetido e feche ${closingInstruction}`,
-    '2': `Etapa Dia 2: retomada curta e amigável focada exclusivamente no serviço específico deste lead, usando 1 argumento de valor permitido ainda não usado (ex.: o que a limpeza regular inclui ou mais de 2.000 limpezas em Connecticut) e ${closingInstruction}`,
-    '5': `Etapa Dia 5: mencione rapidamente o cuidado com a casa focado no serviço específico deste lead, usando 1 argumento de valor ainda não usado (ex.: mais de 2.000 limpezas em Connecticut) e ${closingInstruction}`,
-    '10': `Etapa Dia 10: última tentativa breve e educada focada no serviço específico deste lead, usando 1 argumento de valor ainda não usado e ${closingInstruction}`,
+    '2': `Seguimento Dia 1 (ela não respondeu ao orçamento de ontem): lembrete leve de 1 ou 2 frases, sem repetir o preço inteiro, sem cobrar resposta, focado no serviço deste lead, e ${closingInstruction}`,
+    '5': `Seguimento Dia 3 (ainda sem resposta): ângulo NOVO, ligado à dor provável dela (tempo, visita, mudança, confiança) ou a 1 argumento de valor ainda não usado, curto, e ${closingInstruction}`,
+    '10': `Seguimento Dia 7 (última tentativa): curta e educada, sem pressão, dizendo que é a última mensagem e que pode manter o pedido aberto para ela (ex.: "Happy to keep your request open."), e ${closingInstruction}`,
     hibernar: `Etapa Hibernar (retorno sazonal): contato breve pelo nome convidando para retomar o serviço específico na casa dela, com 1 argumento de valor e ${closingInstruction}`,
   };
   return map[stepKey] || map['0'];
@@ -1100,6 +1107,8 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
       companyFacts,
       ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
       '',
+      ...SALES_PLAYBOOK_PROMPT,
+      '',
       'DADOS DO LEAD (JÁ SABEMOS — NUNCA PERGUNTE DE NOVO):',
       `- Nome: ${firstName || 'não informado'} (nome completo: ${clientName || 'não informado'})`,
       `- Cidade: ${city || 'não informada'}`,
@@ -1148,13 +1157,13 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
         : 'REGRA DE PREÇO: Só cite preço se for primeiro envio ou se houver concessão ativa com valor exato e data limite (mantendo preço inicial separado do preço recorrente por visita).',
     ].join('\n');
 
-    const parsed = await askClaudeJson<{
+    const askNegotiation = (extra: string) => askClaudeJson<{
       english?: string;
       portuguese?: string;
     }>({
       system:
         'Você escreve mensagens comerciais curtas e naturais em inglês americano para a Dany Clean Pro, com tradução fiel em português brasileiro. Só afirme fatos que constam em FATOS DA EMPRESA. Nunca prometa retorno gratuito em 24h nem garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Responda apenas JSON válido até 60 palavras.',
-      content: promptText,
+      content: promptText + extra,
       effort: 'medium',
       maxTokens: 8000,
       jsonSchema: {
@@ -1174,6 +1183,19 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
         additionalProperties: false,
       },
     });
+    let parsed = await askNegotiation('');
+    // Texto humano: se parecer robô, pede ao Claude para refazer uma vez.
+    const negotiationStyleIssues = findHumanStyleIssues(parsed.english ?? '');
+    if (negotiationStyleIssues.length > 0) {
+      try {
+        const retry = await askNegotiation(`\n\n${HUMAN_STYLE_RETRY_NOTE} ${negotiationStyleIssues.join('; ')}.`);
+        if (retry.english && findHumanStyleIssues(retry.english).length < negotiationStyleIssues.length) {
+          parsed = retry;
+        }
+      } catch (retryErr) {
+        console.warn('Refazer mensagem (estilo humano) falhou, mantendo a primeira:', retryErr);
+      }
+    }
 
     const safeEn = stripUnapprovedReturnPromises(parsed.english ?? '', false);
     const safePt = stripUnapprovedReturnPromises(parsed.portuguese ?? '', true);
@@ -1238,8 +1260,8 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
     );
 
     return res.json({
-      english: finalEnglish,
-      portuguese: finalPortuguese,
+      english: humanizeClientText(finalEnglish, false),
+      portuguese: humanizeClientText(finalPortuguese, true),
     });
   } catch (err) {
     console.error('Erro ao gerar mensagem de negociação:', err);
@@ -1404,6 +1426,8 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       companyFacts,
       ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
       '',
+      ...SALES_PLAYBOOK_PROMPT,
+      '',
       transcriptLines.length > 0
         ? `HISTÓRICO CRONOLÓGICO DA CONVERSA ATÉ AGORA:\n${transcriptLines.join('\n')}`
         : 'HISTÓRICO DA CONVERSA: Primeiro retorno da cliente após contato inicial.',
@@ -1471,7 +1495,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       .filter(Boolean)
       .join('\n');
 
-    const parsed = await askClaudeJson<{
+    const askCopilot = (extra: string) => askClaudeJson<{
       needsDaniConfirmation?: boolean;
       confirmWithDaniReasonPt?: string;
       clientMessagePt?: string;
@@ -1484,7 +1508,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
     }>({
       system:
         'Responda estritamente no JSON especificado. Só use fatos de FATOS DA EMPRESA; se não estiver lá, marque needsDaniConfirmation=true e não gere resposta. Nunca prometa retorno gratuito em 24h ou garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Máximo 60 palavras.',
-      content: promptText,
+      content: promptText + extra,
       effort: 'medium',
       maxTokens: 8000,
       jsonSchema: {
@@ -1528,6 +1552,25 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
         additionalProperties: false,
       },
     });
+    let parsed = await askCopilot('');
+    // Texto humano: se a resposta parecer robô, pede ao Claude para refazer uma vez.
+    const copilotStyleIssues = parsed.needsDaniConfirmation
+      ? []
+      : findHumanStyleIssues(parsed.replyEnglish ?? '');
+    if (copilotStyleIssues.length > 0) {
+      try {
+        const retry = await askCopilot(`\n\n${HUMAN_STYLE_RETRY_NOTE} ${copilotStyleIssues.join('; ')}.`);
+        if (
+          retry.replyEnglish &&
+          !retry.needsDaniConfirmation &&
+          findHumanStyleIssues(retry.replyEnglish).length < copilotStyleIssues.length
+        ) {
+          parsed = retry;
+        }
+      } catch (retryErr) {
+        console.warn('Refazer resposta (estilo humano) falhou, mantendo a primeira:', retryErr);
+      }
+    }
 
     let needsDaniConfirmation = Boolean(parsed.needsDaniConfirmation);
     let confirmWithDaniReasonPt = (parsed.confirmWithDaniReasonPt ?? '').trim();
@@ -1623,8 +1666,8 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       identifiedObjection: detectedObj,
       recommendedStrategyPt: safeStrategyPt,
       nextMoveHintPt: safeNextMoveHintPt,
-      replyEnglish: finalReplyEn,
-      replyPortuguese: finalReplyPt,
+      replyEnglish: humanizeClientText(finalReplyEn, false),
+      replyPortuguese: humanizeClientText(finalReplyPt, true),
     });
   } catch (err) {
     console.error('Erro no Copiloto:', err);
@@ -2516,6 +2559,10 @@ app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res)
   if (!text) {
     return res.status(400).json({ error: 'A mensagem está vazia.' });
   }
+  const blockedReason = blockingSendIssue(text);
+  if (blockedReason) {
+    return res.status(400).json({ error: blockedReason, blocked: true });
+  }
   if (text.length > SMS_MAX_BODY_CHARS) {
     return res.status(400).json({ error: `Mensagem longa demais (máximo ${SMS_MAX_BODY_CHARS} caracteres).` });
   }
@@ -2665,6 +2712,10 @@ app.post('/api/messenger/send', requireApiAuth, async (req: AuthenticatedRequest
   }
   const text = typeof body.text === 'string' ? body.text.replace(/\r\n/g, '\n').trim() : '';
   if (!text) return res.status(400).json({ error: 'A mensagem está vazia.' });
+  const blockedReason = blockingSendIssue(text);
+  if (blockedReason) {
+    return res.status(400).json({ error: blockedReason, blocked: true });
+  }
   if (text.length > MESSENGER_MAX_CHARS) {
     return res.status(400).json({ error: `Mensagem longa demais (máximo ${MESSENGER_MAX_CHARS} caracteres).` });
   }

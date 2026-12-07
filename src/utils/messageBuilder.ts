@@ -178,8 +178,9 @@ export function buildQuoteMessages(
   calendarAvailability?: CalendarAvailabilityResult | null
 ): { english: string; portuguese: string } {
   const firstName = input.clientName.trim().split(/\s+/)[0] || '';
-  const nameDisplay = firstName || '[Nome]';
-  const greetingPt = firstName ? `Oi ${firstName},` : 'Oi [Nome],';
+  // Sem nome: "Hi there" (nunca mandar marcador como [Nome] para a cliente).
+  const nameDisplay = firstName || 'there';
+  const greetingPt = firstName ? `Oi ${firstName},` : 'Oi,';
 
   const originEn = formatOriginEn(input.origin);
   const originPt = formatOriginPt(input.origin);
@@ -193,9 +194,11 @@ export function buildQuoteMessages(
   );
   const bedroomWordPt = Number(bedrooms) === 1 ? 'quarto' : 'quartos';
   const officialCity = formatOfficialCityName(input.city);
-  const cityDisplay = officialCity || '[Cidade]';
-  const homeScopeEn = `For your ${bedrooms}-bedroom home in ${cityDisplay}`;
-  const homeScopePt = `Para sua casa de ${bedrooms} ${bedroomWordPt} em ${cityDisplay}`;
+  // Sem cidade: a frase fica sem a cidade (nunca mandar [Cidade] para a cliente).
+  const inCityEn = officialCity ? ` in ${officialCity}` : '';
+  const inCityPt = officialCity ? ` em ${officialCity}` : '';
+  const homeScopeEn = `For your ${bedrooms}-bedroom home${inCityEn}`;
+  const homeScopePt = `Para sua casa de ${bedrooms} ${bedroomWordPt}${inCityPt}`;
 
   const showNeighborhoodProof =
     Boolean(officialCity) && isCityInServedList(officialCity, servedCities);
@@ -313,7 +316,7 @@ export function buildQuoteMessages(
           `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}${promoTagEn}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingMediumEn}`,
           `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingCompactEn}`,
           `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingCompactEn}`,
-          `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home in ${cityDisplay}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`,
+          `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`,
         ]);
 
         const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e as visitas mensais ficam $${recurringAmount}, ${biweeklyClausePt}.${proofPt} ${closingPt}`;
@@ -345,7 +348,7 @@ export function buildQuoteMessages(
         `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${proofEn} ${closingMediumEn}`,
         `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${proofEn} ${closingCompactEn}`,
         `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}.${proofEn} ${closingCompactEn}`,
-        `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home in ${cityDisplay}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`,
+        `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`,
       ]);
 
       const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e a manutenção ${freqPt} fica $${recurringAmount} por visita.${proofPt} ${closingPt}`;
@@ -396,7 +399,7 @@ export function buildQuoteMessages(
       `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out cleaning is $${finalPrimaryPrice}${promoTagEn} (includes oven, fridge, cabinets, windows${addonsEn}).${proofEn} ${closingFullEn}`,
       `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice}${promoTagEn} (oven, fridge, cabinets, windows included).${proofEn} ${closingMediumEn}`,
       `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice} (oven, fridge, cabinets, windows).${proofEn} ${closingCompactEn}`,
-      `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom move-in/out in ${cityDisplay} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`,
+      `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom move-in or move-out cleaning${inCityEn} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`,
     ]);
 
     const portuguese = `${firstSentencePt}\n\n${homeScopePt}, a limpeza move-in e move-out fica $${finalPrimaryPrice}${promoTagPt}, já incluindo forno, geladeira, armários e janelas por dentro.${addonsPt}${proofPt} ${closingPt}`;
@@ -416,7 +419,7 @@ export function buildQuoteMessages(
     `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingFullEn}`,
     `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingMediumEn}`,
     `${firstSentenceEn}\n\n${homeScopeEn}, cleaning is $${finalPrimaryPrice}.${proofEn} ${closingCompactEn}`,
-    `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom cleaning in ${cityDisplay} is $${finalPrimaryPrice}. ${closingCompactEn}`,
+    `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom cleaning${inCityEn} is $${finalPrimaryPrice}. ${closingCompactEn}`,
   ]);
 
   const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua limpeza${extrasPtClause} fica $${finalPrimaryPrice}${promoTagPt}.${proofPt} ${closingPt}`;

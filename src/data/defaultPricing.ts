@@ -417,18 +417,18 @@ export const FOLLOW_UP_STEPS_INFO: {
   },
   {
     step: 2,
-    title: 'Dia 2',
-    subtitle: 'Pagamento após ver limpo ("you only pay after you see it clean")',
+    title: 'Dia 1',
+    subtitle: 'Lembrete leve com 2 dias para escolher (paga só depois de ver limpo)',
   },
   {
     step: 5,
-    title: 'Dia 5',
-    subtitle: 'Prova social (anexar print de avaliação)',
+    title: 'Dia 3',
+    subtitle: 'Ângulo novo: prova ou a dor dela',
   },
   {
     step: 10,
-    title: 'Dia 10',
-    subtitle: 'Última mensagem com opções (1, 2 ou 3)',
+    title: 'Dia 7',
+    subtitle: 'Última: manter o pedido aberto ou fechar?',
   },
   {
     step: 'hibernar',

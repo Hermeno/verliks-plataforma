@@ -229,6 +229,18 @@ export function evaluateSendPermission(lead: LeadQuoteRecord): {
   };
 }
 
+/**
+ * Seguimento de quem não respondeu: 1, 3 e 7 dias depois do orçamento.
+ * Os códigos internos continuam 2, 5 e 10 (dados antigos), mas o dia real
+ * agora é 1, 3 e 7. Use este rótulo em toda tela.
+ */
+export const FOLLOW_UP_DAY_BY_STEP: Record<string, number> = { '0': 0, '2': 1, '5': 3, '10': 7 };
+
+export function followUpDayLabel(step: FollowUpStep): string {
+  if (step === 'hibernar') return 'Hibernar';
+  return `Dia ${FOLLOW_UP_DAY_BY_STEP[String(step)] ?? step}`;
+}
+
 export function getNextFollowUpAfterStep(
   currentStep: FollowUpStep,
   today: string,
@@ -255,7 +267,7 @@ export function getNextFollowUpAfterStep(
   if (currentStep === 0) {
     return {
       nextStep: 2,
-      nextDate: addDaysToDateString(today, 2),
+      nextDate: addDaysToDateString(today, 1), // 1 dia depois do orçamento
       nextStage: 'Sem resposta',
       blockedUntilDate: null,
       hibernateUntilDate: null,
@@ -265,7 +277,7 @@ export function getNextFollowUpAfterStep(
   if (currentStep === 2) {
     return {
       nextStep: 5,
-      nextDate: addDaysToDateString(today, 3), // Dia 5 a partir do Dia 2
+      nextDate: addDaysToDateString(today, 2), // Dia 3 (2 dias depois do Dia 1)
       nextStage: 'Sem resposta',
       blockedUntilDate: null,
       hibernateUntilDate: null,
@@ -275,14 +287,14 @@ export function getNextFollowUpAfterStep(
   if (currentStep === 5) {
     return {
       nextStep: 10,
-      nextDate: addDaysToDateString(today, 5), // Dia 10 a partir do Dia 5
+      nextDate: addDaysToDateString(today, 4), // Dia 7 (4 dias depois do Dia 3)
       nextStage: 'Sem resposta',
       blockedUntilDate: null,
       hibernateUntilDate: null,
     };
   }
 
-  // Após Dia 10 -> Hibernar até a próxima temporada
+  // Após o Dia 7 -> Hibernar até a próxima temporada
   return {
     nextStep: 'hibernar',
     nextDate: null,
