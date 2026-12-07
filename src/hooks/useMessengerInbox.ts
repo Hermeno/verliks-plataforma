@@ -65,7 +65,12 @@ function saveReadMap(map: Record<string, string>) {
 
 /** Mensagens da cliente que chegaram depois da última vez que a conversa foi aberta. */
 export function messengerUnread(thread: MessengerThread, readMap: Record<string, string>): number {
-  const readAt = readMap[thread.psid] || '';
+  const known = readMap[thread.psid];
+  // Conversa que este aparelho nunca viu: só conta como não lida se a cliente
+  // escreveu por último e ainda dá para responder (24 h). Assim as conversas
+  // antigas de outras pastas da Meta não enchem o selo.
+  if (!known && (thread.lastDirection !== 'in' || !thread.canReply)) return 0;
+  const readAt = known || '';
   return thread.messages.filter((m) => m.direction === 'in' && m.at > readAt).length;
 }
 
