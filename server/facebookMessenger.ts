@@ -23,6 +23,7 @@ import type { MetaConfig } from './facebookLeads.ts';
 const GRAPH_BASE = (process.env.META_GRAPH_API_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
 const CACHE_MS = 15_000;
 const MAX_CONVERSATIONS = 25;
+const MESSENGER_FOLDERS = ['inbox', 'page_done', 'other', 'pending'] as const;
 export const MESSENGER_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MESSENGER_MAX_CHARS = 2000;
 
@@ -151,17 +152,34 @@ export async function loadMessengerThreads(force = false): Promise<{ threads: Me
   if (!force && threadsCache && threadsCache.pageId === access.pageId && Date.now() - threadsCache.at < CACHE_MS) {
     return { threads: threadsCache.threads, pageName: access.pageName };
   }
-  const resp = await graphGet<{ data?: GraphConversation[] }>(cfg, access.token, `${access.pageId}/conversations`, {
-    platform: 'messenger',
-    fields:
-      'id,updated_time,participants,messages.limit(20){id,created_time,message,from,attachments{id,mime_type,name,file_url,image_data}}',
-    limit: String(MAX_CONVERSATIONS),
-  });
+  // A Caixa de Entrada da Meta separa as conversas em pastas: as marcadas
+  // como "Concluído", as de "Outros" e os pedidos de mensagem novos não
+  // aparecem na pasta padrão. Lê todas e junta (sem spam).
+  const fields =
+    'id,updated_time,participants,messages.limit(20){id,created_time,message,from,attachments{id,mime_type,name,file_url,image_data}}';
+  const results = await Promise.all(
+    MESSENGER_FOLDERS.map(async (folder) => {
+      try {
+        const params: Record<string, string> = { platform: 'messenger', fields, limit: String(MAX_CONVERSATIONS) };
+        if (folder !== 'inbox') params.folder = folder;
+        const r = await graphGet<{ data?: GraphConversation[] }>(cfg, access.token, `${access.pageId}/conversations`, params);
+        return r.data || [];
+      } catch (err) {
+        if (folder === 'inbox') throw err;
+        console.warn(`Messenger: pasta ${folder} não lida:`, err instanceof Error ? err.message : err);
+        return [] as GraphConversation[];
+      }
+    })
+  );
+  const byId = new Map<string, GraphConversation>();
+  for (const conv of results.flat()) if (conv?.id) byId.set(conv.id, conv);
+  const resp = { data: [...byId.values()] };
   const now = Date.now();
   const threads = (resp.data || [])
     .map((c) => normalizeConversation(c, access.pageId, now))
     .filter((t): t is MessengerThreadDto => t !== null)
-    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    .sort((a, b) => b.lastAt.localeCompare(a.lastAt))
+    .slice(0, 40);
   threadsCache = { at: now, pageId: access.pageId, threads };
   return { threads, pageName: access.pageName };
 }
