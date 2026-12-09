@@ -22,6 +22,7 @@ import {
   type AutopilotState,
   type AutopilotStore,
 } from './autopilotStore.ts';
+import { supersedeContactedFirsts } from './autopilotFirst.ts';
 
 export const DEFAULT_AUTO_SEND_DELAY_MS = 2 * 60_000;
 
@@ -131,6 +132,13 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
   const threads = await deps.loadThreads();
   result.threads = threads.length;
   const byPhone = new Map(threads.map((t) => [t.phone, t]));
+  // 1ª mensagem de lead novo que perdeu o sentido (já houve SMS com o número).
+  const contacted = new Set(threads.filter((t) => t.messages.length > 0).map((t) => t.phone));
+  if (Object.values(state.items).some((i) => i.kind === 'first' && (i.status === 'draft' || i.status === 'needs_dany') && contacted.has(i.phone))) {
+    await deps.store.update(day, (s) => {
+      supersedeContactedFirsts(s, contacted, now);
+    });
+  }
 
   // ---------- 1) decidir e preparar ----------
   const newItems: AutopilotItem[] = [];

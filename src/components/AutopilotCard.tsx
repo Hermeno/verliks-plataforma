@@ -32,7 +32,7 @@ interface AutopilotSettings {
 interface AutopilotItem {
   id: string;
   phone: string;
-  kind: 'reply' | 'followup' | 'handoff' | 'call_request' | 'stop' | 'failed' | 'none';
+  kind: 'reply' | 'followup' | 'handoff' | 'call_request' | 'stop' | 'failed' | 'first' | 'none';
   status: 'draft' | 'needs_dany' | 'sending' | 'sent' | 'discarded' | 'resolved' | 'superseded';
   reasons: string[];
   clientText: string;
@@ -74,6 +74,7 @@ const KIND_LABELS: Record<AutopilotItem['kind'], string> = {
   call_request: 'Pediu ligação',
   stop: 'Pediu STOP',
   failed: 'SMS não chegou',
+  first: 'Lead novo: 1ª mensagem',
   none: '',
 };
 
@@ -84,6 +85,7 @@ const KIND_STYLES: Record<AutopilotItem['kind'], string> = {
   call_request: 'bg-fuchsia-100 text-fuchsia-800',
   stop: 'bg-slate-200 text-slate-700',
   failed: 'bg-red-100 text-red-800',
+  first: 'bg-violet-100 text-violet-800',
   none: '',
 };
 
@@ -382,7 +384,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                       setEdits((prev) => ({ ...prev, [item.id]: e.target.value }));
                       setConfirmingId(null);
                     }}
-                    rows={3}
+                    rows={item.kind === 'first' ? 7 : 3}
                     className="w-full rounded-lg border border-slate-300 p-2 text-sm"
                   />
                   {item.draftPt && <p className="text-xs text-slate-500">{item.draftPt}</p>}

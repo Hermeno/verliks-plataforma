@@ -53,7 +53,8 @@ export function buildMessengerFormQuote(
   formText: string,
   config: PricingConfig,
   receivedAt: string,
-  fallbackName = ''
+  fallbackName = '',
+  overrides: Partial<LeadInputState> = { origin: 'Facebook', adCode: '' }
 ): MessengerFormQuote {
   const { payload } = parseLeadLocally(formText);
   if (!payload.nome && fallbackName) payload.nome = fallbackName;
@@ -63,7 +64,7 @@ export function buildMessengerFormQuote(
     dayOption2: config.defaultDayOption2 || 'Thursday',
   };
   const { input: parsedInput, missing } = applyParsedPayloadToInput(base, payload, config);
-  const input: LeadInputState = { ...parsedInput, origin: 'Facebook', leadCreatedAt: receivedAt };
+  const input: LeadInputState = { ...parsedInput, origin: 'Facebook', ...overrides, leadCreatedAt: receivedAt };
   const calc = calculateQuote(input, config);
   const finalPrimaryPrice = calc.effectiveDefaultPrimaryPrice;
   const finalRecurringPrice = calc.isRecurring ? calc.recurringTablePrice : null;

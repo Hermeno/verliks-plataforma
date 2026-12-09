@@ -61,6 +61,7 @@ import {
 } from './server/promotionRules.ts';
 import { createPromotionsStore } from './server/promotionsStore.ts';
 import { runAutopilotTick, type AutopilotDeps, type DraftResult } from './server/autopilot.ts';
+import { applyFirstOffers, sanitizeFirstOffers, withOptOutNotice } from './server/autopilotFirst.ts';
 import {
   buildConversationTurns,
   isWithinSendingWindow,
@@ -3314,19 +3315,21 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         if (s.stopped[it.phone]) return 'stopped';
         it.status = 'sending';
         it.updatedAt = now.toISOString();
-        return { phone: it.phone };
+        return { phone: it.phone, first: it.kind === 'first' };
       });
       if (claimed === 'stopped') return res.status(409).json({ error: 'Esta cliente pediu STOP. Envio bloqueado.' });
       if (!claimed) return res.status(409).json({ error: 'Este item já foi tratado ou mudou. Atualize a lista.' });
       try {
-        const sent = await sendAutopilotSms(claimed.phone, text);
+        // 1ª mensagem para o número: o aviso de STOP vai sempre no final.
+        const finalText = claimed.first ? withOptOutNotice(text) : text;
+        const sent = await sendAutopilotSms(claimed.phone, finalText);
         await autopilotStore.update(day, (s) => {
           const it = s.items[id];
           if (it) {
             it.status = 'sent';
             it.sentBy = who;
             it.sentSid = sent.sid;
-            it.draftEn = text;
+            it.draftEn = finalText;
             it.updatedAt = new Date().toISOString();
           }
         });
@@ -3422,6 +3425,37 @@ app.post('/api/autopilot/context', requireApiAuth, async (req, res) => {
   } catch (err) {
     console.error('Atendimento automático: erro ao salvar contexto:', err);
     return res.status(500).json({ error: 'Não consegui salvar o contexto.' });
+  }
+});
+
+// Lead novo -> item "1ª mensagem" no cartão (o app monta o texto com os preços e
+// promoções das Configurações). Só prepara; o envio é sempre com o clique da Dany.
+app.post('/api/autopilot/new-leads', requireApiAuth, async (req, res) => {
+  const ownerPhones = new Set(getLeadAlertConfig(normalizeUsPhone).phones);
+  const offers = sanitizeFirstOffers(
+    (req.body || {}).leads,
+    (v) => normalizeUsPhone(v),
+    (phone) => isTestPhone(phone) || ownerPhones.has(phone)
+  );
+  if (offers.length === 0) return res.json({ ok: true, created: 0 });
+  const now = new Date();
+  const day = autopilotDay(now);
+  try {
+    const current = await autopilotStore.read(day);
+    if (current.settings.smsMode === 'off' || current.settings.paused) {
+      return res.json({ ok: true, created: 0, skipped: 'motor desligado ou pausado' });
+    }
+    const pending = offers.filter((o) => !current.firstDone[o.leadId]);
+    if (pending.length === 0) return res.json({ ok: true, created: 0 });
+    // Qualquer SMS já trocado com o número (de qualquer data) = não é 1ª mensagem.
+    const threads = await loadSmsThreads(true);
+    const contacted = new Set(threads.filter((t) => t.messages.length > 0).map((t) => t.phone));
+    const { result } = await autopilotStore.update(day, (s) => applyFirstOffers(s, pending, contacted, now));
+    if (result.created > 0) console.log(`Atendimento automático: ${result.created} 1ª(s) mensagem(ns) de lead novo prontas para aprovar`);
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Atendimento automático: erro ao preparar 1ª mensagem:', err);
+    return res.status(500).json({ error: 'Não consegui preparar a 1ª mensagem.' });
   }
 });
 

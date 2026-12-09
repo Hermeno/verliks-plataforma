@@ -82,6 +82,8 @@ export interface AutopilotState {
   takeover: Record<string, string>;
   /** Quem pediu STOP (ISO de quando). */
   stopped: Record<string, string>;
+  /** Leads que já ganharam o item da 1ª mensagem (id do lead -> ISO). */
+  firstDone: Record<string, string>;
   items: Record<string, AutopilotItem>;
   stats: AutopilotStats;
   lastTickAt: string | null;
@@ -115,6 +117,7 @@ export function emptyState(day: string): AutopilotState {
     handled: {},
     takeover: {},
     stopped: {},
+    firstDone: {},
     items: {},
     stats: emptyStats(day),
     lastTickAt: null,
@@ -159,6 +162,7 @@ export function normalizeState(raw: unknown, day: string): AutopilotState {
   state.handled = asStringMap(r.handled);
   state.takeover = asStringMap(r.takeover);
   state.stopped = asStringMap(r.stopped);
+  state.firstDone = asStringMap(r.firstDone);
   const items = asRecord(r.items);
   for (const [id, item] of Object.entries(items)) {
     const it = asRecord(item);

@@ -21,7 +21,7 @@ export interface AutoThread {
   optedOut: boolean;
 }
 
-export type AutoActionKind = 'reply' | 'followup' | 'handoff' | 'call_request' | 'stop' | 'failed' | 'none';
+export type AutoActionKind = 'reply' | 'followup' | 'handoff' | 'call_request' | 'stop' | 'failed' | 'first' | 'none';
 
 export interface AutoDecision {
   kind: AutoActionKind;

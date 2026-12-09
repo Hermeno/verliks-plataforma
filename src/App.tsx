@@ -33,6 +33,7 @@ import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './uti
 import { FollowUpsTodayCard } from './components/FollowUpsTodayCard';
 import { AutopilotCard } from './components/AutopilotCard';
 import { useAutopilotContextSync } from './utils/autopilotContext';
+import { useAutopilotNewLeadsSync } from './utils/autopilotNewLeads';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
 import {
@@ -539,6 +540,7 @@ export default function App() {
   }, [history]);
   // Atendimento automático: o motor responde com os mesmos preços e configurações daqui.
   useAutopilotContextSync(authStatus.authenticated, history, config);
+  useAutopilotNewLeadsSync(authStatus.authenticated, facebookLeads.leads, facebookLeads.marks, config);
 
   useEffect(() => {
     savePotentialHelpers(helpers);
