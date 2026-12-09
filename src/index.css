@@ -122,13 +122,31 @@
 .calc-card[data-tone='petroleo']{ --tone: #0b6273; --tone-bg: #eef6f8; --tone-border: #b9d7dd; }
 .calc-card[data-tone='indigo']  { --tone: #4f46e5; --tone-bg: #eef2ff; --tone-border: #c7d2fe; }
 
-/* O cartão de dentro (section/div) ganha a cor do seu tom. */
+/* Cartão no estilo plataforma: fundo branco, borda fina, linha de cor no
+ * topo e ícone do título na cor do cartão. Cada cartão continua com a sua
+ * cor para ficar fácil separar um do outro. */
 .calc-card > * {
-  background-color: var(--tone-bg) !important;
-  border: 1px solid var(--tone-border) !important;
-  border-top: 8px solid var(--tone) !important;
-  border-radius: 1.25rem !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+  position: relative;
+  background-color: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-top: 4px solid var(--tone) !important;
+  border-radius: 1rem !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 6px 20px -8px rgba(15, 23, 42, 0.08) !important;
+}
+
+/* Ícone ao lado do título ganha um selo com a cor do cartão. */
+.calc-card h2 > svg:first-child,
+.calc-card .calc-card-title > svg:first-child {
+  color: var(--tone) !important;
+  background-color: var(--tone-bg);
+  box-shadow: 0 0 0 1px var(--tone-border);
+  border-radius: 0.6rem;
+  padding: 0.3rem;
+  width: 2rem !important;
+  height: 2rem !important;
+  flex-shrink: 0;
 }
 
 /* Títulos dos cartões maiores e na cor do cartão. */

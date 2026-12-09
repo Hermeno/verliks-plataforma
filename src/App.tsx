@@ -9,6 +9,8 @@ import {
 import {
   AlertTriangle,
   BarChart3,
+  Bell,
+  ChevronRight,
   Calculator,
   Calendar,
   Download,
@@ -18,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import {
   INITIAL_LEAD_STATE,
@@ -30,6 +33,11 @@ import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './uti
 import { FollowUpsTodayCard } from './components/FollowUpsTodayCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
+import {
+  PlatformStats,
+  platformStatIcons,
+  type PlatformStatItem,
+} from './components/PlatformStats';
 import { LeadInputLayer } from './components/LeadInputLayer';
 import { LeadMessageParserBox } from './components/LeadMessageParserBox';
 import { MessageAndHistoryLayer } from './components/MessageAndHistoryLayer';
@@ -1890,12 +1898,67 @@ export default function App() {
 
   const userInitial = (authStatus.userEmail || 'D').charAt(0).toUpperCase();
 
+  // Grupos do menu lateral (só organização visual).
+  const navGroups: Array<{ label: string; ids: ActiveTab[] }> = [
+    { label: 'Vendas', ids: ['calculadora', 'negociacao', 'conversas'] },
+    { label: 'Operação', ids: ['agenda', 'painel'] },
+    { label: 'Sistema', ids: ['configuracoes'] },
+  ];
+  const unreadTotal = smsInbox.totalUnread + messengerInbox.totalUnread;
+  const todayRaw = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  const todayLabel = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  const quotesThisMonth = history.filter((r) =>
+    String(r.createdAt || '').startsWith(monthPrefix)
+  );
+  const platformStats: PlatformStatItem[] = [
+    {
+      label: 'Leads novos',
+      value: facebookLeads.pending.length,
+      hint: 'Esperando sua resposta',
+      icon: platformStatIcons.Inbox,
+      tone: 'laranja',
+    },
+    {
+      label: 'Mandar hoje',
+      value: dueTodayCount,
+      hint: 'Seguimentos do dia',
+      icon: platformStatIcons.Send,
+      tone: 'verde',
+      onClick: () =>
+        runWithSettingsGuard(() => {
+          setSelectedNegotiationLeadId(null);
+          setActiveTab('negociacao');
+        }),
+    },
+    {
+      label: 'Orçamentos no mês',
+      value: quotesThisMonth.length,
+      hint: 'Salvos neste mês',
+      icon: platformStatIcons.FileText,
+      tone: 'petroleo',
+      onClick: () => runWithSettingsGuard(() => setActiveTab('painel')),
+    },
+    {
+      label: 'Fechados no mês',
+      value: quotesThisMonth.filter((r) => r.status === 'Fechou').length,
+      hint: 'Clientes que fecharam',
+      icon: platformStatIcons.CheckCircle2,
+      tone: 'indigo',
+      onClick: () => runWithSettingsGuard(() => setActiveTab('painel')),
+    },
+  ];
+
   return (
     <OptionalMapsProvider mapsApiKey={mapsApiKey}>
       <div className="min-h-screen flex bg-[#F3F6F7] text-slate-900 overflow-x-hidden">
-        {/* Sidebar executiva fixa (desktop) */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-[252px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#0C232B] text-slate-100 border-r border-slate-900/20">
-          <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
+        {/* Menu lateral da plataforma (computador) */}
+        <aside className="hidden lg:flex lg:flex-col lg:w-[264px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#0C232B] text-slate-100 border-r border-black/20">
+          <div className="h-[72px] px-5 flex items-center gap-3 border-b border-white/10">
             <button
               type="button"
               onClick={() =>
@@ -1903,72 +1966,92 @@ export default function App() {
               }
               className="flex items-center gap-3 text-left min-w-0"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#0B6273] border border-white/15 flex items-center justify-center font-display font-bold text-xs tracking-tight text-white shrink-0">
-                DC
+              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#14889C] to-[#0B6273] ring-1 ring-white/20 shadow-[0_4px_14px_rgba(11,98,115,0.45)] flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-white" />
               </span>
-              <span className="font-display font-bold text-base tracking-tight text-white truncate whitespace-nowrap">
-                Dany Clean Pro
+              <span className="min-w-0">
+                <span className="block font-display font-bold text-[15px] tracking-tight text-white truncate whitespace-nowrap">
+                  Dany Clean Pro
+                </span>
+                <span className="block text-[11px] text-[#7FCFDC] font-medium tracking-wide">
+                  Painel de gestão
+                </span>
               </span>
             </button>
           </div>
 
           <nav
             aria-label="Navegação principal"
-            className="flex-1 px-3 py-4 space-y-1 overflow-y-auto"
+            className="flex-1 px-3 py-5 overflow-y-auto space-y-6"
           >
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={item.onSelect}
-                  className={`w-full flex items-center justify-between gap-2.5 px-3.5 h-10 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#0B6273] text-white shadow-xs'
-                      : 'text-slate-300 hover:bg-white/8 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-white' : 'text-slate-400'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                    <span
-                      className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
-                        isActive ? 'text-[#A9E8F2]' : 'text-[#6ED2E2]'
-                      }`}
-                    >
-                      {item.badgeCount}
-                    </span>
-                  )}
-                  {item.statusLabel && (
-                    <span className="text-[11px] font-medium text-emerald-300 shrink-0">
-                      {item.statusLabel}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            {navGroups.map((group) => (
+              <div key={group.label}>
+                <div className="px-3.5 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  {group.label}
+                </div>
+                <div className="space-y-1">
+                  {group.ids.map((id) => {
+                    const item = navItems.find((n) => n.id === id);
+                    if (!item) return null;
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={item.onSelect}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'bg-white/[0.09] text-white'
+                            : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        {isActive && (
+                          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#5CC2D4]" />
+                        )}
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon
+                            className={`w-[18px] h-[18px] shrink-0 ${
+                              isActive ? 'text-[#5CC2D4]' : 'text-slate-400'
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                          <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#14889C] text-white text-[11px] font-mono tabular-nums font-semibold flex items-center justify-center shrink-0">
+                            {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                          </span>
+                        )}
+                        {item.statusLabel && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            {item.statusLabel}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </nav>
 
-          {/* Rodapé da sidebar com conta conectada e ação real de sair */}
-          <div className="p-3.5 border-t border-white/10">
-            <div className="flex items-center justify-between gap-2.5 px-2 py-1.5">
+          {/* Rodapé do menu com conta conectada e ação real de sair */}
+          <div className="p-3">
+            <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/[0.05] ring-1 ring-white/10">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/10 text-white font-display font-semibold text-xs flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5CC2D4] to-[#0B6273] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
                   {userInitial}
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-white truncate">
                     {authStatus.userEmail || 'Equipe autorizada'}
                   </div>
-                  <div className="text-[11px] text-slate-400">Conta ativa</div>
+                  <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Conta ativa
+                  </div>
                 </div>
               </div>
               <button
@@ -1984,55 +2067,92 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Área principal do back-office */}
+        {/* Área principal da plataforma */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* Top bar enxuta */}
-          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
-            <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
+          {/* Barra superior */}
+          <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+            <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 h-[60px] sm:h-[72px] flex items-center justify-between gap-4">
               <div className="min-w-0 flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() =>
                     runWithSettingsGuard(() => setActiveTab('calculadora'))
                   }
-                  className="lg:hidden w-8 h-8 rounded-lg bg-[#0C232B] text-white font-display font-bold text-xs flex items-center justify-center shrink-0"
+                  className="lg:hidden w-9 h-9 rounded-xl bg-gradient-to-br from-[#14889C] to-[#0B6273] text-white flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(11,98,115,0.35)]"
                   aria-label="Ir para Calculadora"
                 >
-                  DC
+                  <Sparkles className="w-[18px] h-[18px]" />
                 </button>
                 <div className="min-w-0">
-                  <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">
-                    {pageHeaderMeta[activeTab].title}
+                  <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                    <span>Dany Clean Pro</span>
+                    <ChevronRight className="w-3 h-3" />
+                    <span className="text-slate-500">
+                      {navItems.find((n) => n.id === activeTab)?.label}
+                    </span>
+                  </div>
+                  <h1 className="text-[15px] sm:text-lg font-bold tracking-tight text-slate-900 truncate leading-tight">
+                    <span className="sm:hidden">
+                      {navItems.find((n) => n.id === activeTab)?.label}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {pageHeaderMeta[activeTab].title}
+                    </span>
                   </h1>
-                  <p className="hidden sm:block text-xs text-slate-500 truncate">
-                    {pageHeaderMeta[activeTab].subtitle}
-                  </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                <span className="hidden xl:inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  {todayLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runWithSettingsGuard(() => setActiveTab('conversas'))
+                  }
+                  title="Conversas não lidas"
+                  aria-label="Conversas não lidas"
+                  className="relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
+                >
+                  <Bell className="w-[18px] h-[18px]" />
+                  {unreadTotal > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-500 ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
+                      {unreadTotal > 99 ? '99+' : unreadTotal}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={handleNewQuote}
-                  className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl bg-[#0B6273] text-white text-xs sm:text-sm font-medium hover:bg-[#084E5C] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 sm:px-4 rounded-xl bg-[#0B6273] text-white text-xs sm:text-sm font-semibold hover:bg-[#084E5C] shadow-[0_2px_8px_rgba(11,98,115,0.3)] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Novo orçamento</span>
+                  <span className="hidden min-[400px]:inline">Novo orçamento</span>
+                  <span className="min-[400px]:hidden">Novo</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void signOutPrimarySession()}
                   title="Sair da conta"
                   aria-label="Sair da conta"
-                  className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
+                  className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-[#5CC2D4] to-[#0B6273] text-white font-display font-bold text-sm shrink-0"
                 >
-                  <LogOut className="w-4 h-4" />
+                  {userInitial}
                 </button>
               </div>
             </div>
           </header>
 
-          <main className="flex-1 max-w-[1380px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-7">
+          {/* Faixa de título da página */}
+          <div className="max-w-[1380px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 lg:pt-7">
+            <p className="text-[13px] sm:text-sm text-slate-500">
+              {pageHeaderMeta[activeTab].subtitle}
+            </p>
+          </div>
+
+          <main className="flex-1 max-w-[1380px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 pb-28 lg:pt-5 lg:pb-10">
         {syncError && (
           <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-950">
@@ -2085,7 +2205,10 @@ export default function App() {
             scopeLabel="a Calculadora"
             onResetScope={() => setActiveTab('calculadora')}
           >
-            <div className="calc-easy space-y-7 sm:space-y-8">
+            <div className="mb-6 sm:mb-7">
+              <PlatformStats items={platformStats} />
+            </div>
+            <div className="calc-easy space-y-6 sm:space-y-7">
             <CalcCard tone="verde">
             <FollowUpsTodayCard
               leads={history}
@@ -2478,12 +2601,12 @@ export default function App() {
       </main>
         </div>
 
-        {/* Barra de navegação inferior (mobile e tablet) */}
+        {/* Barra de navegação inferior (celular e tablet) */}
         <nav
           aria-label="Navegação móvel"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-6 h-16 max-w-xl mx-auto px-1">
+          <div className="grid grid-cols-6 h-[68px] max-w-xl mx-auto px-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -2493,16 +2616,20 @@ export default function App() {
                   type="button"
                   onClick={item.onSelect}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative flex flex-col items-center justify-center gap-1 rounded-lg transition-colors ${
+                  className={`relative flex flex-col items-center justify-center gap-1 transition-colors ${
                     isActive
                       ? 'text-[#0B6273] font-semibold'
                       : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <span className="relative inline-flex items-center justify-center">
+                  <span
+                    className={`relative inline-flex items-center justify-center w-12 h-7 rounded-full transition-colors ${
+                      isActive ? 'bg-[#DDF0F3]' : ''
+                    }`}
+                  >
                     <Icon className="w-5 h-5" />
                     {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B6273] text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
+                      <span className="absolute -top-1 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-orange-500 ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
                         {item.badgeCount > 99 ? '99+' : item.badgeCount}
                       </span>
                     )}
