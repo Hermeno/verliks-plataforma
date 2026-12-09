@@ -63,6 +63,7 @@ import { createPromotionsStore } from './server/promotionsStore.ts';
 import { runAutopilotTick, type AutopilotDeps, type DraftResult } from './server/autopilot.ts';
 import { applyFirstOffers, sanitizeFirstOffers, withOptOutNotice } from './server/autopilotFirst.ts';
 import { buildEmailFromSms, emailFooterProblem, FIRST_EMAIL_SUBJECT } from './server/emailRules.ts';
+import { getVapiStatus, placeVapiCall, removeVapiKey, saveVapiKey } from './server/vapiCaller.ts';
 import {
   connectGmailWithCode,
   disconnectGmail,
@@ -82,6 +83,7 @@ import {
   MAX_CONTEXT_LEADS,
   type AutopilotContext,
   type LeadContextEntry,
+  type AutopilotItem,
 } from './server/autopilotStore.ts';
 import {
   buildCrmEvent,
@@ -3098,6 +3100,8 @@ async function autopilotDraftReply(thread: AutoThread, decision: AutoDecision): 
     throw new Error('A calculadora ainda não mandou as configurações para o motor: abra o app uma vez.');
   }
   const entry = ctx.leads[thread.phone];
+  const channel = thread.phone.startsWith('fb:') ? 'messenger' : 'sms';
+  const slotsFresh = Boolean(entry && Date.now() - Date.parse(entry.updatedAt || '') < 2 * 60 * 60_000);
   const previousOutbound = autopilotPreviousOutbound(thread);
   const conversationHistory = buildConversationTurns(thread.messages, firstPendingInboundSid(thread));
   const priceSentInChat = previousOutbound.some((m) => /\$\s?\d/.test(m));
@@ -3105,20 +3109,19 @@ async function autopilotDraftReply(thread: AutoThread, decision: AutoDecision): 
     ? {
         ...entry.body,
         ...shared,
-        channel: 'sms',
+        channel,
         clientMessage: decision.clientText,
         conversationHistory,
         previousOutboundMessages: previousOutbound,
         priceAlreadySent: Boolean(entry.body.priceAlreadySent) || priceSentInChat,
-        calendarVerified: false,
-        verifiedSlotsEn: [],
-        verifiedSlotsPt: [],
+        // Horários da agenda que o app mandou: só valem se forem recentes.
+        ...(slotsFresh ? {} : { calendarVerified: false, verifiedSlotsEn: [], verifiedSlotsPt: [] }),
       }
     : {
-        channel: 'sms',
+        channel,
         unknownContact: true,
         clientMessage: decision.clientText,
-        clientName: '',
+        clientName: thread.name || '',
         companyFacts: shared.companyFacts,
         ownerOrders: shared.ownerOrders,
         stage: 'Novo',
@@ -3199,17 +3202,88 @@ async function autopilotLoadThreads(): Promise<AutoThread[]> {
     }));
 }
 
+/** Conversas do Messenger no formato do motor ("fb:<psid>"). Só com a chave ligada no cartão. */
+async function autopilotLoadMessengerThreads(): Promise<AutoThread[]> {
+  if (!getMetaConfig().configured) return [];
+  try {
+    const { threads } = await loadMessengerThreads(true);
+    const cutoff = Date.now() - 7 * 24 * 60 * 60_000;
+    return threads
+      .filter((t) => /^\d{5,25}$/.test(t.psid) && Date.parse(t.lastAt) >= cutoff)
+      .map((t) => ({
+        phone: `fb:${t.psid}`,
+        name: t.name || '',
+        optedOut: false,
+        messages: t.messages
+          .filter((m) => !m.auto)
+          .map((m) => ({
+            sid: m.id,
+            direction: m.direction,
+            // Foto sem texto vira "" (o motor passa para a Dany).
+            body: m.text || '',
+            at: m.at,
+            status: m.direction === 'in' ? 'received' : 'delivered',
+            errorCode: null,
+          })),
+      }));
+  } catch (err) {
+    console.error('Atendimento automático: não consegui ler o Messenger:', err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+/** Liga com a IA para quem pediu ligação (com o resumo da conversa para a IA saber o contexto). */
+async function autopilotPlaceCall(item: AutopilotItem): Promise<{ callId: string }> {
+  if (item.phone.startsWith('fb:')) throw new Error('Ligação só para número de telefone.');
+  if (isTestPhone(item.phone)) throw new Error('Lead de TESTE: número fictício, não liga.');
+  const ctx = await getAutopilotContext();
+  const lead = ctx.leads[item.phone];
+  const summary = [
+    lead?.body?.serviceType ? `Service: ${String(lead.body.serviceType)}` : '',
+    lead?.body?.houseLabel ? `Home: ${String(lead.body.houseLabel)}` : '',
+    lead?.body?.city ? `City: ${String(lead.body.city)}` : '',
+    typeof lead?.body?.finalPricePrimary === 'number' ? `Quoted first cleaning: $${lead.body.finalPricePrimary}` : '',
+    item.clientText ? `Her last message: ${item.clientText}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return placeVapiCall({ phone: item.phone, name: item.leadName || lead?.leadName || '', summary });
+}
+
+/** Envia pelo canal certo: SMS (+1...) ou Messenger (fb:<psid>). */
+async function sendAutopilotMessage(to: string, text: string): Promise<{ sid: string }> {
+  if (!to.startsWith('fb:')) return sendAutopilotSms(to, text);
+  const psid = to.slice(3);
+  if (!/^\d{5,25}$/.test(psid)) throw new Error('Conversa do Messenger inválida.');
+  const body = (text || '').replace(/\r\n/g, '\n').trim();
+  if (!body) throw new Error('A mensagem está vazia.');
+  const blocked = blockingSendIssue(body);
+  if (blocked) throw new Error(blocked);
+  if (body.length > MESSENGER_MAX_CHARS) throw new Error('Mensagem longa demais.');
+  try {
+    const sent = await sendMessengerReply(psid, body);
+    return { sid: sent.messageId || `fb-${Date.now()}` };
+  } catch (err) {
+    clearMessengerCache();
+    throw new Error(describeMessengerError(err).message);
+  }
+}
+
 function buildAutopilotDeps(): AutopilotDeps {
   return {
     store: autopilotStore,
-    loadThreads: autopilotLoadThreads,
+    loadThreads: async (settings) => {
+      const sms = await autopilotLoadThreads();
+      return settings.messengerEnabled ? [...sms, ...(await autopilotLoadMessengerThreads())] : sms;
+    },
     leadNameFor: async (phone) => {
       const ctx = await getAutopilotContext();
       return ctx.leads[phone]?.leadName || '';
     },
     draftReply: autopilotDraftReply,
     draftFollowUp: autopilotDraftFollowUp,
-    sendSms: sendAutopilotSms,
+    sendSms: sendAutopilotMessage,
+    placeCall: (item) => autopilotPlaceCall(item),
     alertOwners: async (text) => {
       const phones = getLeadAlertConfig(normalizeUsPhone).phones;
       for (const phone of phones) await sendOwnerAlertSms(phone, text);
@@ -3330,7 +3404,7 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
       try {
         // 1ª mensagem para o número: o aviso de STOP vai sempre no final.
         const finalText = claimed.first ? withOptOutNotice(text) : text;
-        const sent = await sendAutopilotSms(claimed.phone, finalText);
+        const sent = await sendAutopilotMessage(claimed.phone, finalText);
         await autopilotStore.update(day, (s) => {
           const it = s.items[id];
           if (it) {
@@ -3354,6 +3428,41 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         });
         const message = err instanceof TwilioApiError ? describeTwilioError(err).message : err instanceof Error ? err.message : 'Erro ao enviar.';
         return res.status(400).json({ error: message });
+      }
+    }
+    if (action === 'call_ai') {
+      if (body.humanConfirmed !== true) return res.status(400).json({ error: 'A ligação precisa ser confirmada por uma pessoa.' });
+      if (!isWithinSendingWindow(now)) return res.status(409).json({ error: 'Fora do horário (9h às 20h, seg a sáb). Ligue depois.' });
+      const { result: claimed } = await autopilotStore.update(day, (s) => {
+        const it = s.items[id];
+        if (!it || it.phone.startsWith('fb:')) return 'missing';
+        if (s.stopped[it.phone]) return 'stopped';
+        if (it.callAt) return 'already';
+        it.callAt = 'calling';
+        return { ...it };
+      });
+      if (claimed === 'missing') return res.status(404).json({ error: 'Item não encontrado.' });
+      if (claimed === 'stopped') return res.status(409).json({ error: 'Esta cliente pediu STOP. Não ligar.' });
+      if (claimed === 'already') return res.status(409).json({ error: 'A IA já ligou para esta cliente.' });
+      try {
+        const call = await autopilotPlaceCall(claimed);
+        await autopilotStore.update(day, (s) => {
+          const it = s.items[id];
+          if (!it) return;
+          it.callId = call.callId;
+          it.callAt = new Date().toISOString();
+          it.sentBy = who;
+          it.updatedAt = new Date().toISOString();
+        });
+        console.log(`Atendimento: ${who} pediu ligação da IA para ***${claimed.phone.slice(-4)} (${call.callId})`);
+        return res.json({ ok: true, callId: call.callId });
+      } catch (err) {
+        await autopilotStore.update(day, (s) => {
+          const it = s.items[id];
+          if (it && it.callAt === 'calling') delete it.callAt;
+          if (it) it.error = err instanceof Error ? err.message.slice(0, 200) : 'a ligação falhou';
+        });
+        return res.status(400).json({ error: err instanceof Error ? err.message : 'A ligação falhou.' });
       }
     }
     if (action === 'send_email') {
@@ -3645,6 +3754,30 @@ app.post('/api/calendar/connect', requireApiAuth, async (req: AuthenticatedReque
     return res.status(400).json({
       error: err instanceof Error ? err.message : 'Não foi possível conectar a agenda.',
     });
+  }
+});
+
+// Chave da Vapi (ligação da IA): guardada criptografada no servidor, nunca volta ao navegador.
+app.get('/api/vapi/status', requireApiAuth, async (_req, res) => {
+  try {
+    return res.json(await getVapiStatus());
+  } catch {
+    return res.json({ configured: false, hasKey: false, savedAt: null });
+  }
+});
+
+app.post('/api/vapi/key', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  try {
+    if (body.remove === true) {
+      await removeVapiKey();
+    } else {
+      await saveVapiKey({ apiKey: typeof body.apiKey === 'string' ? body.apiKey : '', savedBy: req.authenticatedUser?.email || '' });
+    }
+    console.log(`Chave da Vapi ${body.remove === true ? 'removida' : 'salva'} por ${req.authenticatedUser?.email || 'usuário'}`);
+    return res.json({ ok: true, ...(await getVapiStatus()) });
+  } catch (err) {
+    return res.status(400).json({ error: err instanceof Error ? err.message : 'Não consegui salvar a chave.' });
   }
 });
 

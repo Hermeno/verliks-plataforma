@@ -16,7 +16,10 @@ export interface AutoMessage {
 }
 
 export interface AutoThread {
+  /** +1... para SMS; "fb:<psid>" para Messenger. */
   phone: string;
+  /** Nome que o canal mostra (Messenger). */
+  name?: string;
   messages: AutoMessage[];
   optedOut: boolean;
 }
@@ -33,6 +36,8 @@ export interface AutoDecision {
   basedOnSid: string;
   /** Seguimento: 1 (dia 1), 2 (dia 3), 3 (dia 7). */
   followUpStep?: 1 | 2 | 3;
+  /** Resposta pronta pelo Copiloto, mas SEMPRE com o clique da Dany (preço, agenda, "não"). */
+  assist?: boolean;
 }
 
 // ---------- palavras da cliente ----------
@@ -55,11 +60,12 @@ const OPT_OUT_PHRASES =
 const CALL_REQUEST =
   /\b((?:can|could|would|will) you (?:please )?(?:call|phone|ring) me|(?:please |pls )?call me|give me a (?:call|ring)|(?:can|could) (?:we|i) (?:talk|speak) (?:on the phone|by phone|over the phone)|rather (?:talk|speak)|prefer (?:a call|to talk|calls?)|phone call|call (?:me )?(?:back|now|later|today|tomorrow)|me liga|pode me ligar|liga pra mim)\b/i;
 
-const HANDOFF_RULES: { pattern: RegExp; reason: string }[] = [
+const HANDOFF_RULES: { pattern: RegExp; reason: string; assist?: boolean }[] = [
   {
     pattern:
       /\b(discount|cheaper|lower (?:the )?price|too (?:expensive|much|high)|best price|better price|negotiat|deal\b|coupon|price match|match (?:the|their|a) price|can you do \$?\d|would you do \$?\d|budget|afford)/i,
-    reason: 'quer negociar preço ou desconto',
+    reason: 'objeção de preço: resposta de quebra de objeção pronta (sem desconto fora das Configurações), confira e envie',
+    assist: true,
   },
   {
     pattern:
@@ -74,12 +80,14 @@ const HANDOFF_RULES: { pattern: RegExp; reason: string }[] = [
   {
     pattern:
       /\b(book|schedule|appointment|reserve|can you come|come (?:on|this|next|tomorrow)|available (?:on|this|next|tomorrow)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|tomorrow|next week|this week|\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|morning|afternoon)/i,
-    reason: 'quer marcar data ou horário (a Dany confirma a agenda)',
+    reason: 'quer marcar: resposta com os horários livres da agenda pronta, confira e envie',
+    assist: true,
   },
   {
     pattern:
       /\b(no thanks|no thank you|not interested|not now|maybe later|we'?re good|i'?m good|found someone|already (?:have|found|hired)|went with|decided to|never ?mind|nevermind|too far)\b/i,
-    reason: 'disse não ou não agora',
+    reason: 'disse não ou não agora: resposta gentil deixando a porta aberta pronta, confira e envie',
+    assist: true,
   },
   {
     pattern:
@@ -101,12 +109,20 @@ export function isCallRequest(body: string): boolean {
 }
 
 export function handoffReasons(body: string): string[] {
+  return classifyClientText(body).handoff;
+}
+
+/** handoff = só a Dany (sem rascunho); assist = rascunho pronto, sempre com o clique dela. */
+export function classifyClientText(body: string): { handoff: string[]; assist: string[] } {
   const text = body || '';
-  const out: string[] = [];
+  const handoff: string[] = [];
+  const assist: string[] = [];
   for (const rule of HANDOFF_RULES) {
-    if (rule.pattern.test(text) && !out.includes(rule.reason)) out.push(rule.reason);
+    if (!rule.pattern.test(text)) continue;
+    const list = rule.assist ? assist : handoff;
+    if (!list.includes(rule.reason)) list.push(rule.reason);
   }
-  return out;
+  return { handoff, assist };
 }
 
 // ---------- horário ----------
@@ -195,9 +211,10 @@ export function decideForThread(thread: AutoThread, now: Date, handledSid: strin
     if (isCallRequest(clientText)) {
       return { kind: 'call_request', reasons: ['a cliente pediu uma ligação'], ...base };
     }
-    const reasons = handoffReasons(clientText);
+    const { handoff: reasons, assist } = classifyClientText(clientText);
     if (pending.some((m) => !(m.body || '').trim())) reasons.push('mandou foto ou mensagem sem texto');
-    if (reasons.length > 0) return { kind: 'handoff', reasons, ...base };
+    if (reasons.length > 0) return { kind: 'handoff', reasons: [...reasons, ...assist], ...base };
+    if (assist.length > 0) return { kind: 'reply', reasons: assist, assist: true, ...base };
     return { kind: 'reply', reasons: ['a cliente respondeu'], ...base };
   }
 

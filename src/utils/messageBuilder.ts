@@ -417,12 +417,12 @@ export function buildQuoteMessages(
     const deepScopeEn = `For your ${bedrooms}-bedroom home, the first cleaning is usually $${rangeMin} to $${rangeMax}${promoTagEn}.`;
 
     const english = pick([
-      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me 2 to 4 photos of the kitchen, bathroom and living room? Send it just as it is, no need to tidy up. We've seen it all. It's only so we can give you an exact price. If you'd rather, I can stop by.`,
-      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me 2 to 4 photos, just as it is? No need to tidy up, we've seen it all. It's only for an exact price. Or I can stop by.`,
-      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you send 2 to 4 photos of the kitchen and bathroom, just as it is? It's only for an exact price. Or I can stop by.`,
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me at least 3 photos, one of the kitchen, one of a bathroom and one of the living room? Send it just as it is, no need to tidy up. We've seen it all. It's only so we can give you an exact price. If you'd rather, I can stop by.`,
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me at least 3 photos (kitchen, bathroom and living room), just as it is? No need to tidy up, we've seen it all. It's only for an exact price. Or I can stop by.`,
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you send at least 3 photos of the kitchen, bathroom and living room, just as it is? It's only for an exact price. Or I can stop by.`,
     ]);
 
-    const portuguese = `${deepIntroPt}\n\nPara sua casa de ${bedrooms} ${bedroomWordPt} geralmente fica de $${rangeMin} a $${rangeMax}${promoTagPt} na primeira limpeza.${giftPt} Pode me mandar de 2 a 4 fotos da cozinha, banheiro e sala? Manda do jeito que está, não precisa arrumar. A gente já viu de tudo. É só para te passar o preço exato. Se preferir, posso passar aí.`;
+    const portuguese = `${deepIntroPt}\n\nPara sua casa de ${bedrooms} ${bedroomWordPt} geralmente fica de $${rangeMin} a $${rangeMax}${promoTagPt} na primeira limpeza.${giftPt} Pode me mandar pelo menos 3 fotos, da cozinha, de um banheiro e da sala? Manda do jeito que está, não precisa arrumar. A gente já viu de tudo. É só para te passar o preço exato. Se preferir, posso passar aí.`;
 
     return { english, portuguese, maxWords: wordLimit };
   }

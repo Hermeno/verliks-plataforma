@@ -22,6 +22,10 @@ export interface AutopilotSettings {
   autoSendDelayMinutes: number;
   /** Endereço físico no rodapé do e-mail (CAN-SPAM). Sem ele, nada sai por e-mail. */
   emailFooterAddress: string;
+  /** Responder também no Messenger (só funciona depois da aprovação da Meta). */
+  messengerEnabled: boolean;
+  /** Quando a cliente pede ligação, a IA (Vapi) liga sozinha (só no modo automático e no horário). */
+  autoCallOnRequest: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -35,6 +39,8 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   ownerAlerts: false,
   autoSendDelayMinutes: 2,
   emailFooterAddress: '',
+  messengerEnabled: false,
+  autoCallOnRequest: false,
   dailyCap: 150,
   perContactCap: 2,
   updatedAt: null,
@@ -60,6 +66,9 @@ export interface AutopilotItem {
   email?: string;
   /** Quando o e-mail saiu (ISO). */
   emailSentAt?: string;
+  /** Ligação da IA (Vapi): id e quando. */
+  callId?: string;
+  callAt?: string;
   /** Envio automático só depois desta hora (modo automático com espera). */
   sendAfter: string | null;
   /** Por que não saiu sozinho (fora do horário, limite...). */
@@ -160,6 +169,8 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     autoSendDelayMinutes: num(r.autoSendDelayMinutes, base.autoSendDelayMinutes, 1, 10),
     emailFooterAddress:
       typeof r.emailFooterAddress === 'string' ? r.emailFooterAddress.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) : base.emailFooterAddress,
+    messengerEnabled: typeof r.messengerEnabled === 'boolean' ? r.messengerEnabled : base.messengerEnabled,
+    autoCallOnRequest: typeof r.autoCallOnRequest === 'boolean' ? r.autoCallOnRequest : base.autoCallOnRequest,
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),
     perContactCap: num(r.perContactCap, base.perContactCap, 1, 3),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt,

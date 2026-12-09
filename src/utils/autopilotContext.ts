@@ -11,11 +11,19 @@ import { computeNegotiationPrices, findClientConcession } from './negotiationEng
 import { resolveLeadPricingFromEngine } from './pricingEngine';
 import { loadLeadLinks, normalizeUsPhone } from './smsInbox';
 import { isTestPhone } from './testLead';
+import { AvailabilityBridge, computeLeadAvailability } from './leadAvailability';
 
 const MAX_LEADS = 250;
 const RESEND_EVERY_MS = 30 * 60_000;
 
-export function buildAutopilotContextPayload(leads: LeadQuoteRecord[], config: PricingConfig) {
+const AVAILABILITY_MAX_AGE_MS = 45 * 24 * 60 * 60_000;
+
+export function buildAutopilotContextPayload(
+  leads: LeadQuoteRecord[],
+  config: PricingConfig,
+  calendar: AvailabilityBridge | null = null
+) {
+  const now = new Date();
   const links = loadLeadLinks();
   const phoneToLead = new Map<string, LeadQuoteRecord>();
   const newestFirst = [...leads].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -34,6 +42,9 @@ export function buildAutopilotContextPayload(leads: LeadQuoteRecord[], config: P
     try {
       const pricing = resolveLeadPricingFromEngine(lead, config);
       const prices = computeNegotiationPrices(lead, config);
+      // Horários reais (agenda inteligente + Recados + vagas no Google) só para leads recentes.
+      const recent = now.getTime() - Date.parse(lead.createdAt || '') < AVAILABILITY_MAX_AGE_MS;
+      const calendarAvailability = recent ? computeLeadAvailability(lead, calendar, config, now) : null;
       const body = buildCopilotRequestBody({
         lead,
         config,
@@ -41,7 +52,7 @@ export function buildAutopilotContextPayload(leads: LeadQuoteRecord[], config: P
         clientMessage: '',
         conversationHistory: [],
         previousOutboundMessages: [],
-        calendarAvailability: null,
+        calendarAvailability,
         existingClientConcession: findClientConcession(lead, leads),
         idealPrice: prices.idealPrice,
         competitivePrice: prices.competitivePrice,
@@ -64,7 +75,12 @@ export function buildAutopilotContextPayload(leads: LeadQuoteRecord[], config: P
 }
 
 /** Mantém o servidor com o contexto atual (só quando muda, ou a cada 30 min). */
-export function useAutopilotContextSync(enabled: boolean, leads: LeadQuoteRecord[], config: PricingConfig) {
+export function useAutopilotContextSync(
+  enabled: boolean,
+  leads: LeadQuoteRecord[],
+  config: PricingConfig,
+  calendar: AvailabilityBridge | null = null
+) {
   const lastSent = useRef<{ json: string; at: number }>({ json: '', at: 0 });
   // Recados para o Claude mudam fora de leads/config: confere de novo a cada 5 min.
   const [nonce, setNonce] = useState(0);
@@ -78,7 +94,7 @@ export function useAutopilotContextSync(enabled: boolean, leads: LeadQuoteRecord
     const timer = window.setTimeout(() => {
       let payload: ReturnType<typeof buildAutopilotContextPayload>;
       try {
-        payload = buildAutopilotContextPayload(leads, config);
+        payload = buildAutopilotContextPayload(leads, config, calendar);
       } catch {
         return;
       }
@@ -98,5 +114,5 @@ export function useAutopilotContextSync(enabled: boolean, leads: LeadQuoteRecord
         });
     }, 4000);
     return () => window.clearTimeout(timer);
-  }, [enabled, leads, config, nonce]);
+  }, [enabled, leads, config, calendar, nonce]);
 }

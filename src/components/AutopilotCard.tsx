@@ -26,6 +26,8 @@ interface AutopilotSettings {
   ownerAlerts: boolean;
   autoSendDelayMinutes: number;
   emailFooterAddress: string;
+  messengerEnabled: boolean;
+  autoCallOnRequest: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -46,6 +48,8 @@ interface AutopilotItem {
   leadName: string;
   email?: string;
   emailSentAt?: string;
+  callId?: string;
+  callAt?: string;
   sendAfter: string | null;
   autoBlockedReason: string;
   sentBy: string;
@@ -126,6 +130,33 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const [checking, setChecking] = useState(false);
   const gmail = useGmailStatus(enabled);
   const [footerDraft, setFooterDraft] = useState<string | null>(null);
+  const [vapi, setVapi] = useState<{ configured: boolean; hasKey: boolean } | null>(null);
+  const [vapiKeyDraft, setVapiKeyDraft] = useState('');
+  const [vapiMsg, setVapiMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    apiFetch('/api/vapi/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setVapi(d))
+      .catch(() => undefined);
+  }, [enabled]);
+  const saveVapiKey = async (remove = false) => {
+    setVapiMsg(null);
+    try {
+      const r = await apiFetch('/api/vapi/key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(remove ? { remove: true } : { apiKey: vapiKeyDraft.trim() }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { error?: string; configured?: boolean; hasKey?: boolean };
+      if (!r.ok) throw new Error(d.error || 'Não consegui salvar.');
+      setVapi({ configured: Boolean(d.configured), hasKey: Boolean(d.hasKey) });
+      setVapiKeyDraft('');
+      setVapiMsg(remove ? 'Chave removida.' : 'Chave salva no servidor.');
+    } catch (err) {
+      setVapiMsg(err instanceof Error ? err.message : 'Não consegui salvar.');
+    }
+  };
   const lastTick = useRef(0);
 
   const load = useCallback(async () => {
@@ -204,7 +235,10 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
     saveSettings({ smsMode: mode });
   };
 
-  const act = async (item: AutopilotItem, action: 'send' | 'send_email' | 'email_stop' | 'discard' | 'resolve' | 'takeover') => {
+  const act = async (
+    item: AutopilotItem,
+    action: 'send' | 'send_email' | 'email_stop' | 'call_ai' | 'discard' | 'resolve' | 'takeover'
+  ) => {
     setBusy(item.id);
     setActionError(null);
     try {
@@ -213,7 +247,9 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          action === 'send' || action === 'send_email' ? { action, text, humanConfirmed: true } : { action }
+          action === 'send' || action === 'send_email' || action === 'call_ai'
+            ? { action, text, humanConfirmed: true }
+            : { action }
         ),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string; reconnect?: boolean };
@@ -413,6 +449,64 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               </button>
             )}
           </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              id="autopilotMessenger"
+              checked={Boolean(settings.messengerEnabled)}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ messengerEnabled: e.target.checked })}
+            />
+            <span>
+              Responder também no <strong>Messenger</strong>{' '}
+              <span className="text-xs text-slate-500">(só envia depois que a Meta aprovar o app; até lá dá erro no envio)</span>
+            </span>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Phone className="w-4 h-4 text-slate-600" />
+            <span className="font-medium text-slate-700">Ligação da IA:</span>
+            {vapi?.hasKey ? (
+              <>
+                <span className="text-emerald-800">chave da Vapi salva</span>
+                <button type="button" onClick={() => saveVapiKey(true)} className="text-xs text-slate-500 underline">
+                  Remover chave
+                </button>
+              </>
+            ) : (
+              <>
+                <input
+                  id="autopilotVapiKey"
+                  type="password"
+                  autoComplete="off"
+                  value={vapiKeyDraft}
+                  onChange={(e) => setVapiKeyDraft(e.target.value)}
+                  placeholder="Cole a chave PRIVADA da Vapi"
+                  className="min-w-[14rem] rounded-md border border-slate-300 px-2 py-1 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => saveVapiKey(false)}
+                  disabled={!vapiKeyDraft.trim()}
+                  className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Salvar chave
+                </button>
+              </>
+            )}
+          </div>
+          {vapiMsg && <p className="text-xs text-slate-600">{vapiMsg}</p>}
+          {vapi?.hasKey && settings.smsMode === 'auto_delay' && (
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                id="autopilotAutoCall"
+                checked={Boolean(settings.autoCallOnRequest)}
+                disabled={busy === 'settings'}
+                onChange={(e) => saveSettings({ autoCallOnRequest: e.target.checked })}
+              />
+              Quando a cliente pedir ligação, a IA liga sozinha (9h às 20h)
+            </label>
+          )}
         </div>
       )}
 
@@ -428,7 +522,8 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
         {open.map((item) => {
           const text = edits[item.id] ?? item.draftEn;
           const isDraft = item.status === 'draft';
-          const contact = item.phone ? formatUsPhone(item.phone) : item.email || '';
+          const isMessenger = item.phone.startsWith('fb:');
+          const contact = isMessenger ? 'Messenger' : item.phone ? formatUsPhone(item.phone) : item.email || '';
           const who = item.leadName ? `${item.leadName} · ${contact}` : contact;
           const emailReady = Boolean(gmail.status?.connected && settings?.emailFooterAddress);
           const canEmail = isDraft && item.kind === 'first' && Boolean(item.email) && !item.emailSentAt;
@@ -520,7 +615,30 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                       <Send className="w-4 h-4" /> Enviar
                     </button>
                   ))}
-                {item.kind === 'call_request' && (
+                {item.kind === 'call_request' && !isMessenger && vapi?.hasKey && !item.callAt &&
+                  (confirmingId === `${item.id}:call` ? (
+                    <button
+                      type="button"
+                      onClick={() => act(item, 'call_ai')}
+                      disabled={busy === item.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-800 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" /> Confirmar ligação da IA
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingId(`${item.id}:call`)}
+                      disabled={busy === item.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      <Bot className="w-4 h-4" /> IA liga agora
+                    </button>
+                  ))}
+                {item.callAt && item.callAt !== 'calling' && (
+                  <span className="text-xs font-semibold text-fuchsia-800 self-center">A IA ligou às {timeLabel(item.callAt)}</span>
+                )}
+                {item.kind === 'call_request' && !isMessenger && (
                   <a
                     href={`tel:${item.phone}`}
                     className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-600 px-3 py-1.5 text-sm font-semibold text-white"

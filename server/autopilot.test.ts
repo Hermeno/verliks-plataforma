@@ -89,8 +89,9 @@ test('automático: cliente mandou outra mensagem no meio = não envia o rascunho
   await runAutopilotTick(deps);
   assert.equal(sent.length, 0);
   const s = await store.read('2026-12-09');
-  const open = Object.values(s.items).filter((i) => i.status === 'needs_dany');
-  assert.equal(open.length, 1, 'pedido de desconto vai para a Dany');
+  const open = Object.values(s.items).filter((i) => i.status === 'draft');
+  assert.equal(open.length, 1, 'pedido de desconto: resposta pronta para a Dany');
+  assert.equal(open[0].sendAfter, null, 'objeção de preço nunca sai sozinha');
 });
 
 test('pediu ligação: vai para a Dany e avisa se o aviso estiver ligado', async () => {
@@ -134,4 +135,42 @@ test('automático: espera configurável (5 min) segura o envio', async () => {
   setClock('2026-12-09T15:12:00Z');
   const r = await runAutopilotTick(deps);
   assert.equal(r.autoSent, 1);
+});
+
+test('Messenger: responde dentro de 24 h, sem seguimento e usa o nome do Messenger', async () => {
+  const fresh = { phone: 'fb:1234567890', name: 'Kay K.', optedOut: false, messages: [inn('m1', 'How much for 2 bedrooms?', '2026-12-09T15:05:00Z')] };
+  const old = { phone: 'fb:999999999', name: 'Old', optedOut: false, messages: [inn('m2', 'Hi?', '2026-12-07T10:00:00Z')] };
+  const quiet = { phone: 'fb:5555555555', name: 'Quiet', optedOut: false, messages: [out('m3', 'Hi Quiet, $150.', '2026-12-05T15:00:00Z')] };
+  const { deps, store } = setup([fresh, old, quiet], '2026-12-09T15:06:00Z');
+  await runAutopilotTick(deps);
+  const items = Object.values((await store.read('2026-12-09')).items);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].phone, 'fb:1234567890');
+  assert.equal(items[0].leadName, 'Kay K.');
+});
+
+test('ligação da IA: só com a opção ligada, no automático e no horário', async () => {
+  const t = { phone, optedOut: false, messages: [out('SM1', 'Hi', '2026-12-09T15:00:00Z'), inn('SM2', 'Can you call me?', '2026-12-09T15:05:00Z')] };
+  const calls: string[] = [];
+  const { deps, store } = setup([t], '2026-12-09T15:06:00Z');
+  deps.placeCall = async (item) => {
+    calls.push(item.phone);
+    return { callId: 'call_1' };
+  };
+  await runAutopilotTick(deps);
+  assert.equal(calls.length, 0, 'opção desligada: não liga');
+
+  const t2 = { phone: '+12035550112', optedOut: false, messages: [out('SM3', 'Hi', '2026-12-09T15:00:00Z'), inn('SM4', 'please call me', '2026-12-09T15:05:00Z')] };
+  const b = setup([t2], '2026-12-09T15:06:00Z');
+  b.deps.placeCall = deps.placeCall;
+  await b.store.update('2026-12-09', (s) => {
+    s.settings.smsMode = 'auto_delay';
+    s.settings.autoCallOnRequest = true;
+  });
+  await runAutopilotTick(b.deps);
+  assert.deepEqual(calls, ['+12035550112']);
+  const it = Object.values((await b.store.read('2026-12-09')).items)[0];
+  assert.equal(it.callId, 'call_1');
+  await runAutopilotTick(b.deps);
+  assert.equal(calls.length, 1, 'não liga duas vezes');
 });

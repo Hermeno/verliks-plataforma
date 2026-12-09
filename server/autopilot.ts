@@ -32,6 +32,8 @@ export function autoSendDelayMs(minutes: number | undefined): number {
 }
 /** No máximo quantas conversas novas o Claude prepara por rodada (custo e tempo). */
 export const MAX_DRAFTS_PER_TICK = 6;
+/** Messenger: a Meta só deixa responder até 24 h depois da última mensagem dela (folga de 1 h). */
+export const MESSENGER_REPLY_WINDOW_MS = 23 * 60 * 60_000;
 /** "Enviando" travado há mais que isso vira "precisa da Dany". */
 const STUCK_SENDING_MS = 10 * 60_000;
 
@@ -45,7 +47,7 @@ export interface DraftResult {
 
 export interface AutopilotDeps {
   store: AutopilotStore;
-  loadThreads: () => Promise<AutoThread[]>;
+  loadThreads: (settings: AutopilotState['settings']) => Promise<AutoThread[]>;
   /** Nome do lead pelo telefone (quando a calculadora conhece). */
   leadNameFor: (phone: string) => Promise<string>;
   draftReply: (thread: AutoThread, decision: AutoDecision) => Promise<DraftResult>;
@@ -53,6 +55,8 @@ export interface AutopilotDeps {
   draftFollowUp: (thread: AutoThread, decision: AutoDecision) => Promise<DraftResult | null>;
   sendSms: (to: string, text: string) => Promise<{ sid: string }>;
   alertOwners: (text: string) => Promise<void>;
+  /** Ligação da IA quando a cliente pede (opcional). */
+  placeCall?: (item: AutopilotItem) => Promise<{ callId: string }>;
   now?: () => Date;
   dayOf: (date: Date) => string;
 }
@@ -88,7 +92,8 @@ function isTakenOver(state: AutopilotState, phone: string, now: Date): boolean {
 }
 
 function ownerAlertText(item: AutopilotItem): string {
-  const who = item.leadName ? `${item.leadName} (final ${last4(item.phone)})` : `final ${last4(item.phone)}`;
+  const where = item.phone.startsWith('fb:') ? 'Messenger' : `final ${last4(item.phone)}`;
+  const who = item.leadName ? `${item.leadName} (${where})` : where;
   const what =
     item.kind === 'call_request'
       ? 'PEDIU LIGAÇÃO'
@@ -129,7 +134,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     return result;
   }
 
-  const threads = await deps.loadThreads();
+  const threads = await deps.loadThreads(settings);
   result.threads = threads.length;
   const byPhone = new Map(threads.map((t) => [t.phone, t]));
   // 1ª mensagem de lead novo que perdeu o sentido (já houve SMS com o número).
@@ -152,6 +157,12 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     // A Dany assumiu: só o STOP continua valendo.
     if (decision.kind !== 'stop' && isTakenOver(state, thread.phone, now)) continue;
     if (decision.kind === 'followup' && state.stopped[thread.phone]) continue;
+    // Messenger: sem seguimento (regra das 24 h da Meta) e só responde dentro da janela.
+    if (thread.phone.startsWith('fb:')) {
+      if (decision.kind === 'followup' || decision.kind === 'failed') continue;
+      const lastIn = [...thread.messages].reverse().find((m) => m.direction === 'in');
+      if (!lastIn || now.getTime() - Date.parse(lastIn.at) > MESSENGER_REPLY_WINDOW_MS) continue;
+    }
     result.decisions += 1;
 
     const nowIso = now.toISOString();
@@ -177,7 +188,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
       updatedAt: nowIso,
     };
     try {
-      base.leadName = (await deps.leadNameFor(thread.phone)).slice(0, 80);
+      base.leadName = (thread.name || (await deps.leadNameFor(thread.phone))).slice(0, 80);
     } catch {
       base.leadName = '';
     }
@@ -216,7 +227,9 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
         continue;
       }
       const autoAllowed =
-        settings.smsMode === 'auto_delay' && (decision.kind === 'reply' || settings.autoFollowUps);
+        settings.smsMode === 'auto_delay' &&
+        !decision.assist &&
+        (decision.kind === 'reply' || settings.autoFollowUps);
       newItems.push({
         ...base,
         status: 'draft',
@@ -274,6 +287,43 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
         await deps.alertOwners(ownerAlertText(item));
       } catch {
         result.errors += 1;
+      }
+    }
+  }
+
+  // ---------- 1b) ligação da IA quando a cliente pede (só com a chave ligada) ----------
+  if (
+    deps.placeCall &&
+    settings.autoCallOnRequest &&
+    settings.smsMode === 'auto_delay' &&
+    isWithinSendingWindow(now)
+  ) {
+    for (const item of alerts.filter((i) => i.kind === 'call_request' && !i.phone.startsWith('fb:')).slice(0, 2)) {
+      const { result: claimed } = await deps.store.update(day, (s) => {
+        const it = s.items[item.id];
+        if (!it || it.callAt || s.stopped[it.phone]) return false;
+        it.callAt = 'calling';
+        return true;
+      });
+      if (!claimed) continue;
+      try {
+        const call = await deps.placeCall(item);
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (!it) return;
+          it.callId = call.callId;
+          it.callAt = new Date().toISOString();
+          it.reasons = [...it.reasons, 'a IA ligou para ela'];
+          it.updatedAt = new Date().toISOString();
+        });
+      } catch (err) {
+        result.errors += 1;
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (!it) return;
+          delete it.callAt;
+          it.error = err instanceof Error ? err.message.slice(0, 200) : 'a ligação falhou';
+        });
       }
     }
   }

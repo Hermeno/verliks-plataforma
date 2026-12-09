@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   buildConversationTurns,
   decideForThread,
+  classifyClientText,
   handoffReasons,
   isCallRequest,
   isStopMessage,
@@ -43,10 +44,12 @@ test('pedido de ligação', () => {
 });
 
 test('passa para a Dany', () => {
-  assert.ok(handoffReasons('Can you do it cheaper?').length > 0);
   assert.ok(handoffReasons('Is this a bot?').some((r) => r.includes('robô')));
-  assert.ok(handoffReasons('Can you come Friday at 10am?').some((r) => r.includes('marcar')));
-  assert.ok(handoffReasons('No thanks, found someone').length > 0);
+  // Objeção de preço, agenda e "não": rascunho pronto, mas sempre com o clique.
+  assert.deepEqual(handoffReasons('Can you do it cheaper?'), []);
+  assert.ok(classifyClientText('Can you do it cheaper?').assist.some((r) => r.includes('objeção de preço')));
+  assert.ok(classifyClientText('Can you come Friday at 10am?').assist.some((r) => r.includes('marcar')));
+  assert.ok(classifyClientText('No thanks, found someone').assist.length > 0);
   assert.deepEqual(handoffReasons('Do you bring your own supplies?'), []);
   assert.deepEqual(handoffReasons('I have a dog, is that ok?'), []);
 });
@@ -129,4 +132,18 @@ test('histórico em pares para o Copiloto', () => {
   const d = msg('in', 'supplies?', '2026-12-09T15:03:00Z');
   const turns = buildConversationTurns([a, b, c, d], d.sid);
   assert.deepEqual(turns.map((t) => [t.clientMessageEn, t.sentReplyEn]), [['', 'Hi, $180'], ['ok', 'Great']]);
+});
+
+test('objeção de preço vira resposta pronta (assist), nunca automática', () => {
+  const now = new Date('2026-12-09T16:00:00Z');
+  const d = decideForThread(
+    { phone: '+12035551234', optedOut: false, messages: [
+      { sid: 'SM1', direction: 'out', body: 'Hi Ann, $180.', at: '2026-12-09T15:00:00Z', status: 'delivered', errorCode: null },
+      { sid: 'SM2', direction: 'in', body: 'That is too expensive', at: '2026-12-09T15:05:00Z', status: 'received', errorCode: null },
+    ] },
+    now,
+    null
+  );
+  assert.equal(d.kind, 'reply');
+  assert.equal(d.assist, true);
 });

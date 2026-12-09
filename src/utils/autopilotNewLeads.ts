@@ -15,6 +15,7 @@ import {
 import { buildMessengerFormQuote } from './messengerFormLead';
 import { buildFirstSmsDraft, normalizeUsPhone } from './smsInbox';
 import { isTestLead, isTestPhone } from './testLead';
+import { AvailabilityBridge, computeLeadAvailability } from './leadAvailability';
 
 const MAX_AGE_MS = 48 * 60 * 60_000;
 const RESEND_EVERY_MS = 10 * 60_000;
@@ -41,7 +42,8 @@ export function buildNewLeadOffers(
   leads: FacebookLead[],
   marks: Record<string, { mark: FacebookLeadMark; at: string }>,
   config: PricingConfig,
-  now = Date.now()
+  now = Date.now(),
+  calendar: AvailabilityBridge | null = null
 ): NewLeadOffer[] {
   const out: NewLeadOffer[] = [];
   for (const lead of leads) {
@@ -54,11 +56,18 @@ export function buildNewLeadOffers(
     const email = /^[^\s@<>"]+@[^\s@<>"]+\.[A-Za-z]{2,}$/.test((lead.email || '').trim()) ? lead.email.trim().toLowerCase() : '';
     if (!phone && !email) continue;
     try {
-      const quote = buildMessengerFormQuote(buildLeadTextForParser(lead), config, lead.createdAt, lead.name, {
+      const overrides = {
         origin: originFor(lead),
         adCode: lead.origin === 'site' ? '' : extractAdCode(lead.adName),
         streetAddress: buildStreetAddress(lead),
-      });
+      };
+      const formText = buildLeadTextForParser(lead);
+      // 1ª conta sem agenda só para saber cidade/serviço; depois com os horários reais.
+      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides);
+      const availability = computeLeadAvailability(draft.input, calendar, config, new Date(now));
+      const quote = availability
+        ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability)
+        : draft;
       if (!quote.english.trim()) continue;
       out.push({
         leadId: lead.id,
@@ -84,6 +93,7 @@ export function useAutopilotNewLeadsSync(
   leads: FacebookLead[],
   marks: Record<string, { mark: FacebookLeadMark; at: string }>,
   config: PricingConfig,
+  calendar: AvailabilityBridge | null = null,
   onCreated?: () => void
 ) {
   const lastSent = useRef<{ json: string; at: number }>({ json: '', at: 0 });
@@ -92,7 +102,7 @@ export function useAutopilotNewLeadsSync(
     const timer = window.setTimeout(() => {
       let offers: NewLeadOffer[];
       try {
-        offers = buildNewLeadOffers(leads, marks, config);
+        offers = buildNewLeadOffers(leads, marks, config, Date.now(), calendar);
       } catch {
         return;
       }
@@ -116,5 +126,5 @@ export function useAutopilotNewLeadsSync(
         });
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [enabled, leads, marks, config, onCreated]);
+  }, [enabled, leads, marks, config, calendar, onCreated]);
 }
