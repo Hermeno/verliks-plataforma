@@ -26,6 +26,8 @@ const MAX_CHARS = 2000;
 interface MessengerInboxViewProps {
   inbox: MessengerInboxState;
   config: PricingConfig;
+  /** Abrir esta conversa (vindo do lead ou do Mandar hoje). */
+  focusPsid?: { psid: string; nonce: number } | null;
 }
 
 function formatWhen(iso: string): string {
@@ -82,9 +84,12 @@ function buildHistory(messages: MessengerMessage[], excludeIds: Set<string>) {
   return turns.slice(-10);
 }
 
-export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, config }) => {
+export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, config, focusPsid = null }) => {
   const { configured, threads, loading, error, readMap, refresh, markRead } = inbox;
-  const [selectedPsid, setSelectedPsid] = useState<string | null>(null);
+  const [selectedPsid, setSelectedPsid] = useState<string | null>(focusPsid?.psid ?? null);
+  useEffect(() => {
+    if (focusPsid?.psid) setSelectedPsid(focusPsid.psid);
+  }, [focusPsid]);
   const selected = threads.find((t) => t.psid === selectedPsid) ?? null;
 
   useEffect(() => {

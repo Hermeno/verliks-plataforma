@@ -63,6 +63,8 @@ interface SmsInboxViewProps {
   config: PricingConfig;
   onUpdateLead: (updated: LeadQuoteRecord) => void;
   onOpenLead: (leadId: string) => void;
+  /** Abrir esta conversa (vindo do lead ou do Mandar hoje). */
+  focusPhone?: { phone: string; nonce: number } | null;
 }
 
 function formatWhen(iso: string): string {
@@ -108,6 +110,7 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
   config,
   onUpdateLead,
   onOpenLead,
+  focusPhone = null,
 }) => {
   const { status, threads, loading, error, readMap, refresh, markRead, addLocalOutbound } = inbox;
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
@@ -129,6 +132,10 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
     setPaneNonce(draft.nonce);
     onDraftConsumed?.();
   }, [draft, onDraftConsumed]);
+
+  useEffect(() => {
+    if (focusPhone?.phone) setSelectedPhone(focusPhone.phone);
+  }, [focusPhone]);
 
   const selectedThread = useMemo<SmsThread | null>(() => {
     const found = threads.find((t) => t.phone === selectedPhone);
