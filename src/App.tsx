@@ -83,7 +83,8 @@ import {
   UploadedPhoto,
 } from './types/pricing';
 import { OptionalMapsProvider } from './components/LeadMapsPanel';
-import { calculateQuote, mapRoomsToTierId } from './utils/pricingEngine';
+import { calculateQuote } from './utils/pricingEngine';
+import { applyParsedPayloadToInput } from './utils/leadInputFromParsed';
 import { buildQuoteMessages } from './utils/messageBuilder';
 import {
   addDaysToDateString,
@@ -1165,107 +1166,22 @@ export default function App() {
     payload: Partial<ParsedLeadPayload>,
     sourceBadge: 'Lido em 0,1 s' | 'Lido com IA'
   ) => {
-    const zipCode = (payload.zip_code ?? '').trim();
-    // Link (ex.: página do Facebook) não é cidade: descarta e tenta pelo ZIP.
-    const rawCity = formatOfficialCityName(payload.cidade ?? '');
-    const deducedCity = rawCity || inferConnecticutCityFromZip(zipCode);
-    const formattedCity = deducedCity ? formatOfficialCityName(deducedCity) : '';
-
-    const quartos =
-      typeof payload.quartos === 'number' && Number.isFinite(payload.quartos)
-        ? payload.quartos
-        : null;
-    const banheiros =
-      typeof payload.banheiros === 'number' && Number.isFinite(payload.banheiros)
-        ? payload.banheiros
-        : null;
-    const mappedTierId = mapRoomsToTierId(quartos, banheiros, config.tiers);
-
-    const rawFreq =
-      payload.frequencia && payload.frequencia !== 'nao_informado'
-        ? payload.frequencia
-        : '';
-    const rawTipo =
-      payload.tipo && payload.tipo !== 'nao_informado' ? payload.tipo : '';
-
-    let nextServiceType: ServiceType = input.serviceType;
-    let serviceIdentified = false;
-    if (
-      rawTipo === 'recorrente' ||
-      rawTipo === 'deep_clean' ||
-      rawTipo === 'move_in_out' ||
-      rawTipo === 'visita_avulsa'
-    ) {
-      nextServiceType = rawTipo;
-      serviceIdentified = true;
-    } else if (
-      rawFreq === 'semanal' ||
-      rawFreq === 'quinzenal' ||
-      rawFreq === 'mensal'
-    ) {
-      nextServiceType = 'recorrente';
-      serviceIdentified = true;
-    } else if (rawFreq === 'unica') {
-      nextServiceType = 'primeira_avulsa';
-      serviceIdentified = true;
-    }
-
-    let nextFrequency: FrequencyType = input.frequency;
-    let frequencyIdentified = false;
-    if (
-      rawFreq === 'semanal' ||
-      rawFreq === 'quinzenal' ||
-      rawFreq === 'mensal'
-    ) {
-      nextFrequency = rawFreq;
-      frequencyIdentified = true;
-    }
-
-    const promoActive = Boolean(payload.promocao);
-    const promoPct =
-      promoActive &&
-      typeof payload.promocao_percentual === 'number' &&
-      payload.promocao_percentual > 0
-        ? String(payload.promocao_percentual)
-        : '';
-    const promoLabel = promoActive ? (payload.promocao_nome ?? '').trim() : '';
-
-    const nextMissing = new Set<string>();
-    const nome = (payload.nome ?? '').trim();
-    const telefone = (payload.telefone ?? '').trim();
-    const email = (payload.email ?? '').trim();
-    const dataDesejada = (payload.data_desejada ?? '').trim();
-    const melhorContato = (payload.melhor_contato ?? '').trim();
-    const observacoes = (payload.observacoes ?? '').trim();
-
-    if (!nome) nextMissing.add('clientName');
-    if (!telefone) nextMissing.add('phone');
-    if (!email) nextMissing.add('email');
-    if (!zipCode) nextMissing.add('zipCode');
-    if (!formattedCity) nextMissing.add('city');
-    if (!dataDesejada) nextMissing.add('desiredDate');
-    if (!melhorContato) nextMissing.add('bestContact');
-    if (!mappedTierId) nextMissing.add('selectedTierId');
-    if (!serviceIdentified) nextMissing.add('serviceType');
-    if (nextServiceType === 'recorrente' && !frequencyIdentified) {
-      nextMissing.add('frequency');
-    }
-
+    const { input: nextInput, missing: nextMissing } = applyParsedPayloadToInput(input, payload, config);
     setInput((prev) => ({
       ...prev,
-      clientName: nome,
-      phone: telefone,
-      email,
-      zipCode,
-      city: formattedCity,
-      desiredDate: dataDesejada,
-      bestContact: melhorContato,
-      notes: observacoes,
-      selectedTierId: mappedTierId ?? prev.selectedTierId,
-      serviceType: nextServiceType,
-      frequency: nextFrequency,
-      promoPercent: promoPct,
-      promoName: promoLabel,
+      clientName: nextInput.clientName,
+      phone: nextInput.phone,
+      email: nextInput.email,
+      zipCode: nextInput.zipCode,
+      city: nextInput.city,
+      desiredDate: nextInput.desiredDate,
+      bestContact: nextInput.bestContact,
+      notes: nextInput.notes,
+      selectedTierId: nextInput.selectedTierId,
+      serviceType: nextInput.serviceType,
+      frequency: nextInput.frequency,
+      promoPercent: nextInput.promoPercent,
+      promoName: nextInput.promoName,
     }));
 
     setCustomPrimaryPrice(null);
@@ -1381,6 +1297,21 @@ export default function App() {
     setOpenFacebookLeadId(lead.id);
     facebookLeads.mark(lead.id, 'aberto');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Formulário do anúncio que chegou pelo Messenger -> mesma leitura do lead do Facebook.
+  const handleOpenMessengerFormLead = (formText: string, name: string, receivedAt: string) => {
+    runWithSettingsGuard(() => {
+      const { payload } = parseLeadLocally(formText);
+      if (!payload.nome && name) payload.nome = name;
+      setParseLeadError(null);
+      applyParsedLeadPayload(payload, 'Lido em 0,1 s');
+      setInput((prev) => ({ ...prev, origin: 'Facebook', adCode: '', leadCreatedAt: receivedAt }));
+      setLeadPasteText(formText);
+      setOpenFacebookLeadId(null);
+      setActiveTab('calculadora');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   };
 
   const handleAnalyzePhotos = async () => {
@@ -2588,7 +2519,12 @@ export default function App() {
               ))}
             </div>
             {conversasChannel === 'messenger' ? (
-              <MessengerInboxView inbox={messengerInbox} config={config} focusPsid={messengerFocus} />
+              <MessengerInboxView
+                inbox={messengerInbox}
+                config={config}
+                focusPsid={messengerFocus}
+                onOpenFormLead={handleOpenMessengerFormLead}
+              />
             ) : (
             <SmsInboxView
               inbox={smsInbox}

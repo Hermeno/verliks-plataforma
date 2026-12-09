@@ -208,7 +208,7 @@ export function parseLeadLocally(rawText: string): {
       continue;
     }
 
-    if (/\bzip(\s*code)?\b|\bpostal\b|\bcep\b/.test(q)) {
+    if (/\bzip(\s*code)?\b|\bpostal\b|\bpost\s*code\b|\bcep\b/.test(q)) {
       const zipMatch = answer.match(/\b\d{5}\b/);
       const zip = zipMatch ? zipMatch[0] : answer.trim();
       payload.zip_code = zip;

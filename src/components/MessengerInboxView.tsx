@@ -21,6 +21,7 @@ import {
 import { apiFetch } from '../utils/apiClient';
 import { CopilotApiPayload, toCopilotResult } from '../utils/copilotRequest';
 import { getCurrentOwnerOrders } from '../utils/claudeOrders';
+import { buildMessengerFormQuote, isAutoOutbound, looksLikeFormLead } from '../utils/messengerFormLead';
 
 const MAX_CHARS = 2000;
 
@@ -29,6 +30,8 @@ interface MessengerInboxViewProps {
   config: PricingConfig;
   /** Abrir esta conversa (vindo do lead ou do Mandar hoje). */
   focusPsid?: { psid: string; nonce: number } | null;
+  /** Lead que mandou o formulário do anúncio pelo Messenger: abre na calculadora. */
+  onOpenFormLead?: (formText: string, name: string, receivedAt: string) => void;
 }
 
 function formatWhen(iso: string): string {
@@ -52,6 +55,7 @@ function timeLeft(untilIso: string | null, now: number): string {
 
 function messageLabel(m: MessengerMessage): string {
   if (m.text) return m.text;
+  if (isAutoOutbound(m)) return '(resposta automática do Facebook)';
   if (m.attachments.some((a) => a.kind === 'image')) return '(foto)';
   if (m.attachments.length > 0) return '(arquivo)';
   return '(sem texto)';
@@ -85,7 +89,7 @@ function buildHistory(messages: MessengerMessage[], excludeIds: Set<string>) {
   return turns.slice(-10);
 }
 
-export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, config, focusPsid = null }) => {
+export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, config, focusPsid = null, onOpenFormLead }) => {
   const { configured, threads, loading, error, readMap, refresh, markRead } = inbox;
   const [selectedPsid, setSelectedPsid] = useState<string | null>(focusPsid?.psid ?? null);
   useEffect(() => {
@@ -135,7 +139,7 @@ export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, c
             )}
             {threads.map((t) => {
               const unread = messengerUnread(t, readMap);
-              const last = t.messages[t.messages.length - 1];
+              const last = [...t.messages].reverse().find((m) => !isAutoOutbound(m)) ?? t.messages[t.messages.length - 1];
               return (
                 <button
                   key={t.psid}
@@ -177,6 +181,7 @@ export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, c
               thread={selected}
               config={config}
               claudeConfigured={inbox.claudeConfigured}
+              onOpenFormLead={onOpenFormLead}
               onBack={() => setSelectedPsid(null)}
               onSent={(message) => {
                 inbox.addLocalOutbound(selected.psid, message);
@@ -204,14 +209,16 @@ const MessengerPane: React.FC<{
   thread: MessengerThread;
   config: PricingConfig;
   claudeConfigured: boolean;
+  onOpenFormLead?: (formText: string, name: string, receivedAt: string) => void;
   onBack: () => void;
   onSent: (message: MessengerMessage) => void;
-}> = ({ thread, config, claudeConfigured, onBack, onSent }) => {
+}> = ({ thread, config, claudeConfigured, onOpenFormLead, onBack, onSent }) => {
   const [result, setResult] = useState<CopilotAnalysisResult | null>(null);
   const [reply, setReply] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -233,23 +240,62 @@ const MessengerPane: React.FC<{
 
   const windowOpen = Boolean(thread.replyUntil && new Date(thread.replyUntil).getTime() > now);
 
-  // Mensagens da cliente depois da última resposta da Página.
+  // Mensagens da cliente depois da última resposta da Página. A resposta automática
+  // do Facebook (bolha sem texto) não conta: a cliente continua esperando a Dany.
   const pending = useMemo(() => {
     const out: MessengerMessage[] = [];
     for (let i = thread.messages.length - 1; i >= 0; i--) {
       const m = thread.messages[i];
+      if (isAutoOutbound(m)) continue;
       if (m.direction === 'out') break;
       out.unshift(m);
     }
     return out;
   }, [thread.messages]);
 
+  // Formulário do anúncio que chegou pelo Messenger e ninguém respondeu ainda:
+  // a resposta certa é a 1ª mensagem com preço (a mesma da calculadora).
+  const formLead = useMemo(() => {
+    const hasRealOutbound = thread.messages.some((m) => m.direction === 'out' && !isAutoOutbound(m));
+    if (hasRealOutbound) return null;
+    return pending.find((m) => m.direction === 'in' && looksLikeFormLead(m.text)) ?? null;
+  }, [thread.messages, pending]);
+
+  const clientName = thread.name === 'Cliente do Messenger' ? '' : thread.name;
+
+  const handleFormFirstMessage = (): boolean => {
+    if (!formLead) return false;
+    try {
+      const quote = buildMessengerFormQuote(formLead.text, config, formLead.at, clientName);
+      if (quote.missingHouseSize || !quote.english.trim() || quote.finalPrimaryPrice <= 0) return false;
+      setResult({
+        ...toCopilotResult(formLead.text, { replyEnglish: quote.english, replyPortuguese: quote.portuguese }),
+        clientMessagePt: 'Mandou o formulário do anúncio do Facebook pelo Messenger.',
+        realIntentPt: `Quer orçamento. Preço da tabela: $${quote.finalPrimaryPrice}${
+          quote.finalRecurringPrice ? `, depois $${quote.finalRecurringPrice} por visita` : ''
+        }.`,
+      });
+      setReply(quote.english);
+      setRequestId(newRequestId());
+      setAiNote('1ª mensagem com o preço da tabela, igual à da calculadora. Confira antes de enviar.');
+      return true;
+    } catch (err) {
+      console.error('1ª mensagem do formulário (Messenger):', err);
+      return false;
+    }
+  };
+
   const handleGenerate = async () => {
-    const clientMessage = pending.map(messageLabel).join('\n').trim();
-    if (!clientMessage) return;
-    setIsGenerating(true);
     setAiError(null);
+    setAiNote(null);
     setSentFeedback(null);
+    if (formLead && handleFormFirstMessage()) return;
+    const clientMessage = pending.map(messageLabel).join('\n').trim();
+    if (!clientMessage) {
+      setAiError('Não há mensagem nova da cliente para responder. Use "Escrever eu mesmo".');
+      return;
+    }
+    setIsGenerating(true);
     try {
       const pendingIds = new Set(pending.map((m) => m.id));
       const response = await apiFetch('/api/copilot-reply', {
@@ -259,7 +305,7 @@ const MessengerPane: React.FC<{
           channel: 'messenger',
           unknownContact: true,
           clientMessage,
-          clientName: thread.name === 'Cliente do Messenger' ? '' : thread.name,
+          clientName,
           companyFacts: config.companyFacts,
           ownerOrders: getCurrentOwnerOrders(),
           stage: 'Novo',
@@ -273,14 +319,27 @@ const MessengerPane: React.FC<{
       });
       const payload = (await response.json().catch(() => ({}))) as CopilotApiPayload;
       if (!response.ok || (!payload.replyEnglish && !payload.needsDaniConfirmation)) {
-        throw new Error(payload.error || 'O Claude não conseguiu sugerir uma resposta agora.');
+        throw new Error(
+          payload.error ||
+            (response.status === 429 || response.status === 503
+              ? 'O Claude está ocupado agora. Tente de novo em 1 minuto.'
+              : 'O Claude não conseguiu sugerir uma resposta agora.')
+        );
       }
       const full = toCopilotResult(clientMessage, payload);
       setResult(full);
       setReply(full.replyEnglish);
       setRequestId(newRequestId());
+      if (formLead) {
+        setAiNote('O formulário não trouxe quartos e banheiros, então o Claude não pôs preço. Abra na calculadora para mandar o orçamento.');
+      }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Erro ao consultar o Claude.');
+      const msg = err instanceof Error ? err.message : '';
+      setAiError(
+        `Não deu para o Claude escrever a resposta. ${
+          /failed to fetch|network/i.test(msg) ? 'Sem conexão com o servidor.' : msg || 'Erro ao consultar o Claude.'
+        } Tente de novo ou use "Escrever eu mesmo".`
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -381,7 +440,11 @@ const MessengerPane: React.FC<{
                     </a>
                   )
                 )}
-                {!m.text && m.attachments.length === 0 && <p className="italic opacity-70">(sem texto)</p>}
+                {!m.text && m.attachments.length === 0 && (
+                  <p className="italic opacity-70">
+                    {isAutoOutbound(m) ? 'Resposta automática do Facebook' : '(sem texto)'}
+                  </p>
+                )}
                 <p className={`mt-1 text-[10px] tabular-nums ${isIn ? 'text-slate-400' : 'text-white/70'}`}>{formatWhen(m.at)}</p>
               </div>
             </div>
@@ -398,16 +461,38 @@ const MessengerPane: React.FC<{
           </p>
         )}
 
+        {windowOpen && formLead && !result && !reply && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-2">
+            <p>
+              <strong>Lead novo do anúncio:</strong> ela mandou o formulário por aqui. A bolha azul sem texto é a
+              resposta automática do Facebook, a Dany ainda não respondeu.
+            </p>
+            {onOpenFormLead && (
+              <button
+                type="button"
+                onClick={() => onOpenFormLead(formLead.text, clientName, formLead.at)}
+                className="font-semibold text-emerald-800 underline"
+              >
+                Abrir na calculadora (salva o lead)
+              </button>
+            )}
+          </div>
+        )}
+
         {windowOpen && !result && !reply && !composerOpen && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void handleGenerate()}
-              disabled={isGenerating || pending.length === 0 || !claudeConfigured}
+              disabled={isGenerating || pending.length === 0 || (!claudeConfigured && !formLead)}
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#0C232B] text-white text-sm font-semibold hover:bg-[#123844] disabled:opacity-50"
             >
               {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              {isGenerating ? 'Claude está escrevendo…' : 'Pedir resposta ao Claude'}
+              {isGenerating
+                ? 'Claude está escrevendo…'
+                : formLead
+                ? 'Escrever 1ª mensagem com preço'
+                : 'Pedir resposta ao Claude'}
             </button>
             <button
               type="button"
@@ -417,8 +502,16 @@ const MessengerPane: React.FC<{
               Escrever eu mesmo
             </button>
             {pending.length > 0 && <span className="text-xs text-amber-700">A cliente está esperando resposta.</span>}
+            {pending.length === 0 && (
+              <span className="text-xs text-slate-500">A última mensagem é sua: o Claude espera a cliente responder.</span>
+            )}
+            {pending.length > 0 && !claudeConfigured && !formLead && (
+              <span className="text-xs text-rose-700">O Claude não está ligado no servidor (falta a chave).</span>
+            )}
           </div>
         )}
+
+        {aiNote && <p className="text-xs text-slate-700 bg-slate-100 border border-slate-200 rounded-lg p-2.5">{aiNote}</p>}
 
         {aiError && <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{aiError}</p>}
         {sentFeedback && (
@@ -502,6 +595,7 @@ const MessengerPane: React.FC<{
                 onClick={() => {
                   setReply('');
                   setResult(null);
+                  setAiNote(null);
                   setComposerOpen(false);
                   setConfirming(false);
                 }}

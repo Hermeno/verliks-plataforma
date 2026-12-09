@@ -27,7 +27,7 @@ export interface MessengerThreadLike {
   psid: string;
   name: string;
   canReply: boolean;
-  messages: Array<{ at: string; direction: 'in' | 'out' }>;
+  messages: Array<{ at: string; direction: 'in' | 'out'; auto?: boolean }>;
 }
 
 export type ConversationAction =
@@ -260,7 +260,8 @@ function messengerStatus(
 ): LeadConversationStatus | null {
   const base = { channel: 'messenger' as const, phone: null, psid: thread.psid };
   const closed = isTerminalStage(lead.stage);
-  const lastOut = lastOf(thread.messages.filter((m) => m.direction === 'out'));
+  // A resposta automática do Facebook (sem texto) não é mensagem da Dany.
+  const lastOut = lastOf(thread.messages.filter((m) => m.direction === 'out' && !m.auto));
   const lastIn = lastOf(thread.messages.filter((m) => m.direction === 'in'));
   if (!lastOut && !lastIn) return null;
 

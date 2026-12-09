@@ -39,6 +39,12 @@ export interface MessengerMessageDto {
   direction: 'in' | 'out';
   text: string;
   attachments: MessengerAttachmentDto[];
+  /**
+   * Mensagem automática da Página (ex.: a resposta que o Facebook solta sozinho quando
+   * a cliente manda o formulário do anúncio): sai "da Página" mas sem texto nem anexo.
+   * Não conta como resposta nossa.
+   */
+  auto?: boolean;
 }
 
 export interface MessengerThreadDto {
@@ -120,8 +126,12 @@ export function normalizeConversation(conv: GraphConversation, pageId: string, n
         .map(normalizeAttachment)
         .filter((a): a is MessengerAttachmentDto => a !== null),
     }))
+    .map((m) => (m.direction === 'out' && !m.text.trim() && m.attachments.length === 0 ? { ...m, auto: true } : m))
     .sort((a, b) => a.at.localeCompare(b.at));
+  // A resposta automática do Facebook não é "nossa vez já foi": a cliente continua esperando.
+  const realMessages = messages.filter((m) => !m.auto);
   const last = messages[messages.length - 1];
+  const lastReal = realMessages[realMessages.length - 1];
   const lastInbound = [...messages].reverse().find((m) => m.direction === 'in');
   const lastInboundAt = lastInbound ? lastInbound.at : null;
   const replyUntilMs = lastInboundAt ? new Date(lastInboundAt).getTime() + MESSENGER_WINDOW_MS : 0;
@@ -130,7 +140,7 @@ export function normalizeConversation(conv: GraphConversation, pageId: string, n
     psid: person.id,
     name: person.name || 'Cliente do Messenger',
     lastAt: last ? last.at : toIso(conv.updated_time),
-    lastDirection: last ? last.direction : 'in',
+    lastDirection: lastReal ? lastReal.direction : 'in',
     lastInboundAt,
     replyUntil: replyUntilMs ? new Date(replyUntilMs).toISOString() : null,
     canReply: replyUntilMs > now,

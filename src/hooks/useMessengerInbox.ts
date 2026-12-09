@@ -13,6 +13,8 @@ export interface MessengerMessage {
   direction: 'in' | 'out';
   text: string;
   attachments: MessengerAttachment[];
+  /** Resposta automática da Página (sem texto): não conta como resposta nossa. */
+  auto?: boolean;
 }
 
 export interface MessengerThread {
