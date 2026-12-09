@@ -18,14 +18,22 @@ interface LeadMessageParserBoxProps {
   onPickOrigin?: (origin: AvulsoOrigin) => void;
 }
 
-export type AvulsoOrigin = 'Grupo do Facebook' | 'WhatsApp' | 'SMS' | 'Indicação';
+export type AvulsoOrigin = 'Facebook' | 'Grupo do Facebook' | 'WhatsApp' | 'SMS' | 'Indicação';
 
+// "Facebook" é o anúncio (formulário instantâneo); a mensagem diz "our Facebook ad".
+// "Grupo do Facebook" só para quem pediu num grupo de verdade.
 const AVULSO_ORIGINS: AvulsoOrigin[] = [
+  'Facebook',
   'Grupo do Facebook',
   'WhatsApp',
   'SMS',
   'Indicação',
 ];
+
+/** Nome do botão para a Dany: "Facebook" aparece como "Anúncio do Facebook". */
+export function originLabelPt(origin: string): string {
+  return origin === 'Facebook' ? 'Anúncio do Facebook' : origin;
+}
 
 export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
   text,
@@ -119,7 +127,7 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
                     : 'bg-white border-slate-300 text-slate-700 hover:border-[#0B6273] hover:text-[#0B6273]'
                 }`}
               >
-                {opt}
+                {originLabelPt(opt)}
               </button>
             );
           })}

@@ -1340,6 +1340,7 @@ export default function App() {
           : 'Facebook',
       adCode: lead.origin === 'site' ? '' : extractAdCode(lead.adName),
       streetAddress: buildStreetAddress(lead),
+      leadCreatedAt: lead.createdAt,
     }));
     setLeadPasteText(text);
     setOpenFacebookLeadId(lead.id);
@@ -2278,7 +2279,7 @@ export default function App() {
                       <p className="text-xs text-slate-500 mt-0.5">
                         {openFacebookLeadId
                           ? 'Lead do Facebook ou do site. Confira os dados abaixo.'
-                          : 'Lead que chegou fora do Meta e do site: grupo do Facebook, WhatsApp, SMS. Cole a mensagem, clique em Preencher e confira tudo aqui.'}
+                          : 'Lead que chegou por outro caminho: anúncio do Facebook, grupo do Facebook, WhatsApp, SMS. Cole a mensagem, clique em Preencher, marque de onde veio e confira tudo aqui.'}
                       </p>
                     </div>
                     {openFacebookLeadId && (

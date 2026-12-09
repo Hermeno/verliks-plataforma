@@ -98,6 +98,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
     english,
     portuguese,
     wordCount,
+    maxWords,
     allViolations,
     missingName,
     missingFieldAlerts,
@@ -162,10 +163,10 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
 
         <span
           className={`text-xs font-mono tabular-nums ${
-            wordCount > 60 ? 'text-red-600 font-semibold' : 'text-slate-500'
+            wordCount > maxWords ? 'text-red-600 font-semibold' : 'text-slate-500'
           }`}
         >
-          {wordCount}/60 palavras
+          {wordCount}/{maxWords} palavras
         </span>
       </div>
 
@@ -224,8 +225,8 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       {/* Opções de data */}
       {input.serviceType === 'deep_clean' ? (
         <div className="p-3 rounded-xl bg-[#EAF4F6]/70 border border-[#0B6273]/20 text-xs text-slate-700">
-          <strong>Deep cleaning:</strong> envia a faixa de preço e pede 3 fotos
-          ou vídeo curto sem oferecer datas. Ao salvar, entra em{' '}
+          <strong>Deep cleaning:</strong> envia a faixa de preço como &ldquo;first
+          cleaning&rdquo; e pede de 2 a 4 fotos sem julgamento (ou uma visita), sem oferecer datas. Ao salvar, entra em{' '}
           <strong>Aguardando fotos</strong>.
         </div>
       ) : resolvedCityDates.isFixedCityDay ? (

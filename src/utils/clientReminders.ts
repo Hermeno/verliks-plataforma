@@ -311,7 +311,7 @@ export function buildReminderMessage(
     case 'confirmacao':
       return {
         text:
-          `${hi}, this is Dani from Dany Clean Pro. Just confirming your cleaning ${when}${at}` +
+          `${hi}, this is Dany from Dany Clean Pro. Just confirming your cleaning ${when}${at}` +
           `${service.address ? `, ${service.address}` : ''}. ` +
           `Please reply YES to confirm, or let us know if you need to change anything. Thank you!`,
         blockedReason: null,
@@ -319,7 +319,7 @@ export function buildReminderMessage(
     case 'a_caminho':
       return {
         text:
-          `${hi}, this is Dani from Dany Clean Pro. We are on our way to your home${where} ` +
+          `${hi}, this is Dany from Dany Clean Pro. We are on our way to your home${where} ` +
           `for your cleaning${service.timeLabelEn ? ` scheduled for ${service.timeLabelEn}` : ''}. ` +
           `See you soon!`,
         blockedReason: null,

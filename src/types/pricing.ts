@@ -274,6 +274,11 @@ export interface LeadInputState {
   promoName: string;
   dayOption1: string;
   dayOption2: string;
+  /**
+   * Quando o lead chegou (lead aberto da lista do Facebook ou do site).
+   * Vazio = lead avulso digitado agora. Decide se ganha o brinde da geladeira.
+   */
+  leadCreatedAt?: string;
 }
 
 export interface ParsedLeadPayload {

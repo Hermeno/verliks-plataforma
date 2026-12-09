@@ -35,6 +35,9 @@ import {
   findHumanStyleIssues,
   humanizeClientText,
   blockingSendIssue,
+  buildFirstCleaningGiftRule,
+  isFirstCleaningGiftLead,
+  giftAlreadyOffered,
 } from './server/salesPlaybook.ts';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -528,9 +531,11 @@ interface NegotiationMessageRequestBody {
   verifiedSlotsEn?: string[];
   verifiedSlotsPt?: string[];
   companyFacts?: string;
-  /** Recados para o Claude: dias bloqueados/liberados e recado do Wagner/Dani. */
+  /** Recados para o Claude: dias bloqueados/liberados e recado do Wagner/Dany. */
   ownerOrders?: string;
   previousOutboundMessages?: string[];
+  /** Data em que o lead chegou (ISO). Brinde da geladeira só para leads de 08/12/2026 em diante. */
+  leadCreatedAt?: string;
   concession?: {
     type: string;
     description: string;
@@ -597,17 +602,20 @@ function buildProhibitedCopyRules(
   return [
     'Tom 100% humano de mensagem de celular (SMS/WhatsApp): inglês americano natural, frases curtas, contrações (I\'m, you\'re, it\'s, you\'d, we\'ll), educado e direto.',
     'Texto corrido em 1 ou 2 parágrafos curtos. PROIBIDO usar listas ou marcadores.',
-    'PROIBIDO listar serviços ou extras não solicitados pela cliente (nunca mencione Airbnb, escritório, loja, pós-obra, organização, move-in/out, deep clean, forno, geladeira, armários, janelas ou roupa de cama se a cliente não perguntou por isso).',
+    'PROIBIDO listar serviços ou extras não solicitados pela cliente (nunca mencione Airbnb, escritório, loja, pós-obra, organização, move-in/out, deep clean, forno, geladeira, armários, janelas ou roupa de cama se a cliente não perguntou por isso). Única exceção: o BRINDE DA GELADEIRA, só quando a regra do brinde abaixo autorizar.',
     'PROIBIDO nas mensagens em inglês e na tradução em português: asterisco (*), travessão (— e –), marcadores (•), reticências (... ou …), hashtags (#), emojis e negrito (** ou __).',
     'Use APENAS pontuação normal de celular: ponto (.), vírgula (,), ponto de interrogação (?) e no máximo UM ponto de exclamação (!) na mensagem inteira.',
     'Máximo 60 palavras e UMA ÚNICA pergunta no final da mensagem.',
     availabilityRule,
     'PROIBIDO usar frases robóticas como: "I hope this finds you well", "certainly", "I\'d be delighted", "please don\'t hesitate".',
-    'PROIBIDO escrever: licensed, insured, bonded, background-checked, número de avaliações (ex: "50 reviews"), anos de experiência, "up to", "até X%".',
+    'PROIBIDO escrever: licensed, insured, bonded, background-checked, "always in uniform", número de avaliações (ex: "50 reviews"), anos de experiência, "up to", "até X%".',
+    'PROIBIDO escrever "deep clean" ou "deep cleaning": para a primeira limpeza escreva "first cleaning". PROIBIDO dar preço fechado de limpeza pesada sem fotos ou visita.',
+    'O nome é sempre "Dany", com Y. PROIBIDO escrever "Dani".',
     'PROIBIDO prometer retornar gratuitamente / sem cobrar em até 24 horas (ex.: "within 24 hours, I\'ll come back to fix it at no extra charge", "voltamos para corrigir sem custo") e PROIBIDO inventar garantias, re-limpezas gratuitas, concessões ou compromissos fora de FATOS DA EMPRESA.',
     'PROIBIDO escrever "biweekly" — sempre escreva "every other week".',
     'Sempre use primeira pessoa ("I", "my"), NUNCA escreva "We have openings".',
-    'PROIBIDO prometer que a Dani limpa pessoalmente ("I clean every home myself", "personally clean") ou que será sempre a mesma pessoa/mesma equipe em toda visita.',
+    'PROIBIDO prometer que a Dany limpa pessoalmente ("I clean your home myself", "I clean every home myself", "personally clean"). Se falar de quem limpa, escreva "my team, trained by me".',
+    'PROIBIDO prometer a mesma pessoa ou mesma equipe em toda visita ("same person every visit", "same cleaner", "same team"). Fale do mesmo padrão em toda limpeza ("the same standard every cleaning").',
     'PROIBIDO oferecer chamada de vídeo (video call / FaceTime / Zoom).',
     'NÃO repita frases de efeito nem o mesmo argumento de valor já usado em mensagens anteriores do mesmo lead.',
     'Na tradução em português, use singular quando for 1 ("1 quarto", "1 banheiro") e plural só a partir de 2, mantendo a mesma pontuação simples sem travessão, asterisco, reticências, hashtag ou emoji.',
@@ -701,7 +709,7 @@ function matchesUnverifiedAvailability(text: string): boolean {
   return UNVERIFIED_AVAILABILITY_PATTERNS.some((rx) => rx.test(text));
 }
 
-/** Recados do Wagner/Dani (dias "Não pode"/"Pode" e recado escrito). */
+/** Recados do Wagner/Dany (dias "Não pode"/"Pode" e recado escrito). */
 function sanitizeOwnerOrders(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw
@@ -1091,7 +1099,13 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
           `Data limite exata: ${body.concession.deadlineDate}`,
           'REGRA: Cite o valor EXATO em dólar e a data limite. NUNCA escreva "up to" ou "até X%".',
         ].join('\n')
-      : 'Nenhuma concessão ativa (NÃO ofereça desconto nem brinde).';
+      : 'Nenhuma concessão ativa (NÃO ofereça desconto nem brinde, fora o BRINDE DA GELADEIRA quando a regra dele autorizar).';
+
+    const giftRule = buildFirstCleaningGiftRule({
+      eligibleLead: isFirstCleaningGiftLead(body.leadCreatedAt),
+      priceAlreadySent: Boolean(body.priceAlreadySent),
+      alreadyOffered: giftAlreadyOffered(prevMsgs),
+    });
 
     const valueArgumentsBlock = buildValueArgumentsInstruction(
       city,
@@ -1140,6 +1154,7 @@ app.post('/api/generate-negotiation-message', requireApiAuth, async (req, res) =
       valueArgumentsBlock,
       '',
       concessionBlock,
+      giftRule,
       prevMsgs.length > 0
         ? `\nMENSAGENS JÁ ENVIADAS ANTERIORMENTE (verifique qual argumento de valor já foi usado e NÃO repita argumento nem frase):\n${prevMsgs.map((m, i) => `${i + 1}) ${m}`).join('\n')}`
         : '',
@@ -1348,7 +1363,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
           isRecurring: false,
           recurringStatus: 'not_applicable' as const,
           priceSummaryText:
-            '- Preço: AINDA NÃO EXISTE ORÇAMENTO para este número (contato novo, sem lead na calculadora). PROIBIDO citar qualquer valor em dólar. Se a cliente pedir preço, peça de forma simples o que falta para orçar (quartos, banheiros e cidade ou ZIP) e diga que a Dani manda o valor exato.',
+            '- Preço: AINDA NÃO EXISTE ORÇAMENTO para este número (contato novo, sem lead na calculadora). PROIBIDO citar qualquer valor em dólar. Se a cliente pedir preço, peça de forma simples o que falta para orçar (quartos, banheiros e cidade ou ZIP) e diga que a Dany manda o valor exato.',
         }
       : pricingCtxRaw;
 
@@ -1376,9 +1391,19 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
         transcriptLines.push(`${turnLabel} - Cliente: ${turn.clientMessageEn.trim()}`);
       }
       if (turn.sentReplyEn && turn.sentReplyEn.trim()) {
-        transcriptLines.push(`${turnLabel} - Dani (Dany Clean Pro): ${turn.sentReplyEn.trim()}`);
+        transcriptLines.push(`${turnLabel} - Dany (Dany Clean Pro): ${turn.sentReplyEn.trim()}`);
       }
     });
+
+    const copilotGiftRule = unknownContact
+      ? 'BRINDE DA GELADEIRA: NÃO vale aqui (contato sem orçamento). PROIBIDO oferecer.'
+      : buildFirstCleaningGiftRule({
+          eligibleLead: isFirstCleaningGiftLead(body.leadCreatedAt),
+          priceAlreadySent: Boolean(body.priceAlreadySent),
+          alreadyOffered:
+            giftAlreadyOffered(prevMsgs) ||
+            giftAlreadyOffered(chronologicalHistory.map((t) => t.sentReplyEn || '')),
+        });
 
     const twoHourPkg =
       typeof body.twoHourPackagePrice === 'number' &&
@@ -1459,21 +1484,22 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       scheduleDataLine,
       '',
       concessionRule,
+      copilotGiftRule,
       '',
       valueArgumentsBlock,
       prevMsgs.length > 0
         ? `\nMENSAGENS JÁ ENVIADAS ANTERIORMENTE (verifique qual argumento de valor já foi usado e NÃO repita argumento nem frase):\n${prevMsgs.map((m, i) => `${i + 1}) ${m}`).join('\n')}`
         : '',
       '',
-      'REGRA CRÍTICA DE VERACIDADE ("Confirmar com a Dani"):',
+      'REGRA CRÍTICA DE VERACIDADE ("Confirmar com a Dany"):',
       '- Antes de gerar qualquer resposta, verifique se TUDO o que a cliente perguntou pode ser respondido usando apenas os FATOS DA EMPRESA e os DADOS/PREÇOS DO LEAD acima.',
       '- Se a cliente perguntou sobre QUALQUER coisa que NÃO está em FATOS DA EMPRESA nem nos dados do lead (ex.: serviço não listado como lavagem de carpete/sofá, pressão externa, calhas, limpeza industrial comercial especial, marcas específicas de produtos, certificado de seguro, garantia de horário exato de chegada, garantia de satisfação ou retorno gratuito/sem custo em até 24h, orçamento de organização/pós-obra sem valor definido, etc.), NÃO INVENTE!',
       pricingCtx.isRecurring && pricingCtx.recurringStatus === 'needs_confirmation'
         ? '- ATENÇÃO ESPECIAL DE PREÇO RECORRENTE: Este lead é antigo e NÃO tem preço recorrente confiável calculado. Se a cliente perguntar quanto custa a visita recorrente (weekly / every other week / monthly / regular price), NÃO use o preço inicial ($' +
           pricingCtx.finalPrimary +
-          ') como recorrente e NÃO invente valor — defina needsDaniConfirmation = true e explique em confirmWithDaniReasonPt que o valor recorrente por visita precisa ser confirmado com a Dani.'
+          ') como recorrente e NÃO invente valor — defina needsDaniConfirmation = true e explique em confirmWithDaniReasonPt que o valor recorrente por visita precisa ser confirmado com a Dany.'
         : '',
-      '- Nesse caso, defina needsDaniConfirmation = true, explique em confirmWithDaniReasonPt o que precisa confirmar com a Dani, e retorne replyEnglish = "" e replyPortuguese = "" (vazio).',
+      '- Nesse caso, defina needsDaniConfirmation = true, explique em confirmWithDaniReasonPt o que precisa confirmar com a Dany, e retorne replyEnglish = "" e replyPortuguese = "" (vazio).',
       '- Atenção: se ela perguntar "What services do you offer?" ou "Do you bring your own supplies?" ou sobre pets, pagamento, cancelamento ou o que a limpeza inclui, tudo isso ESTÁ em FATOS DA EMPRESA — então needsDaniConfirmation = false e responda normalmente! Se perguntar sobre garantia ou retorno sem custo em até 24h, isso NÃO está em FATOS DA EMPRESA — defina needsDaniConfirmation = true e NÃO prometa voltar sem cobrar.',
       '',
       'COMO RESPONDER (quando needsDaniConfirmation = false, TODA MENSAGEM NESTA ORDEM EXATA):',
@@ -1494,12 +1520,12 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       '',
       'INSTRUÇÕES DE SAÍDA (JSON):',
       '- needsDaniConfirmation: boolean (true SOMENTE se faltar informação nos FATOS DA EMPRESA/DADOS DO LEAD).',
-      '- confirmWithDaniReasonPt: se needsDaniConfirmation = true, explique em 1 frase curta o que confirmar com a Dani; senão "".',
+      '- confirmWithDaniReasonPt: se needsDaniConfirmation = true, explique em 1 frase curta o que confirmar com a Dany; senão "".',
       '- clientMessagePt: tradução fiel da última mensagem da cliente para português brasileiro (sem travessão, asterisco, reticências ou emoji).',
       '- realIntentPt: em UMA linha direta, o que a cliente quer ou está sinalizando.',
       '- identifiedObjection: classifique em uma das 9 objeções conhecidas (caro, marido_esposa, comparando_precos, eu_te_aviso, tem_avaliacoes, quanto_por_hora, ja_tenho_alguem, procurando_emprego, fora_da_area) OU "duvida_sem_objeccao".',
       '- recommendedStrategyPt: em UMA linha prática, o argumento de valor escolhido e a estratégia.',
-      '- nextMoveHintPt: em UMA linha curta em português, orientação prática para a Dani.',
+      '- nextMoveHintPt: em UMA linha curta em português, orientação prática para a Dany.',
       '- replyEnglish: se needsDaniConfirmation = true, retorne "". Caso contrário, resposta pronta em inglês americano, NO MÁXIMO 60 PALAVRAS, seguindo rigorosamente a ordem a -> b -> c e todas as regras abaixo:',
       ...prohibitedRules.map((r) => `  * ${r}`),
       '- replyPortuguese: se needsDaniConfirmation = true, retorne "". Caso contrário, tradução fiel da replyEnglish para português brasileiro.',
@@ -1607,7 +1633,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
         needsDaniConfirmation = true;
         confirmWithDaniReasonPt =
           confirmWithDaniReasonPt ||
-          'Este lead não tem preço por visita recorrente calculado com segurança. Confirme o valor recorrente com a Dani antes de enviar.';
+          'Este lead não tem preço por visita recorrente calculado com segurança. Confirme o valor recorrente com a Dany antes de enviar.';
       }
     }
 
@@ -1656,7 +1682,7 @@ app.post('/api/copilot-reply', requireApiAuth, async (req, res) => {
       needsDaniConfirmation = true;
       confirmWithDaniReasonPt =
         confirmWithDaniReasonPt ||
-        'A resposta envolve garantia ou retorno sem custo, que não faz parte das políticas aprovadas. Confirme diretamente com a Dani.';
+        'A resposta envolve garantia ou retorno sem custo, que não faz parte das políticas aprovadas. Confirme diretamente com a Dany.';
       finalReplyEn = '';
       finalReplyPt = '';
     }

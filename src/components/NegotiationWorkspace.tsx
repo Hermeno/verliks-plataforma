@@ -540,6 +540,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
           minimumPrice,
           twoHourPackagePrice: config.negotiation.twoHourPackagePrice,
           previousOutboundMessages,
+          leadCreatedAt: lead.createdAt,
           concession: lead.concession
             ? {
                 ...lead.concession,

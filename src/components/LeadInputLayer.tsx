@@ -528,7 +528,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             <option value="">Selecione a origem...</option>
             {LEAD_ORIGIN_OPTIONS.map((originOpt) => (
               <option key={originOpt} value={originOpt}>
-                {originOpt}
+                {originOpt === 'Facebook' ? 'Anúncio do Facebook' : originOpt}
               </option>
             ))}
           </select>

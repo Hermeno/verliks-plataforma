@@ -99,6 +99,7 @@ export function buildCopilotRequestBody(input: CopilotRequestInput) {
     minimumPrice: input.minimumPrice,
     twoHourPackagePrice: config.negotiation.twoHourPackagePrice,
     previousOutboundMessages: input.previousOutboundMessages,
+    leadCreatedAt: lead.createdAt,
     conversationHistory: input.conversationHistory.map((t) => ({
       createdAt: t.createdAt,
       clientMessageEn: t.clientMessageEn,

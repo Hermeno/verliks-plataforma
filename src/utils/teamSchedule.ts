@@ -340,7 +340,7 @@ export function buildHelperMessage(helper: PotentialHelperRecord, service: TeamS
     ? ` at ${service.timeLabelEn}${end ? ` (until about ${end})` : ''}`
     : '';
   const lines = [
-    `${hi}, this is Dani from Dany Clean Pro. You are scheduled for a cleaning on ${service.dateLabelEn}${time}.`,
+    `${hi}, this is Dany from Dany Clean Pro. You are scheduled for a cleaning on ${service.dateLabelEn}${time}.`,
     service.address ? `Address: ${service.address}` : 'I will send you the address soon.',
   ];
   if (service.clientName) lines.push(`Client: ${service.clientName}`);

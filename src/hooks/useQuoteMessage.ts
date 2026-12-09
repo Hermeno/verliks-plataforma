@@ -43,7 +43,7 @@ export function useQuoteMessage({
   // Um link (ex.: facebook.com/...) no campo cidade conta como cidade vazia.
   const missingCity = !formatOfficialCityName(input.city);
 
-  const { english, portuguese } = buildQuoteMessages(
+  const { english, portuguese, maxWords } = buildQuoteMessages(
     input,
     calc,
     finalPrimaryPrice,
@@ -59,6 +59,7 @@ export function useQuoteMessage({
   const wordCount = countWords(english);
   const compliance = validateNegotiationCompliance(english, {
     calendarVerified,
+    maxWords,
   });
   const ptIssues = validatePortugueseCompliance(portuguese, {
     calendarVerified,
@@ -80,6 +81,7 @@ export function useQuoteMessage({
     english,
     portuguese,
     wordCount,
+    maxWords,
     allViolations,
     missingName,
     missingOrigin,

@@ -35,7 +35,8 @@ function formatOriginEn(origin: LeadOrigin | ''): string {
   if (!origin) return 'on [Origem]';
   switch (origin) {
     case 'Facebook':
-      return 'on Facebook';
+      // Lead do formulário do anúncio (nunca dizer "grupo" aqui).
+      return 'through our Facebook ad';
     case 'Thumbtack':
       return 'on Thumbtack';
     case 'Nextdoor':
@@ -63,7 +64,7 @@ function formatOriginPt(origin: LeadOrigin | ''): string {
   if (!origin) return 'por [Origem]';
   switch (origin) {
     case 'Facebook':
-      return 'pelo Facebook';
+      return 'pelo nosso anúncio no Facebook';
     case 'Thumbtack':
       return 'pelo Thumbtack';
     case 'Nextdoor':
@@ -157,6 +158,26 @@ function formatExtrasPt(
  * Picks the longest candidate that fits within 60 words; if all exceed 60,
  * picks the shortest candidate.
  */
+/** Brinde da geladeira vale para leads que chegaram a partir de 08/12/2026 (meia-noite em CT). Igual a server/salesPlaybook.ts. */
+export const FIRST_CLEANING_GIFT_START = '2026-12-08T05:00:00.000Z';
+
+/**
+ * O lead ganha a geladeira por dentro de presente na primeira limpeza?
+ * Lead aberto da lista usa a data em que chegou; lead avulso (sem data) é de agora.
+ */
+export function isFirstCleaningGiftEligible(
+  leadCreatedAt: string | undefined,
+  referenceDate: Date = new Date()
+): boolean {
+  const created = leadCreatedAt ? Date.parse(leadCreatedAt) : referenceDate.getTime();
+  const when = Number.isFinite(created) ? created : referenceDate.getTime();
+  return when >= Date.parse(FIRST_CLEANING_GIFT_START);
+}
+
+export const QUOTE_WORD_LIMIT = 60;
+/** Com o brinde da geladeira (frase de 12 palavras) a primeira mensagem pode ir até 72. */
+export const QUOTE_WORD_LIMIT_WITH_GIFT = 72;
+
 function pickWithinWordLimit(candidates: string[], maxWords = 60): string {
   for (const candidate of candidates) {
     if (countWords(candidate) <= maxWords) {
@@ -176,7 +197,7 @@ export function buildQuoteMessages(
   referenceDate: Date = new Date(),
   cityFixedDays: CityFixedDayRule[] = DEFAULT_CITY_FIXED_DAYS,
   calendarAvailability?: CalendarAvailabilityResult | null
-): { english: string; portuguese: string } {
+): { english: string; portuguese: string; maxWords: number } {
   const firstName = input.clientName.trim().split(/\s+/)[0] || '';
   // Sem nome: "Hi there" (nunca mandar marcador como [Nome] para a cliente).
   const nameDisplay = firstName || 'there';
@@ -185,8 +206,8 @@ export function buildQuoteMessages(
   const originEn = formatOriginEn(input.origin);
   const originPt = formatOriginPt(input.origin);
 
-  const firstSentenceEn = `Hi ${nameDisplay}, this is Dani from Dany Clean Pro. You requested a cleaning quote ${originEn}.`;
-  const firstSentencePt = `${greetingPt} aqui é a Dani da Dany Clean Pro. Você pediu um orçamento de limpeza ${originPt}.`;
+  const firstSentenceEn = `Hi ${nameDisplay}, this is Dany from Dany Clean Pro. You requested a cleaning quote ${originEn}.`;
+  const firstSentencePt = `${greetingPt} aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza ${originPt}.`;
 
   const bedrooms = getBedroomCount(
     calc.effectiveTier.id,
@@ -208,6 +229,27 @@ export function buildQuoteMessages(
   const proofPt = showNeighborhoodProof
     ? ` Já limpamos casas em ${officialCity}.`
     : '';
+
+  // Brinde da geladeira (regra do Wagner, 09/12): já na primeira mensagem, logo depois do preço.
+  // Não entra em visita avulsa nem em move-in/out (geladeira já faz parte) nem quando a
+  // geladeira foi cobrada como extra.
+  const giftApplies =
+    isFirstCleaningGiftEligible(input.leadCreatedAt, referenceDate) &&
+    !calc.isVisitaAvulsa &&
+    input.serviceType !== 'move_in_out' &&
+    !input.extras.geladeira;
+  const giftEn = !giftApplies
+    ? ''
+    : input.serviceType === 'primeira_avulsa'
+      ? ' Plus, it includes the inside of your fridge as a gift.'
+      : ' Plus, the first one includes the inside of your fridge as a gift.';
+  const giftPt = giftApplies
+    ? ' Na primeira limpeza a geladeira por dentro vai de presente.'
+    : '';
+  // O brinde ganha espaço próprio: sem isso a mensagem cairia na versão curta e perderia
+  // a origem e o próprio brinde.
+  const wordLimit = giftApplies ? QUOTE_WORD_LIMIT_WITH_GIFT : QUOTE_WORD_LIMIT;
+  const pick = (candidates: string[]) => pickWithinWordLimit(candidates, wordLimit);
 
   const resolvedCityDates = resolveDateOptionsForCity(
     officialCity,
@@ -273,16 +315,16 @@ export function buildQuoteMessages(
       servicePt = `limpeza de janelas (${qty} janela${qty > 1 ? 's' : ''} e peitoris)`;
     }
 
-    const english = pickWithinWordLimit([
+    const english = pick([
       `${firstSentenceEn}\n\n${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingFullEn}`,
       `${firstSentenceEn}\n\n${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingMediumEn}`,
       `${firstSentenceEn}\n\n${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}.${proofEn} ${closingCompactEn}`,
-      `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}. ${closingCompactEn}`,
+      `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}. ${closingCompactEn}`,
     ]);
 
     const portuguese = `${firstSentencePt}\n\n${homeScopePt}, o serviço de ${servicePt} fica $${finalPrimaryPrice}${promoTagPt}.${proofPt} ${closingPt}`;
 
-    return { english, portuguese };
+    return { english, portuguese, maxWords: wordLimit };
   }
 
   if (input.serviceType === 'recorrente') {
@@ -305,66 +347,66 @@ export function buildQuoteMessages(
     if (input.frequency === 'mensal') {
       const biweeklyOption =
         calc.biweeklyTablePrice ?? calc.effectiveTier.quinzenal;
-      const biweeklyLongEn = `or $${biweeklyOption} a visit if you'd like it every two weeks`;
+      const biweeklyLongEn = `or $${biweeklyOption} a visit every other week`;
       const biweeklyShortEn = `or $${biweeklyOption} every other week`;
       const biweeklyClausePt = `ou $${biweeklyOption} por visita se preferir a cada duas semanas`;
 
       if (recurringAmount !== null) {
-        const english = pickWithinWordLimit([
-          `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn} and monthly visits are $${recurringAmount}, ${biweeklyLongEn}.${proofEn} ${closingFullEn}`,
-          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn} and monthly is $${recurringAmount}, ${biweeklyLongEn}.${proofEn} ${closingMediumEn}`,
-          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}${promoTagEn}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingMediumEn}`,
-          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingCompactEn}`,
-          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}.${proofEn} ${closingCompactEn}`,
-          `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`,
+        const english = pick([
+          `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn} and after that it's $${recurringAmount} once a month, ${biweeklyLongEn}.${giftEn}${proofEn} ${closingFullEn}`,
+          `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}, then $${recurringAmount} a month, ${biweeklyLongEn}.${giftEn}${proofEn} ${closingMediumEn}`,
+          `${firstSentenceEn}\n\n${homeScopeEn}, the first cleaning is $${finalPrimaryPrice}${promoTagEn}, then $${recurringAmount} a month or $${biweeklyOption} every other week.${giftEn}${proofEn} ${closingMediumEn}`,
+          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn}, monthly $${recurringAmount}, ${biweeklyShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
+          `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
+          `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`,
         ]);
 
-        const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e as visitas mensais ficam $${recurringAmount}, ${biweeklyClausePt}.${proofPt} ${closingPt}`;
+        const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e as visitas mensais ficam $${recurringAmount}, ${biweeklyClausePt}.${giftPt}${proofPt} ${closingPt}`;
 
-        return { english, portuguese };
+        return { english, portuguese, maxWords: wordLimit };
       }
 
-      const english = pickWithinWordLimit([
-        `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your monthly rate.${proofEn} ${closingFullEn}`,
-        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your monthly rate.${proofEn} ${closingCompactEn}`,
-        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, and I will confirm the monthly rate.${proofEn} ${closingCompactEn}`,
+      const english = pick([
+        `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your monthly rate.${giftEn}${proofEn} ${closingFullEn}`,
+        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your monthly rate.${giftEn}${proofEn} ${closingCompactEn}`,
+        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, and I will confirm the monthly rate.${giftEn}${proofEn} ${closingCompactEn}`,
       ]);
-      const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt}, e confirmo com você o valor das visitas mensais.${proofPt} ${closingPt}`;
-      return { english, portuguese };
+      const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt}, e confirmo com você o valor das visitas mensais.${giftPt}${proofPt} ${closingPt}`;
+      return { english, portuguese, maxWords: wordLimit };
     }
 
     if (recurringAmount !== null) {
       const recurringPhraseFullEn =
         input.frequency === 'quinzenal'
-          ? `visits every other week are $${recurringAmount} per visit`
-          : `ongoing weekly visits are $${recurringAmount} per visit`;
+          ? `after that it's $${recurringAmount} every other week`
+          : `after that it's $${recurringAmount} a week`;
       const recurringPhraseShortEn =
         input.frequency === 'quinzenal'
           ? `every other week is $${recurringAmount}`
           : `weekly is $${recurringAmount}`;
 
-      const english = pickWithinWordLimit([
-        `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseFullEn}.${proofEn} ${closingFullEn}`,
-        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${proofEn} ${closingMediumEn}`,
-        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${proofEn} ${closingCompactEn}`,
-        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}.${proofEn} ${closingCompactEn}`,
-        `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`,
+      const english = pick([
+        `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseFullEn}.${giftEn}${proofEn} ${closingFullEn}`,
+        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${giftEn}${proofEn} ${closingMediumEn}`,
+        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn} and ${recurringPhraseShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
+        `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
+        `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`,
       ]);
 
-      const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e a manutenção ${freqPt} fica $${recurringAmount} por visita.${proofPt} ${closingPt}`;
+      const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt} e a manutenção ${freqPt} fica $${recurringAmount} por visita.${giftPt}${proofPt} ${closingPt}`;
 
-      return { english, portuguese };
+      return { english, portuguese, maxWords: wordLimit };
     }
 
     const freqLabelEn =
       input.frequency === 'quinzenal' ? 'every other week' : 'weekly';
-    const english = pickWithinWordLimit([
-      `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your ${freqLabelEn} rate.${proofEn} ${closingFullEn}`,
-      `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm the ${freqLabelEn} rate.${proofEn} ${closingCompactEn}`,
-      `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, and I will confirm the recurring rate.${proofEn} ${closingCompactEn}`,
+    const english = pick([
+      `${firstSentenceEn}\n\n${homeScopeEn}, your first cleaning${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm your ${freqLabelEn} rate.${giftEn}${proofEn} ${closingFullEn}`,
+      `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}, and I will confirm the ${freqLabelEn} rate.${giftEn}${proofEn} ${closingCompactEn}`,
+      `${firstSentenceEn}\n\n${homeScopeEn}, first cleaning $${finalPrimaryPrice}, and I will confirm the recurring rate.${giftEn}${proofEn} ${closingCompactEn}`,
     ]);
-    const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt}, e confirmo com você o valor por visita ${freqPt}.${proofPt} ${closingPt}`;
-    return { english, portuguese };
+    const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${promoTagPt}, e confirmo com você o valor por visita ${freqPt}.${giftPt}${proofPt} ${closingPt}`;
+    return { english, portuguese, maxWords: wordLimit };
   }
 
   if (input.serviceType === 'deep_clean') {
@@ -373,20 +415,21 @@ export function buildQuoteMessages(
       rangeMin,
       computeDeepCleanRangeMax(rangeMin, deepCleanRangeMarginPercent)
     );
-    const deepIntroEn = `Hi ${nameDisplay}, this is Dani from Dany Clean Pro. You requested a deep cleaning quote ${originEn}.`;
-    const deepIntroPt = `${greetingPt} aqui é a Dani da Dany Clean Pro. Você pediu um orçamento de deep cleaning ${originPt}.`;
-    const deepScopeEn = `For your ${bedrooms}-bedroom home it's usually $${rangeMin} to $${rangeMax}${promoTagEn}.`;
+    // Regra do Wagner (08/12): nunca "deep clean" para a cliente, sempre "first cleaning";
+    // limpeza pesada só em faixa de preço, o valor exato vem depois das fotos ou da visita.
+    const deepIntroEn = `Hi ${nameDisplay}, this is Dany from Dany Clean Pro. You requested a cleaning quote ${originEn}.`;
+    const deepIntroPt = `${greetingPt} aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza ${originPt}.`;
+    const deepScopeEn = `For your ${bedrooms}-bedroom home, the first cleaning is usually $${rangeMin} to $${rangeMax}${promoTagEn}.`;
 
-    const english = pickWithinWordLimit([
-      `${deepIntroEn}\n\n${deepScopeEn} For an exact price, could you text me 3 photos or a short video of the kitchen, main bathroom and living room? No need to tidy up first. If you'd rather, I can stop by.`,
-      `${deepIntroEn}\n\n${deepScopeEn} For an exact price, could you text me 3 photos or a video of the kitchen, main bathroom and living room? No need to tidy up first. If you'd rather, I can stop by.`,
-      `${deepIntroEn}\n\n${deepScopeEn} For an exact price, could you text me 3 photos or a video of the kitchen, main bathroom and living room? No need to tidy up first. Or I can stop by.`,
-      `${deepIntroEn}\n\n${deepScopeEn} For an exact price, send 3 photos or a video of the kitchen, main bath and living room? No need to tidy first. Or I can stop by.`,
+    const english = pick([
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me 2 to 4 photos of the kitchen, bathroom and living room? Send it just as it is, no need to tidy up. We've seen it all. It's only so we can give you an exact price. If you'd rather, I can stop by.`,
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you text me 2 to 4 photos, just as it is? No need to tidy up, we've seen it all. It's only for an exact price. Or I can stop by.`,
+      `${deepIntroEn}\n\n${deepScopeEn}${giftEn} Could you send 2 to 4 photos of the kitchen and bathroom, just as it is? It's only for an exact price. Or I can stop by.`,
     ]);
 
-    const portuguese = `${deepIntroPt}\n\nPara sua casa de ${bedrooms} ${bedroomWordPt} geralmente fica de $${rangeMin} a $${rangeMax}${promoTagPt}. Para fechar o valor exato, pode me enviar 3 fotos ou um vídeo curto da cozinha, banheiro principal e sala? Não precisa arrumar antes. Se preferir, posso passar aí.`;
+    const portuguese = `${deepIntroPt}\n\nPara sua casa de ${bedrooms} ${bedroomWordPt} geralmente fica de $${rangeMin} a $${rangeMax}${promoTagPt} na primeira limpeza.${giftPt} Pode me mandar de 2 a 4 fotos da cozinha, banheiro e sala? Manda do jeito que está, não precisa arrumar. A gente já viu de tudo. É só para te passar o preço exato. Se preferir, posso passar aí.`;
 
-    return { english, portuguese };
+    return { english, portuguese, maxWords: wordLimit };
   }
 
   if (input.serviceType === 'move_in_out') {
@@ -395,16 +438,16 @@ export function buildQuoteMessages(
     const extraAddonsPt = formatExtrasPt(input, 'move_in_out');
     const addonsPt = extraAddonsPt ? ` Além de ${extraAddonsPt}.` : '';
 
-    const english = pickWithinWordLimit([
-      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out cleaning is $${finalPrimaryPrice}${promoTagEn} (includes oven, fridge, cabinets, windows${addonsEn}).${proofEn} ${closingFullEn}`,
-      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice}${promoTagEn} (oven, fridge, cabinets, windows included).${proofEn} ${closingMediumEn}`,
-      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice} (oven, fridge, cabinets, windows).${proofEn} ${closingCompactEn}`,
-      `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom move-in or move-out cleaning${inCityEn} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`,
+    const english = pick([
+      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out cleaning is $${finalPrimaryPrice}${promoTagEn} (includes oven, fridge, cabinets, windows${addonsEn}).${giftEn}${proofEn} ${closingFullEn}`,
+      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice}${promoTagEn} (oven, fridge, cabinets, windows included).${giftEn}${proofEn} ${closingMediumEn}`,
+      `${firstSentenceEn}\n\n${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice} (oven, fridge, cabinets, windows).${giftEn}${proofEn} ${closingCompactEn}`,
+      `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom move-in or move-out cleaning${inCityEn} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`,
     ]);
 
     const portuguese = `${firstSentencePt}\n\n${homeScopePt}, a limpeza move-in e move-out fica $${finalPrimaryPrice}${promoTagPt}, já incluindo forno, geladeira, armários e janelas por dentro.${addonsPt}${proofPt} ${closingPt}`;
 
-    return { english, portuguese };
+    return { english, portuguese, maxWords: wordLimit };
   }
 
   // Primeira limpeza avulsa
@@ -415,14 +458,14 @@ export function buildQuoteMessages(
   const extrasCompactClause = extrasCompact ? ` (incl. ${extrasCompact})` : '';
   const extrasPtClause = extrasPt ? ` (incluindo ${extrasPt})` : '';
 
-  const english = pickWithinWordLimit([
-    `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingFullEn}`,
-    `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${closingMediumEn}`,
-    `${firstSentenceEn}\n\n${homeScopeEn}, cleaning is $${finalPrimaryPrice}.${proofEn} ${closingCompactEn}`,
-    `Hi ${nameDisplay}, Dani from Dany Clean Pro here. ${bedrooms}-bedroom cleaning${inCityEn} is $${finalPrimaryPrice}. ${closingCompactEn}`,
+  const english = pick([
+    `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasFullClause} is $${finalPrimaryPrice}${promoTagEn}.${giftEn}${proofEn} ${closingFullEn}`,
+    `${firstSentenceEn}\n\n${homeScopeEn}, your cleaning total${extrasCompactClause} is $${finalPrimaryPrice}${promoTagEn}.${giftEn}${proofEn} ${closingMediumEn}`,
+    `${firstSentenceEn}\n\n${homeScopeEn}, cleaning is $${finalPrimaryPrice}.${giftEn}${proofEn} ${closingCompactEn}`,
+    `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom cleaning${inCityEn} is $${finalPrimaryPrice}. ${closingCompactEn}`,
   ]);
 
-  const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua limpeza${extrasPtClause} fica $${finalPrimaryPrice}${promoTagPt}.${proofPt} ${closingPt}`;
+  const portuguese = `${firstSentencePt}\n\n${homeScopePt}, sua limpeza${extrasPtClause} fica $${finalPrimaryPrice}${promoTagPt}.${giftPt}${proofPt} ${closingPt}`;
 
-  return { english, portuguese };
+  return { english, portuguese, maxWords: wordLimit };
 }
