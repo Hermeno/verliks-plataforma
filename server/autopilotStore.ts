@@ -12,12 +12,14 @@ export type SmsMode = 'off' | 'approve' | 'auto_delay';
 export interface AutopilotSettings {
   /** Botão "Pausar tudo": nada sai e nada novo é preparado. */
   paused: boolean;
-  /** off = motor desligado; approve = prepara e a Dany envia com 1 clique; auto_delay = envia sozinho após 3 min. */
+  /** off = motor desligado; approve = prepara e a Dany envia com 1 clique; auto_delay = envia sozinho após autoSendDelayMinutes. */
   smsMode: SmsMode;
   /** Seguimentos (dia 1/3/7) também saem sozinhos no modo automático. Começa desligado. */
   autoFollowUps: boolean;
   /** Avisa por SMS os números do aviso de lead quando precisa da Dany ou a cliente pede ligação. */
   ownerAlerts: boolean;
+  /** Espera do modo automático antes de enviar (minutos, 1 a 10). */
+  autoSendDelayMinutes: number;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   smsMode: 'approve',
   autoFollowUps: false,
   ownerAlerts: false,
+  autoSendDelayMinutes: 2,
   dailyCap: 150,
   perContactCap: 2,
   updatedAt: null,
@@ -141,6 +144,7 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     smsMode: mode,
     autoFollowUps: typeof r.autoFollowUps === 'boolean' ? r.autoFollowUps : base.autoFollowUps,
     ownerAlerts: typeof r.ownerAlerts === 'boolean' ? r.ownerAlerts : base.ownerAlerts,
+    autoSendDelayMinutes: num(r.autoSendDelayMinutes, base.autoSendDelayMinutes, 1, 10),
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),
     perContactCap: num(r.perContactCap, base.perContactCap, 1, 3),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt,

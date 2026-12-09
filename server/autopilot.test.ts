@@ -60,14 +60,14 @@ test('Pausar tudo: nada é preparado nem enviado', async () => {
   assert.equal(sent.length, 0);
 });
 
-test('automático com espera: só envia depois de 3 min e dentro do horário', async () => {
+test('automático com espera: só envia depois da espera (padrão 2 min) e dentro do horário', async () => {
   const t = { phone, optedOut: false, messages: [out('SM1', 'Hi Ann, $180.', '2026-12-09T15:00:00Z'), inn('SM2', 'Do you bring supplies?', '2026-12-09T15:05:00Z')] };
   const { deps, store, sent, setClock } = setup([t], '2026-12-09T15:06:00Z');
   await store.update('2026-12-09', (s) => {
     s.settings.smsMode = 'auto_delay';
   });
   await runAutopilotTick(deps);
-  assert.equal(sent.length, 0, 'ainda dentro dos 3 min');
+  assert.equal(sent.length, 0, 'ainda dentro da espera');
   setClock('2026-12-09T15:10:00Z');
   const r = await runAutopilotTick(deps);
   assert.equal(r.autoSent, 1);
@@ -118,4 +118,20 @@ test('STOP fecha rascunho aberto e bloqueia seguimento', async () => {
   const s = await store.read('2026-12-09');
   assert.ok(s.stopped[phone]);
   assert.equal(Object.values(s.items).filter((i) => i.status === 'draft').length, 0);
+});
+
+test('automático: espera configurável (5 min) segura o envio', async () => {
+  const t = { phone, optedOut: false, messages: [out('SM1', 'Hi Ann, $180.', '2026-12-09T15:00:00Z'), inn('SM2', 'Do you bring supplies?', '2026-12-09T15:05:00Z')] };
+  const { deps, store, sent, setClock } = setup([t], '2026-12-09T15:06:00Z');
+  await store.update('2026-12-09', (s) => {
+    s.settings.smsMode = 'auto_delay';
+    s.settings.autoSendDelayMinutes = 5;
+  });
+  await runAutopilotTick(deps);
+  setClock('2026-12-09T15:09:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 0, '3 min < 5 min');
+  setClock('2026-12-09T15:12:00Z');
+  const r = await runAutopilotTick(deps);
+  assert.equal(r.autoSent, 1);
 });

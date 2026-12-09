@@ -5,7 +5,7 @@
 // 2. decide o que fazer em cada uma (autopilotRules.ts);
 // 3. prepara o rascunho com o Copiloto (mesmas regras, manual e promoções);
 // 4. no modo "aprovar", PARA aqui: a Dany envia com 1 clique;
-//    no modo automático com espera, envia depois de 3 min se todas as travas deixarem.
+//    no modo automático com espera, envia depois da espera configurada (padrão 2 min) se todas as travas deixarem.
 //
 // Tudo que fala com o mundo (Twilio, Claude, Firestore) entra por `deps`, para dar
 // para testar sem mandar nada.
@@ -23,7 +23,12 @@ import {
   type AutopilotStore,
 } from './autopilotStore.ts';
 
-export const AUTO_SEND_DELAY_MS = 3 * 60_000;
+export const DEFAULT_AUTO_SEND_DELAY_MS = 2 * 60_000;
+
+export function autoSendDelayMs(minutes: number | undefined): number {
+  const n = Number(minutes);
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? Math.round(n) * 60_000 : DEFAULT_AUTO_SEND_DELAY_MS;
+}
 /** No máximo quantas conversas novas o Claude prepara por rodada (custo e tempo). */
 export const MAX_DRAFTS_PER_TICK = 6;
 /** "Enviando" travado há mais que isso vira "precisa da Dany". */
@@ -209,7 +214,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
         status: 'draft',
         draftEn: draft.replyEn.slice(0, 1200),
         draftPt: draft.replyPt.slice(0, 1500),
-        sendAfter: autoAllowed ? new Date(now.getTime() + AUTO_SEND_DELAY_MS).toISOString() : null,
+        sendAfter: autoAllowed ? new Date(now.getTime() + autoSendDelayMs(settings.autoSendDelayMinutes)).toISOString() : null,
       });
       result.drafts += 1;
     } catch (err) {

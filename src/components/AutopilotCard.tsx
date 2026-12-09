@@ -22,6 +22,7 @@ interface AutopilotSettings {
   smsMode: SmsMode;
   autoFollowUps: boolean;
   ownerAlerts: boolean;
+  autoSendDelayMinutes: number;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -63,7 +64,7 @@ interface AutopilotStateDto {
 const MODE_LABELS: Record<SmsMode, string> = {
   off: 'Desligado',
   approve: 'Aprovar com 1 clique',
-  auto_delay: 'Automático (espera 3 min)',
+  auto_delay: 'Automático (com espera)',
 };
 
 const KIND_LABELS: Record<AutopilotItem['kind'], string> = {
@@ -187,7 +188,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const changeMode = (mode: SmsMode) => {
     if (mode === 'auto_delay') {
       const ok = window.confirm(
-        'Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, 3 minutos depois de prontas, só das 9h às 20h (seg a sáb). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.'
+        `Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, ${state?.settings.autoSendDelayMinutes ?? 2} minuto(s) depois de prontas, só das 9h às 20h (seg a sáb). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.`
       );
       if (!ok) return;
     }
@@ -239,7 +240,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 ? 'Desligado.'
                 : settings.smsMode === 'approve'
                 ? 'Prepara as respostas. Nada sai sem o seu clique.'
-                : 'Respostas simples saem sozinhas após 3 min (9h às 20h).'
+                : `Respostas simples saem sozinhas após ${settings.autoSendDelayMinutes ?? 2} min (9h às 20h).`
               : 'Carregando…'}
           </p>
         </div>
@@ -295,6 +296,22 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               onChange={(e) => saveSettings({ ownerAlerts: e.target.checked })}
             />
             Me avisar por SMS quando precisar da Dany
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <span className="font-medium text-slate-700">Espera antes de enviar:</span>
+            <select
+              id="autopilotDelay"
+              value={settings.autoSendDelayMinutes ?? 2}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ autoSendDelayMinutes: Number(e.target.value) })}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {[1, 2, 3, 5, 10].map((m) => (
+                <option key={m} value={m}>
+                  {m} min
+                </option>
+              ))}
+            </select>
           </label>
           {settings.smsMode === 'auto_delay' && (
             <label className="inline-flex items-center gap-2 cursor-pointer">
