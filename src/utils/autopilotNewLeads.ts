@@ -22,6 +22,7 @@ const RESEND_EVERY_MS = 10 * 60_000;
 export interface NewLeadOffer {
   leadId: string;
   phone: string;
+  email: string;
   leadName: string;
   createdAt: string;
   textEn: string;
@@ -47,8 +48,11 @@ export function buildNewLeadOffers(
     if (isTestLead(lead) || marks[lead.id]?.mark === 'dispensado') continue;
     const created = Date.parse(lead.createdAt);
     if (!Number.isFinite(created) || now - created > MAX_AGE_MS) continue;
-    const phone = normalizeUsPhone(lead.phone || '');
-    if (!phone || isTestPhone(phone)) continue;
+    const rawPhone = normalizeUsPhone(lead.phone || '');
+    if (rawPhone && isTestPhone(rawPhone)) continue;
+    const phone = rawPhone;
+    const email = /^[^\s@<>"]+@[^\s@<>"]+\.[A-Za-z]{2,}$/.test((lead.email || '').trim()) ? lead.email.trim().toLowerCase() : '';
+    if (!phone && !email) continue;
     try {
       const quote = buildMessengerFormQuote(buildLeadTextForParser(lead), config, lead.createdAt, lead.name, {
         origin: originFor(lead),
@@ -59,8 +63,10 @@ export function buildNewLeadOffers(
       out.push({
         leadId: lead.id,
         phone,
+        email,
         leadName: lead.name || quote.input.clientName || '',
         createdAt: lead.createdAt,
+        // Sem telefone: o texto vai só por e-mail (o servidor tira o STOP no e-mail).
         textEn: buildFirstSmsDraft(quote.english, true),
         textPt: quote.portuguese,
         warning: quote.missingHouseSize ? 'o formulário não trouxe quartos/banheiros, confira o preço' : '',

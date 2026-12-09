@@ -62,6 +62,14 @@ import {
 import { createPromotionsStore } from './server/promotionsStore.ts';
 import { runAutopilotTick, type AutopilotDeps, type DraftResult } from './server/autopilot.ts';
 import { applyFirstOffers, sanitizeFirstOffers, withOptOutNotice } from './server/autopilotFirst.ts';
+import { buildEmailFromSms, emailFooterProblem, FIRST_EMAIL_SUBJECT } from './server/emailRules.ts';
+import {
+  connectGmailWithCode,
+  disconnectGmail,
+  getGmailStatus,
+  GmailReconnectNeededError,
+  sendGmail,
+} from './server/gmailSender.ts';
 import {
   buildConversationTurns,
   isWithinSendingWindow,
@@ -3348,9 +3356,72 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         return res.status(400).json({ error: message });
       }
     }
+    if (action === 'send_email') {
+      if (body.humanConfirmed !== true) {
+        return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa.' });
+      }
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      const subject = typeof body.subject === 'string' && body.subject.trim() ? body.subject.trim().slice(0, 140) : FIRST_EMAIL_SUBJECT;
+      const { result: claimed } = await autopilotStore.update(day, (s) => {
+        const it = s.items[id];
+        if (!it || it.kind !== 'first' || !it.email) return 'missing';
+        if (it.emailSentAt) return 'already';
+        if (s.emailStopped[it.email]) return 'stopped';
+        const footerIssue = emailFooterProblem(s.settings.emailFooterAddress);
+        if (footerIssue) return `footer:${footerIssue}`;
+        it.emailSentAt = 'sending';
+        it.updatedAt = now.toISOString();
+        return { email: it.email, footer: s.settings.emailFooterAddress };
+      });
+      if (claimed === 'missing') return res.status(404).json({ error: 'Este item não tem e-mail.' });
+      if (claimed === 'already') return res.status(409).json({ error: 'O e-mail deste lead já foi enviado.' });
+      if (claimed === 'stopped') return res.status(409).json({ error: 'Esta cliente pediu para não receber e-mail.' });
+      if (typeof claimed === 'string') return res.status(400).json({ error: `Antes de enviar: ${claimed.slice(7)}.` });
+      const emailText = buildEmailFromSms(text, claimed.footer);
+      const blocked = blockingSendIssue(text);
+      try {
+        if (!text) throw new Error('A mensagem está vazia.');
+        if (blocked) throw new Error(blocked);
+        const sent = await sendGmail({ to: claimed.email, subject, text: emailText });
+        await autopilotStore.update(day, (s) => {
+          const it = s.items[id];
+          if (it) {
+            it.emailSentAt = new Date().toISOString();
+            if (!it.phone) {
+              it.status = 'sent';
+              it.sentBy = who;
+              it.draftEn = text;
+            }
+            it.updatedAt = new Date().toISOString();
+          }
+        });
+        console.log(`Atendimento: ${who} enviou e-mail da 1ª mensagem (${sent.id})`);
+        return res.json({ ok: true, id: sent.id });
+      } catch (err) {
+        await autopilotStore.update(day, (s) => {
+          const it = s.items[id];
+          if (it && it.emailSentAt === 'sending') {
+            delete it.emailSentAt;
+            it.error = err instanceof Error ? err.message.slice(0, 200) : 'erro ao enviar e-mail';
+            it.updatedAt = new Date().toISOString();
+          }
+        });
+        const status = err instanceof GmailReconnectNeededError ? 409 : 400;
+        return res.status(status).json({ error: err instanceof Error ? err.message : 'Erro ao enviar e-mail.', reconnect: status === 409 });
+      }
+    }
     const { result } = await autopilotStore.update(day, (s) => {
       const it = s.items[id];
       if (!it) return 'missing';
+      if (action === 'email_stop') {
+        if (it.email) s.emailStopped[it.email] = now.toISOString();
+        it.email = '';
+        if (!it.phone && (it.status === 'draft' || it.status === 'needs_dany')) {
+          it.status = 'resolved';
+          it.updatedAt = now.toISOString();
+        }
+        return 'ok';
+      }
       if (action === 'discard' || action === 'resolve') {
         if (it.status === 'draft' || it.status === 'needs_dany') {
           it.status = action === 'discard' ? 'discarded' : 'resolved';
@@ -3575,6 +3646,36 @@ app.post('/api/calendar/connect', requireApiAuth, async (req: AuthenticatedReque
       error: err instanceof Error ? err.message : 'Não foi possível conectar a agenda.',
     });
   }
+});
+
+// Gmail da empresa para o e-mail do atendimento (só "enviar", não lê a caixa).
+app.get('/api/gmail/status', requireApiAuth, async (_req, res) => {
+  try {
+    return res.json(await getGmailStatus());
+  } catch {
+    return res.json({ configured: false, connected: false, senderEmail: null, clientId: '' });
+  }
+});
+
+app.post('/api/gmail/connect', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!code || code.length > 2048) return res.status(400).json({ error: 'Código do Google ausente.' });
+  try {
+    const result = await connectGmailWithCode(code, {
+      connectedByEmail: req.authenticatedUser?.email || '',
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin : null,
+    });
+    console.log(`Gmail do atendimento conectado por ${req.authenticatedUser?.email || 'usuário'}`);
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Erro ao conectar Gmail:', err instanceof Error ? err.message : err);
+    return res.status(400).json({ error: err instanceof Error ? err.message : 'Não foi possível conectar o Gmail.' });
+  }
+});
+
+app.post('/api/gmail/disconnect', requireApiAuth, async (_req, res) => {
+  await disconnectGmail();
+  return res.json({ ok: true });
 });
 
 app.post('/api/calendar/token', requireApiAuth, async (req, res) => {

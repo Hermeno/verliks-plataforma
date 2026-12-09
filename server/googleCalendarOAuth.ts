@@ -63,7 +63,7 @@ export function initCalendarOAuth(
       : getFirestore(adminApp);
 }
 
-function getOAuthConfig(): OAuthConfig | null {
+export function getOAuthConfig(): OAuthConfig | null {
   const clientId = (process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim() || defaultClientId;
   const clientSecret = (process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim();
   if (!clientId || !clientSecret) return null;
@@ -87,7 +87,7 @@ function encryptionKey(): Buffer {
   return crypto.createHash('sha256').update(`dany-calendar:${base}`).digest();
 }
 
-function encrypt(plain: string): string {
+export function encrypt(plain: string): string {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
@@ -95,7 +95,7 @@ function encrypt(plain: string): string {
   return ['v1', iv.toString('base64'), tag.toString('base64'), data.toString('base64')].join('.');
 }
 
-function decrypt(payload: string): string {
+export function decrypt(payload: string): string {
   const [version, ivB64, tagB64, dataB64] = payload.split('.');
   if (version !== 'v1' || !ivB64 || !tagB64 || !dataB64) {
     throw new Error('Formato de token inválido.');
@@ -144,7 +144,7 @@ interface GoogleTokenResponse {
   error_description?: string;
 }
 
-async function postToken(params: Record<string, string>): Promise<GoogleTokenResponse> {
+export async function postToken(params: Record<string, string>): Promise<GoogleTokenResponse> {
   const response = await fetch(TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -162,7 +162,7 @@ function hasCalendarScopes(scope: string | undefined): boolean {
   return CALENDAR_SCOPES.every((s) => granted.has(s));
 }
 
-function emailFromIdToken(idToken: string | undefined): string | null {
+export function emailFromIdToken(idToken: string | undefined): string | null {
   if (!idToken) return null;
   try {
     const payload = JSON.parse(
@@ -351,4 +351,9 @@ export async function disconnectCalendar(): Promise<void> {
     }
   }
   await deleteGrant();
+}
+
+/** Firestore do servidor (o mesmo da agenda), para outras conexões do Google. */
+export function getServerFirestore(): Firestore | null {
+  return firestore;
 }

@@ -19,7 +19,10 @@ export const OPT_OUT_NOTICE = 'Reply STOP to opt out.';
 
 export interface FirstMessageOffer {
   leadId: string;
+  /** '' quando o lead só deixou e-mail. */
   phone: string;
+  /** '' quando o lead não deixou e-mail. */
+  email: string;
   leadName: string;
   createdAt: string;
   textEn: string;
@@ -53,16 +56,21 @@ export function sanitizeFirstOffers(
     const e = entry as Record<string, unknown>;
     const leadId = str(e.leadId, 120);
     const phone = normalizePhone(e.phone);
+    const emailRaw = str(e.email, 160).toLowerCase();
+    const email = /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(emailRaw) ? emailRaw : '';
     const textEn = str(e.textEn, 1200);
     const createdAt = str(e.createdAt, 40);
-    if (!leadId || !phone || !textEn || !createdAt || Number.isNaN(Date.parse(createdAt))) continue;
-    if (isBlockedPhone(phone) || seen.has(phone)) continue;
+    if (!leadId || (!phone && !email) || !textEn || !createdAt || Number.isNaN(Date.parse(createdAt))) continue;
+    if (phone && isBlockedPhone(phone)) continue;
+    const key = phone || email;
+    if (seen.has(key)) continue;
     // Preço sempre vem da calculadora; nunca marcador sem preencher.
     if (/\[[^\]]+\]/.test(textEn)) continue;
-    seen.add(phone);
+    seen.add(key);
     out.push({
       leadId,
       phone,
+      email,
       leadName: str(e.leadName, 80),
       createdAt,
       textEn: withOptOutNotice(textEn),
@@ -110,20 +118,24 @@ export function applyFirstOffers(
       skip('lead com mais de 48 h');
       continue;
     }
-    if (contactedPhones.has(offer.phone)) {
+    if (offer.phone && contactedPhones.has(offer.phone)) {
       skip('já tem conversa por SMS');
       continue;
     }
-    if (state.stopped[offer.phone]) {
+    if (offer.phone && state.stopped[offer.phone]) {
       skip('pediu STOP');
       continue;
     }
-    const until = state.takeover[offer.phone];
+    if (!offer.phone && state.emailStopped[offer.email]) {
+      skip('pediu para não receber e-mail');
+      continue;
+    }
+    const until = offer.phone ? state.takeover[offer.phone] : '';
     if (until && Date.parse(until) > nowMs) {
       skip('a Dany assumiu');
       continue;
     }
-    if (Object.values(state.items).some((i) => i.phone === offer.phone && isOpen(i))) {
+    if (offer.phone && Object.values(state.items).some((i) => i.phone === offer.phone && isOpen(i))) {
       skip('já tem item aberto');
       continue;
     }
@@ -141,6 +153,7 @@ export function applyFirstOffers(
       draftEn: offer.textEn,
       draftPt: offer.textPt,
       leadName: offer.leadName,
+      email: offer.email,
       // 1ª mensagem NUNCA sai sozinha: sempre o clique da Dany.
       sendAfter: null,
       autoBlockedReason: '',
@@ -162,7 +175,7 @@ export function applyFirstOffers(
 export function supersedeContactedFirsts(state: AutopilotState, contactedPhones: Set<string>, now: Date): number {
   let n = 0;
   for (const it of Object.values(state.items)) {
-    if (it.kind === 'first' && (it.status === 'draft' || it.status === 'needs_dany') && contactedPhones.has(it.phone)) {
+    if (it.kind === 'first' && it.phone && (it.status === 'draft' || it.status === 'needs_dany') && contactedPhones.has(it.phone)) {
       it.status = 'superseded';
       it.updatedAt = now.toISOString();
       n += 1;

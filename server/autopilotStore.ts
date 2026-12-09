@@ -20,6 +20,8 @@ export interface AutopilotSettings {
   ownerAlerts: boolean;
   /** Espera do modo automático antes de enviar (minutos, 1 a 10). */
   autoSendDelayMinutes: number;
+  /** Endereço físico no rodapé do e-mail (CAN-SPAM). Sem ele, nada sai por e-mail. */
+  emailFooterAddress: string;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   autoFollowUps: false,
   ownerAlerts: false,
   autoSendDelayMinutes: 2,
+  emailFooterAddress: '',
   dailyCap: 150,
   perContactCap: 2,
   updatedAt: null,
@@ -53,6 +56,10 @@ export interface AutopilotItem {
   draftEn: string;
   draftPt: string;
   leadName: string;
+  /** E-mail da cliente (só na 1ª mensagem de lead novo, quando o formulário trouxe). */
+  email?: string;
+  /** Quando o e-mail saiu (ISO). */
+  emailSentAt?: string;
   /** Envio automático só depois desta hora (modo automático com espera). */
   sendAfter: string | null;
   /** Por que não saiu sozinho (fora do horário, limite...). */
@@ -82,6 +89,8 @@ export interface AutopilotState {
   takeover: Record<string, string>;
   /** Quem pediu STOP (ISO de quando). */
   stopped: Record<string, string>;
+  /** E-mails que pediram para não receber mais (minúsculo -> ISO). */
+  emailStopped: Record<string, string>;
   /** Leads que já ganharam o item da 1ª mensagem (id do lead -> ISO). */
   firstDone: Record<string, string>;
   items: Record<string, AutopilotItem>;
@@ -117,6 +126,7 @@ export function emptyState(day: string): AutopilotState {
     handled: {},
     takeover: {},
     stopped: {},
+    emailStopped: {},
     firstDone: {},
     items: {},
     stats: emptyStats(day),
@@ -148,6 +158,8 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     autoFollowUps: typeof r.autoFollowUps === 'boolean' ? r.autoFollowUps : base.autoFollowUps,
     ownerAlerts: typeof r.ownerAlerts === 'boolean' ? r.ownerAlerts : base.ownerAlerts,
     autoSendDelayMinutes: num(r.autoSendDelayMinutes, base.autoSendDelayMinutes, 1, 10),
+    emailFooterAddress:
+      typeof r.emailFooterAddress === 'string' ? r.emailFooterAddress.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) : base.emailFooterAddress,
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),
     perContactCap: num(r.perContactCap, base.perContactCap, 1, 3),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt,
@@ -163,6 +175,7 @@ export function normalizeState(raw: unknown, day: string): AutopilotState {
   state.takeover = asStringMap(r.takeover);
   state.stopped = asStringMap(r.stopped);
   state.firstDone = asStringMap(r.firstDone);
+  state.emailStopped = asStringMap(r.emailStopped);
   const items = asRecord(r.items);
   for (const [id, item] of Object.entries(items)) {
     const it = asRecord(item);

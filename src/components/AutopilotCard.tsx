@@ -4,6 +4,7 @@ import {
   Bot,
   Check,
   Hand,
+  Mail,
   MessageSquare,
   Pause,
   Phone,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient';
 import { formatUsPhone } from '../utils/smsInbox';
+import { useGmailStatus } from '../utils/gmailConnect';
 
 type SmsMode = 'off' | 'approve' | 'auto_delay';
 
@@ -23,6 +25,7 @@ interface AutopilotSettings {
   autoFollowUps: boolean;
   ownerAlerts: boolean;
   autoSendDelayMinutes: number;
+  emailFooterAddress: string;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -41,6 +44,8 @@ interface AutopilotItem {
   draftEn: string;
   draftPt: string;
   leadName: string;
+  email?: string;
+  emailSentAt?: string;
   sendAfter: string | null;
   autoBlockedReason: string;
   sentBy: string;
@@ -119,6 +124,8 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const gmail = useGmailStatus(enabled);
+  const [footerDraft, setFooterDraft] = useState<string | null>(null);
   const lastTick = useRef(0);
 
   const load = useCallback(async () => {
@@ -197,7 +204,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
     saveSettings({ smsMode: mode });
   };
 
-  const act = async (item: AutopilotItem, action: 'send' | 'discard' | 'resolve' | 'takeover') => {
+  const act = async (item: AutopilotItem, action: 'send' | 'send_email' | 'email_stop' | 'discard' | 'resolve' | 'takeover') => {
     setBusy(item.id);
     setActionError(null);
     try {
@@ -205,9 +212,12 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
       const response = await apiFetch(`/api/autopilot/items/${encodeURIComponent(item.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action === 'send' ? { action, text, humanConfirmed: true } : { action }),
+        body: JSON.stringify(
+          action === 'send' || action === 'send_email' ? { action, text, humanConfirmed: true } : { action }
+        ),
       });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { error?: string; reconnect?: boolean };
+      if (payload.reconnect) void gmail.reload();
       if (!response.ok) throw new Error(payload.error || 'Não consegui concluir.');
       setConfirmingId(null);
       await load();
@@ -347,6 +357,65 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
         </p>
       )}
 
+      {settings && (
+        <div className="rounded-lg border border-slate-200 bg-white/70 p-3 space-y-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Mail className="w-4 h-4 text-slate-600" />
+            <span className="font-medium text-slate-700">E-mail:</span>
+            {gmail.status?.connected ? (
+              <>
+                <span className="text-emerald-800">sai do {gmail.status.senderEmail}</span>
+                <button
+                  type="button"
+                  onClick={() => gmail.disconnect()}
+                  disabled={gmail.busy}
+                  className="text-xs text-slate-500 underline"
+                >
+                  Desconectar
+                </button>
+              </>
+            ) : gmail.status && !gmail.status.configured ? (
+              <span className="text-slate-500">Google não configurado no servidor.</span>
+            ) : (
+              <button
+                type="button"
+                id="autopilotConnectGmail"
+                onClick={gmail.connect}
+                disabled={gmail.busy || !gmail.status}
+                className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Conectar Gmail da Dany Clean Pro
+              </button>
+            )}
+          </div>
+          {gmail.error && <p className="text-xs text-red-600">{gmail.error}</p>}
+          <label className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-700">Endereço no rodapé do e-mail (exigido por lei):</span>
+            <input
+              id="autopilotEmailFooter"
+              type="text"
+              value={footerDraft ?? settings.emailFooterAddress ?? ''}
+              onChange={(e) => setFooterDraft(e.target.value)}
+              placeholder="Ex.: 123 Main St, Danbury, CT 06810 (pode ser caixa postal)"
+              className="min-w-[16rem] flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
+            />
+            {footerDraft !== null && footerDraft !== (settings.emailFooterAddress ?? '') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await saveSettings({ emailFooterAddress: footerDraft });
+                  setFooterDraft(null);
+                }}
+                disabled={busy === 'settings'}
+                className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Salvar endereço
+              </button>
+            )}
+          </label>
+        </div>
+      )}
+
       {actionError && <p className="text-sm text-red-600">{actionError}</p>}
 
       {state && open.length === 0 && (
@@ -359,7 +428,10 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
         {open.map((item) => {
           const text = edits[item.id] ?? item.draftEn;
           const isDraft = item.status === 'draft';
-          const who = item.leadName ? `${item.leadName} · ${formatUsPhone(item.phone)}` : formatUsPhone(item.phone);
+          const contact = item.phone ? formatUsPhone(item.phone) : item.email || '';
+          const who = item.leadName ? `${item.leadName} · ${contact}` : contact;
+          const emailReady = Boolean(gmail.status?.connected && settings?.emailFooterAddress);
+          const canEmail = isDraft && item.kind === 'first' && Boolean(item.email) && !item.emailSentAt;
           return (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 space-y-2 shadow-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -399,8 +471,36 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 </>
               )}
               {item.error && <p className="text-xs text-red-600">{item.error}</p>}
+              {item.kind === 'first' && item.email && (
+                <p className="text-xs text-slate-600">
+                  E-mail da cliente: {item.email}
+                  {item.emailSentAt && item.emailSentAt !== 'sending' ? ` (e-mail enviado ${timeLabel(item.emailSentAt)})` : ''}
+                  {canEmail && !emailReady && ' · para mandar por e-mail, conecte o Gmail e preencha o endereço do rodapé acima'}
+                  {canEmail && emailReady && item.phone && ' · se quiser os dois, mande o e-mail antes do SMS'}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
-                {isDraft &&
+                {canEmail && emailReady &&
+                  (confirmingId === `${item.id}:email` ? (
+                    <button
+                      type="button"
+                      onClick={() => act(item, 'send_email')}
+                      disabled={busy === item.id || !text.trim()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" /> Confirmar e-mail
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingId(`${item.id}:email`)}
+                      disabled={busy === item.id || !text.trim()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      <Mail className="w-4 h-4" /> Enviar e-mail
+                    </button>
+                  ))}
+                {isDraft && item.phone &&
                   (confirmingId === item.id ? (
                     <button
                       type="button"
@@ -428,6 +528,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                     <Phone className="w-4 h-4" /> Ligar
                   </a>
                 )}
+                {item.phone && (
                 <button
                   type="button"
                   onClick={() => onOpenSmsConversation(item.phone)}
@@ -435,6 +536,19 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 >
                   <MessageSquare className="w-4 h-4" /> Ver conversa
                 </button>
+                )}
+                {item.kind === 'first' && item.email && !item.emailSentAt && (
+                  <button
+                    type="button"
+                    onClick={() => act(item, 'email_stop')}
+                    disabled={busy === item.id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-500"
+                    title="Pediu para não receber e-mail"
+                  >
+                    Não mandar e-mail
+                  </button>
+                )}
+                {item.phone && (
                 <button
                   type="button"
                   onClick={() => act(item, 'takeover')}
@@ -444,6 +558,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 >
                   <Hand className="w-4 h-4" /> Eu assumo
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => act(item, isDraft ? 'discard' : 'resolve')}
