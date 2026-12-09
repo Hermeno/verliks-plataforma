@@ -157,6 +157,31 @@ export function localHourAndDay(date: Date, timeZone: string): { hour: number; m
 }
 
 /** Pode mandar mensagem para a cliente agora? (9h às 20h, segunda a sábado, horário de CT.) */
+/** Limites da lei de Connecticut (telemarketing, inclui texto): 9h às 20h no horário da cliente. */
+export const LEGAL_START_HOUR = 9;
+export const LEGAL_END_HOUR = 20;
+
+/** Janela das Configurações do cartão, sempre dentro do limite da lei. */
+export function windowFromSettings(s: { windowStartHour?: number; windowEndHour?: number; sendOnSunday?: boolean }): SendingWindow {
+  const start = Math.min(Math.max(Math.round(Number(s.windowStartHour) || LEGAL_START_HOUR), LEGAL_START_HOUR), LEGAL_END_HOUR - 1);
+  const end = Math.max(Math.min(Math.round(Number(s.windowEndHour) || LEGAL_END_HOUR), LEGAL_END_HOUR), start + 1);
+  return { ...DEFAULT_WINDOW, startHour: start, endHour: end, days: s.sendOnSunday ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6] };
+}
+
+export function describeWindow(w: SendingWindow): string {
+  return `${w.startHour}h às ${w.endHour}h, ${w.days.includes(0) ? 'todos os dias' : 'segunda a sábado'}`;
+}
+
+/** Próximo momento dentro do horário de envio (de 15 em 15 min, até 8 dias). */
+export function nextWindowOpening(now: Date, window: SendingWindow = DEFAULT_WINDOW): Date {
+  const step = 15 * 60_000;
+  let t = Math.ceil(now.getTime() / step) * step;
+  for (let i = 0; i < 8 * 24 * 4; i += 1, t += step) {
+    if (isWithinSendingWindow(new Date(t), window)) return new Date(t);
+  }
+  return new Date(now.getTime() + 24 * 60 * 60_000);
+}
+
 export function isWithinSendingWindow(date: Date, window: SendingWindow = DEFAULT_WINDOW): boolean {
   const { hour, day } = localHourAndDay(date, window.timeZone);
   return window.days.includes(day) && hour >= window.startHour && hour < window.endHour;
@@ -282,7 +307,7 @@ export function sendBlockReason(input: SendGuardInput): string {
   if (input.optedOut) return 'A cliente pediu STOP.';
   if (input.takenOver) return 'A Dany assumiu esta conversa.';
   if (input.threadChanged) return 'A conversa mudou depois do rascunho.';
-  if (!isWithinSendingWindow(input.now, input.window)) return 'Fora do horário (9h às 20h, segunda a sábado).';
+  if (!isWithinSendingWindow(input.now, input.window)) return `Fora do horário (${describeWindow(input.window || DEFAULT_WINDOW)}).`;
   if (input.sentTodayTotal >= input.dailyCap) return `Limite do dia atingido (${input.dailyCap}).`;
   if (input.sentTodayToContact >= input.perContactCap) return `Já foram ${input.perContactCap} mensagens automáticas hoje para ela.`;
   const text = normalizeForCompare(input.text);

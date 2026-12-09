@@ -27,6 +27,9 @@ interface AutopilotSettings {
   autoSendDelayMinutes: number;
   emailFooterAddress: string;
   messengerEnabled: boolean;
+  windowStartHour: number;
+  windowEndHour: number;
+  sendOnSunday: boolean;
   autoCallOnRequest: boolean;
   dailyCap: number;
   perContactCap: number;
@@ -51,6 +54,7 @@ interface AutopilotItem {
   callId?: string;
   callAt?: string;
   sendAfter: string | null;
+  scheduledBy?: string;
   autoBlockedReason: string;
   sentBy: string;
   error: string;
@@ -65,6 +69,7 @@ interface AutopilotStateDto {
   lastTickAt: string | null;
   lastTickSummary: string;
   withinWindow: boolean;
+  windowLabel?: string;
   problem: string;
   contextUpdatedAt: string | null;
   contextLeads: number;
@@ -228,7 +233,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const changeMode = (mode: SmsMode) => {
     if (mode === 'auto_delay') {
       const ok = window.confirm(
-        `Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, ${state?.settings.autoSendDelayMinutes ?? 2} minuto(s) depois de prontas, só das 9h às 20h (seg a sáb). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.`
+        `Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, ${state?.settings.autoSendDelayMinutes ?? 2} minuto(s) depois de prontas, só no horário de envio (${state?.windowLabel || '9h às 20h, seg a sáb'}). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.`
       );
       if (!ok) return;
     }
@@ -288,7 +293,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 ? 'Desligado.'
                 : settings.smsMode === 'approve'
                 ? 'Prepara as respostas. Nada sai sem o seu clique.'
-                : `Respostas simples saem sozinhas após ${settings.autoSendDelayMinutes ?? 2} min (9h às 20h).`
+                : `Respostas simples saem sozinhas após ${settings.autoSendDelayMinutes ?? 2} min (${state?.windowLabel || '9h às 20h'}).`
               : 'Carregando…'}
           </p>
         </div>
@@ -361,6 +366,46 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               ))}
             </select>
           </label>
+          <label className="inline-flex items-center gap-2" title="Lei de Connecticut: mensagem e ligação de venda só das 9h às 20h no horário da cliente.">
+            <span className="font-medium text-slate-700">Horário de envio:</span>
+            <select
+              id="autopilotWindowStart"
+              value={settings.windowStartHour ?? 9}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ windowStartHour: Number(e.target.value) })}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {[9, 10, 11, 12].map((h) => (
+                <option key={h} value={h}>
+                  {h}h
+                </option>
+              ))}
+            </select>
+            <span>às</span>
+            <select
+              id="autopilotWindowEnd"
+              value={settings.windowEndHour ?? 20}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ windowEndHour: Number(e.target.value) })}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {[17, 18, 19, 20].map((h) => (
+                <option key={h} value={h}>
+                  {h}h
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-slate-500">(lei de CT: 9h às 20h no máximo)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.sendOnSunday)}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ sendOnSunday: e.target.checked })}
+            />
+            Enviar também no domingo
+          </label>
           {settings.smsMode === 'auto_delay' && (
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
@@ -389,7 +434,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
           {state.stats.callRequests ? `, ${state.stats.callRequests} ${state.stats.callRequests === 1 ? 'pediu' : 'pediram'} ligação` : ''}
           {state.stats.stops ? `, ${state.stats.stops} STOP` : ''}.
           {state.lastTickAt ? ` Última verificação ${timeLabel(state.lastTickAt)}.` : ''}
-          {!state.withinWindow ? ' Fora do horário de envio (9h às 20h, seg a sáb).' : ''}
+          {!state.withinWindow ? ` Fora do horário de envio (${state.windowLabel || '9h às 20h, seg a sáb'}).` : ''}
         </p>
       )}
 
@@ -504,7 +549,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 disabled={busy === 'settings'}
                 onChange={(e) => saveSettings({ autoCallOnRequest: e.target.checked })}
               />
-              Quando a cliente pedir ligação, a IA liga sozinha (9h às 20h)
+              Quando a cliente pedir ligação, a IA liga sozinha (no horário de envio)
             </label>
           )}
         </div>
@@ -526,6 +571,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
           const contact = isMessenger ? 'Messenger' : item.phone ? formatUsPhone(item.phone) : item.email || '';
           const who = item.leadName ? `${item.leadName} · ${contact}` : contact;
           const emailReady = Boolean(gmail.status?.connected && settings?.emailFooterAddress);
+          const smsBlockedByHour = Boolean(state && !state.withinWindow);
           const canEmail = isDraft && item.kind === 'first' && Boolean(item.email) && !item.emailSentAt;
           return (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 space-y-2 shadow-sm">
@@ -557,7 +603,8 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                   {item.draftPt && <p className="text-xs text-slate-500">{item.draftPt}</p>}
                   {item.sendAfter && (
                     <p className="text-xs font-semibold text-emerald-800">
-                      Sai sozinho às {timeLabel(item.sendAfter)} se nada mudar. Para impedir, clique em Descartar.
+                      {item.scheduledBy ? 'Agendada: sai' : 'Sai'} sozinha às {timeLabel(item.sendAfter)} se nada mudar
+                      {item.scheduledBy ? ', mesmo com o app fechado' : ''}. Para impedir, clique em Descartar.
                     </p>
                   )}
                   {item.autoBlockedReason && (
@@ -603,7 +650,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                       disabled={busy === item.id || !text.trim()}
                       className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
                     >
-                      <Check className="w-4 h-4" /> Confirmar envio
+                      <Check className="w-4 h-4" /> {smsBlockedByHour ? 'Confirmar agendamento' : 'Confirmar envio'}
                     </button>
                   ) : (
                     <button
@@ -612,7 +659,10 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                       disabled={busy === item.id || !text.trim()}
                       className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
                     >
-                      <Send className="w-4 h-4" /> Enviar
+                      <Send className="w-4 h-4" />{' '}
+                      {smsBlockedByHour
+                        ? `${item.scheduledBy ? 'Reagendar' : 'Agendar'} para as ${settings?.windowStartHour ?? 9}h`
+                        : 'Enviar'}
                     </button>
                   ))}
                 {item.kind === 'call_request' && !isMessenger && vapi?.hasKey && !item.callAt &&

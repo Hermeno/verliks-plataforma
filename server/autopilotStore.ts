@@ -24,6 +24,10 @@ export interface AutopilotSettings {
   emailFooterAddress: string;
   /** Responder também no Messenger (só funciona depois da aprovação da Meta). */
   messengerEnabled: boolean;
+  /** Horário de envio (CT): de 9h a 20h é o máximo da lei; pode ser mais curto. */
+  windowStartHour: number;
+  windowEndHour: number;
+  sendOnSunday: boolean;
   /** Quando a cliente pede ligação, a IA (Vapi) liga sozinha (só no modo automático e no horário). */
   autoCallOnRequest: boolean;
   dailyCap: number;
@@ -40,6 +44,9 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   autoSendDelayMinutes: 2,
   emailFooterAddress: '',
   messengerEnabled: false,
+  windowStartHour: 9,
+  windowEndHour: 20,
+  sendOnSunday: false,
   autoCallOnRequest: false,
   dailyCap: 150,
   perContactCap: 2,
@@ -67,6 +74,8 @@ export interface AutopilotItem {
   /** Quando o e-mail saiu (ISO). */
   emailSentAt?: string;
   /** Ligação da IA (Vapi): id e quando. */
+  /** A Dany clicou fora do horário: sai sozinho quando abrir o horário (quem confirmou). */
+  scheduledBy?: string;
   callId?: string;
   callAt?: string;
   /** Envio automático só depois desta hora (modo automático com espera). */
@@ -169,6 +178,9 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     autoSendDelayMinutes: num(r.autoSendDelayMinutes, base.autoSendDelayMinutes, 1, 10),
     emailFooterAddress:
       typeof r.emailFooterAddress === 'string' ? r.emailFooterAddress.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) : base.emailFooterAddress,
+    windowStartHour: num(r.windowStartHour, base.windowStartHour, 9, 19),
+    windowEndHour: num(r.windowEndHour, base.windowEndHour, 10, 20),
+    sendOnSunday: typeof r.sendOnSunday === 'boolean' ? r.sendOnSunday : base.sendOnSunday,
     messengerEnabled: typeof r.messengerEnabled === 'boolean' ? r.messengerEnabled : base.messengerEnabled,
     autoCallOnRequest: typeof r.autoCallOnRequest === 'boolean' ? r.autoCallOnRequest : base.autoCallOnRequest,
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),

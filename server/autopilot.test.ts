@@ -174,3 +174,46 @@ test('ligação da IA: só com a opção ligada, no automático e no horário', 
   await runAutopilotTick(b.deps);
   assert.equal(calls.length, 1, 'não liga duas vezes');
 });
+
+test('agendado pela Dany fora do horário: sai sozinho quando abre, mesmo no modo aprovar', async () => {
+  const t = { phone, optedOut: false, messages: [out('SM1', 'Hi Ann, $180.', '2026-12-09T23:00:00Z'), inn('SM2', 'Do you bring supplies?', '2026-12-10T01:20:00Z')] };
+  const { deps, store, sent, setClock } = setup([t], '2026-12-10T01:30:00Z'); // 20:30 em CT
+  await runAutopilotTick(deps);
+  await store.update('2026-12-10', (s) => {
+    const it = Object.values(s.items)[0];
+    it.scheduledBy = 'dany@x.com';
+    it.sendAfter = '2026-12-10T14:00:00.000Z';
+  });
+  setClock('2026-12-10T02:00:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 0);
+  setClock('2026-12-10T14:05:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+  const it = Object.values((await store.read('2026-12-10')).items)[0];
+  assert.equal(it.status, 'sent');
+  assert.equal(it.sentBy, 'dany@x.com (agendado)');
+});
+
+test('agendado: pausado ou cliente escreveu de novo = não sai e volta para a Dany', async () => {
+  const msgs = [out('SM1', 'Hi Ann, $180.', '2026-12-09T23:00:00Z'), inn('SM2', 'Do you bring supplies?', '2026-12-10T01:20:00Z')];
+  const t = { phone, optedOut: false, messages: msgs };
+  const { deps, store, sent, setClock } = setup([t], '2026-12-10T01:30:00Z');
+  await runAutopilotTick(deps);
+  await store.update('2026-12-10', (s) => {
+    const it = Object.values(s.items)[0];
+    it.scheduledBy = 'dany@x.com';
+    it.sendAfter = '2026-12-10T14:00:00.000Z';
+    s.settings.paused = true;
+  });
+  setClock('2026-12-10T14:05:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 0);
+  await store.update('2026-12-10', (s) => {
+    s.settings.paused = false;
+  });
+  msgs.push(inn('SM3', 'Also, do you do windows?', '2026-12-10T14:06:00Z'));
+  setClock('2026-12-10T14:07:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 0);
+});
