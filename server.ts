@@ -2868,7 +2868,9 @@ app.post('/api/messenger/send', requireApiAuth, async (req: AuthenticatedRequest
     clearMessengerCache();
     const info = describeMessengerError(err);
     console.error('Erro ao enviar pelo Messenger:', info.message);
-    return res.status(info.status).json({ error: info.message, outsideWindow: info.outsideWindow === true });
+    return res
+      .status(info.status)
+      .json({ error: info.message, outsideWindow: info.outsideWindow === true, useInbox: info.useInbox === true });
   }
 });
 

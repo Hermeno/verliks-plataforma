@@ -234,8 +234,20 @@ export async function sendMessengerReply(psid: string, text: string): Promise<{ 
   return { messageId: sent.message_id || '', thread };
 }
 
-export function describeMessengerError(err: unknown): { status: number; message: string; outsideWindow?: boolean } {
-  if (err instanceof MessengerApiError && (err.subcode === 2018278 || err.statusCode === 409)) {
+/** Código da Meta no fim da mensagem, para saber a causa exata pela foto da tela. */
+function metaTag(err: MetaApiError): string {
+  const sub = err instanceof MessengerApiError && err.subcode ? `/${err.subcode}` : '';
+  return err.metaCode !== null ? ` (Meta ${err.metaCode}${sub})` : '';
+}
+
+export function describeMessengerError(err: unknown): {
+  status: number;
+  message: string;
+  outsideWindow?: boolean;
+  useInbox?: boolean;
+} {
+  const outsideSubcodes = [2018278, 2534022, 2018065];
+  if (err instanceof MessengerApiError && ((err.subcode !== null && outsideSubcodes.includes(err.subcode)) || err.statusCode === 409)) {
     return {
       status: 409,
       outsideWindow: true,
@@ -251,15 +263,29 @@ export function describeMessengerError(err: unknown): { status: number; message:
     if (err.metaCode === 190) {
       return { status: 500, message: 'A Meta recusou o token (expirado ou inválido). Gere um token novo e troque META_PAGE_ACCESS_TOKEN.' };
     }
+    // App em modo de desenvolvimento: a Meta só deixa enviar para quem tem
+    // função no app (admin, desenvolvedor, testador). Para clientes, precisa da
+    // revisão do app (Advanced Access de pages_messaging) e app Ativo.
+    const sub = err instanceof MessengerApiError ? err.subcode : null;
+    if (
+      (err.metaCode === 200 && (sub === 2018028 || sub === null || /admins, developers or testers/i.test(err.message))) ||
+      /admins, developers or testers/i.test(err.message)
+    ) {
+      return {
+        status: 403,
+        useInbox: true,
+        message: `A Meta ainda não deixa o app enviar para clientes (app em teste, falta a revisão da Meta). Por enquanto: toque em "Copiar e abrir a Caixa de entrada" e cole a resposta lá.${metaTag(err)}`,
+      };
+    }
     if (err.metaCode === 10 || (err.metaCode !== null && err.metaCode >= 200 && err.metaCode < 300)) {
       return {
         status: 403,
-        message:
-          'O token ainda não tem permissão para o Messenger. Falta dar "Mensagens" ao usuário do sistema na Página e gerar o token com pages_messaging e pages_manage_metadata.',
+        useInbox: true,
+        message: `A Meta recusou o envio por permissão. Use "Copiar e abrir a Caixa de entrada" e mande foto desta tela para o Claude.${metaTag(err)}`,
       };
     }
     if (err.metaCode === 551) {
-      return { status: 409, message: 'Esta pessoa não está disponível no Messenger agora (bloqueou ou saiu).' };
+      return { status: 409, message: `Esta pessoa não está disponível no Messenger agora (bloqueou ou saiu).${metaTag(err)}` };
     }
     if (err.metaCode === 4 || err.metaCode === 17 || err.metaCode === 32 || err.metaCode === 613) {
       return { status: 429, message: 'A Meta pediu para esperar um pouco (limite de consultas). Tente em alguns minutos.' };

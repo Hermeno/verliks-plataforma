@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Copy,
   Facebook,
   Loader2,
   RefreshCw,
@@ -214,6 +215,8 @@ const MessengerPane: React.FC<{
   const [confirming, setConfirming] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [useInbox, setUseInbox] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(newRequestId);
   const [now, setNow] = useState(() => Date.now());
@@ -290,13 +293,20 @@ const MessengerPane: React.FC<{
     if (!canSend) return;
     setIsSending(true);
     setSendError(null);
+    setUseInbox(false);
     try {
       const response = await apiFetch('/api/messenger/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ psid: thread.psid, text, humanConfirmed: true, clientRequestId: requestId }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: MessengerMessage };
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: MessengerMessage;
+        useInbox?: boolean;
+      };
+      if (payload.useInbox) setUseInbox(true);
       if (!response.ok || !payload.ok || !payload.message) {
         throw new Error(payload.error || 'A mensagem não foi enviada. Tente de novo.');
       }
@@ -313,6 +323,18 @@ const MessengerPane: React.FC<{
     } finally {
       setIsSending(false);
     }
+  };
+
+  // Plano B: copia a resposta e abre a Caixa de entrada da Meta (Business Suite),
+  // onde a Dani cola e envia. Nada é enviado pelo app.
+  const copyAndOpenInbox = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+    window.open('https://business.facebook.com/latest/inbox/messenger', '_blank', 'noopener');
   };
 
   return (
@@ -492,6 +514,18 @@ const MessengerPane: React.FC<{
               </span>
             </div>
             {sendError && <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{sendError}</p>}
+            {sendError && useInbox && text.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyAndOpenInbox()}
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                >
+                  <Copy className="w-4 h-4" /> Copiar e abrir a Caixa de entrada
+                </button>
+                {copied && <span className="text-xs text-emerald-700">Copiado. Abra a conversa de {thread.name} e cole.</span>}
+              </div>
+            )}
           </div>
         )}
       </div>
