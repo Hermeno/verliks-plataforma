@@ -1893,6 +1893,90 @@ function rememberDrive(
   driveCache.set(key, { at: Date.now(), ...value });
 }
 
+interface SmsFirstMessageBody {
+  clientName?: unknown;
+  city?: unknown;
+  note?: unknown;
+  origin?: unknown;
+  companyFacts?: unknown;
+  ownerOrders?: unknown;
+}
+
+/**
+ * Primeira mensagem para um número novo (botão "Nova conversa" da aba Conversas).
+ * Sem orçamento: nunca cita preço, vaga ou brinde. O aviso de STOP é posto pelo app.
+ * Só sugere: o envio continua só com o clique e a confirmação de quem usa o app.
+ */
+app.post('/api/sms/first-message', requireApiAuth, async (req, res) => {
+  try {
+    const body = (req.body || {}) as SmsFirstMessageBody;
+    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const clientName = str(body.clientName, 120);
+    const firstName = clientName.split(/\s+/)[0] || '';
+    const city = str(body.city, 80);
+    const note = str(body.note, 600);
+    const origin = str(body.origin, 64);
+    const companyFacts = sanitizeCompanyFactsForPrompt(str(body.companyFacts, 8000));
+
+    const promptText = [
+      'Você escreve a PRIMEIRA mensagem de SMS da Dany Clean Pro (Connecticut, EUA) para um número que ainda não recebeu nada dela.',
+      '',
+      'FATOS DA EMPRESA (ÚNICA FONTE VERDADEIRA; nunca invente serviço, número ou política):',
+      companyFacts,
+      ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
+      '',
+      ...SALES_PLAYBOOK_PROMPT,
+      '',
+      'DADOS QUE TEMOS:',
+      `- Primeiro nome: ${firstName || 'não informado (não invente nome; comece com "Hi," ou "Hi there,")'}`,
+      `- Cidade: ${city || 'não informada'}`,
+      `- Origem do contato: ${origin || 'não informada'}`,
+      `- Recado de quem usa o app sobre esta pessoa: ${note || 'nenhum'}`,
+      '',
+      'REGRAS DESTA PRIMEIRA MENSAGEM:',
+      '- Comece se apresentando: "Hi <nome>, this is Dany from Dany Clean Pro." (sem nome: "Hi, this is Dany from Dany Clean Pro.").',
+      '- Diga em poucas palavras por que está escrevendo, usando só o recado acima. Se não houver recado, diga que está entrando em contato sobre limpeza de casa.',
+      '- PROIBIDO citar preço, valor em dólar, desconto, brinde, data ou horário disponível (ainda não existe orçamento).',
+      '- Termine com UMA pergunta simples para ela responder (ex.: quantos quartos e banheiros, ou quando ela gostaria da limpeza).',
+      '- Entre 20 e 45 palavras. NÃO escreva "Reply STOP to opt out." (o app coloca no final).',
+      '- replyPortuguese: tradução fiel da replyEnglish para português do Brasil.',
+    ].join('\n');
+
+    const parsed = await askClaudeJson<{ replyEnglish?: string; replyPortuguese?: string }>({
+      system:
+        'Responda estritamente no JSON especificado. Só use fatos de FATOS DA EMPRESA. Nunca cite preço, desconto, brinde, vaga ou horário. Máximo 45 palavras.',
+      content: promptText,
+      effort: 'low',
+      maxTokens: 4000,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          replyEnglish: { type: 'string' },
+          replyPortuguese: { type: 'string' },
+        },
+        required: ['replyEnglish', 'replyPortuguese'],
+        additionalProperties: false,
+      },
+    });
+
+    const english = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyEnglish ?? '', false).text, false)
+      .replace(/\s*reply\s+stop\s+to\s+(opt\s*out|unsubscribe|stop)\.?\s*$/i, '')
+      .trim();
+    const portuguese = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyPortuguese ?? '', true).text, true);
+    if (!english || /\$\s*\d/.test(english)) {
+      return res.status(502).json({
+        error: 'O Claude não conseguiu escrever uma primeira mensagem segura agora. Escreva você mesmo ou tente de novo.',
+      });
+    }
+    return res.json({ replyEnglish: english, replyPortuguese: portuguese });
+  } catch (err) {
+    console.error('Erro na 1ª mensagem por SMS:', err);
+    const claudeErr = claudeErrorToHttp(err);
+    if (claudeErr) return res.status(claudeErr.status).json(claudeErr);
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Erro ao sugerir a mensagem.' });
+  }
+});
+
 app.post('/api/maps/drive-times', requireApiAuth, async (req, res) => {
   const body = (req.body || {}) as { origins?: unknown; destination?: unknown };
   const destination = normalizeDriveAddress(body.destination);

@@ -6,6 +6,7 @@ import {
   Link2,
   Loader2,
   MessageSquareText,
+  Plus,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -32,6 +33,7 @@ import {
 } from '../utils/negotiationEngine';
 import { resolveLeadPricingFromEngine } from '../utils/pricingEngine';
 import {
+  buildFirstSmsDraft,
   buildSmsHistoryTurns,
   findLeadForPhone,
   findRecentSameOutbound,
@@ -42,7 +44,9 @@ import {
   loadLeadLinks,
   loadTranslations,
   messageText,
+  parseNewUsPhone,
   pendingInboundMessages,
+  SMS_OPT_OUT_NOTICE,
   saveLeadLinks,
   saveTranslations,
   smsKeywordKind,
@@ -123,6 +127,20 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
   // Chave da conversa aberta: muda só quando chega um texto novo da calculadora.
   // (Antes mudava também depois do envio e o aviso "SMS enviado" sumia na hora.)
   const [paneNonce, setPaneNonce] = useState(0);
+  // Botão "Nova conversa": digitar um número novo e começar a conversa por aqui.
+  const [startOpen, setStartOpen] = useState(false);
+  const [newContact, setNewContact] = useState<NewContactInfo | null>(null);
+
+  const openNewConversation = (info: NewContactInfo, leadId: string) => {
+    if (leadId && !leadLinks[info.phone]) linkLead(info.phone, leadId);
+    const exists = threads.some((t) => t.phone === info.phone);
+    if (!exists) setNewThreadPhone(info.phone);
+    setNewContact(exists ? null : info);
+    setActiveDraft(null);
+    setSelectedPhone(info.phone);
+    setPaneNonce(Date.now());
+    setStartOpen(false);
+  };
 
   useEffect(() => {
     if (!draft) return;
@@ -196,13 +214,23 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
         {/* Lista de conversas */}
         <aside
           className={`min-w-0 lg:border-r border-slate-200 flex-col min-h-0 ${
-            selectedThread ? 'hidden lg:flex' : 'flex'
+            selectedThread || startOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="h-12 px-4 flex items-center justify-between border-b border-slate-100">
-            <p className="text-sm font-semibold text-slate-900">
+          <div className="h-12 px-4 flex items-center justify-between gap-2 border-b border-slate-100">
+            <p className="text-sm font-semibold text-slate-900 truncate">
               Conversas{status.phoneLast4 ? ` · número final ${status.phoneLast4}` : ''}
             </p>
+            <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setStartOpen(true)}
+              disabled={!status.twilioConfigured}
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg whitespace-nowrap bg-[#0B6273] text-white text-xs font-semibold hover:bg-[#09525F] disabled:opacity-40"
+              id="novaConversaSms"
+            >
+              <Plus className="w-3.5 h-3.5" /> Nova conversa
+            </button>
             <button
               type="button"
               onClick={() => void refresh(true)}
@@ -212,6 +240,7 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
+            </div>
           </div>
           {error && (
             <p className="mx-3 mt-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
@@ -235,7 +264,10 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
                 <button
                   key={t.phone}
                   type="button"
-                  onClick={() => setSelectedPhone(t.phone)}
+                  onClick={() => {
+                    setStartOpen(false);
+                    setSelectedPhone(t.phone);
+                  }}
                   className={`w-full text-left px-4 py-3 border-b border-slate-100 transition-colors ${
                     isActive ? 'bg-[#E7F3F5]' : 'hover:bg-slate-50'
                   }`}
@@ -268,12 +300,21 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
         </aside>
 
         {/* Conversa aberta */}
-        <section className={`min-w-0 min-h-0 flex-col ${selectedThread ? 'flex' : 'hidden lg:flex'}`}>
-          {selectedThread ? (
+        <section className={`min-w-0 min-h-0 flex-col ${selectedThread || startOpen ? 'flex' : 'hidden lg:flex'}`}>
+          {startOpen ? (
+            <NewConversationForm
+              threads={threads}
+              leads={leads}
+              leadLinks={leadLinks}
+              onCancel={() => setStartOpen(false)}
+              onOpen={openNewConversation}
+            />
+          ) : selectedThread ? (
             <ConversationPane
               key={`${selectedThread.phone}-${paneNonce}`}
               thread={selectedThread}
               initialDraft={draftForSelected?.body ?? ''}
+              newContact={newContact && newContact.phone === selectedThread.phone ? newContact : null}
               leads={leads}
               config={config}
               status={status}
@@ -308,6 +349,140 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
         </section>
       </div>
     </div>
+  );
+};
+
+
+/** Número novo digitado no botão "Nova conversa" (nome e recado ajudam o Claude na 1ª mensagem). */
+interface NewContactInfo {
+  phone: string;
+  name: string;
+  note: string;
+}
+
+const NewConversationForm: React.FC<{
+  threads: SmsThread[];
+  leads: LeadQuoteRecord[];
+  leadLinks: Record<string, string>;
+  onCancel: () => void;
+  onOpen: (info: NewContactInfo, leadId: string) => void;
+}> = ({ threads, leads, leadLinks, onCancel, onOpen }) => {
+  const [rawPhone, setRawPhone] = useState('');
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const [touched, setTouched] = useState(false);
+  const parsed = parseNewUsPhone(rawPhone);
+  const existing = parsed.phone ? threads.find((t) => t.phone === parsed.phone) ?? null : null;
+  const lead = parsed.phone ? findLeadForPhone(leads, parsed.phone, leadLinks) : null;
+  const showError = touched && rawPhone.trim().length > 0 && parsed.error;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched(true);
+    if (!parsed.phone) return;
+    onOpen({ phone: parsed.phone, name: name.trim() || lead?.clientName || '', note: note.trim() }, lead?.id ?? '');
+  };
+
+  return (
+    <form onSubmit={submit} className="flex-1 p-5 space-y-4 max-w-lg" id="novaConversaForm">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="lg:hidden w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100"
+          aria-label="Voltar para a lista"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div>
+          <p className="text-base font-bold text-slate-900">Nova conversa por SMS</p>
+          <p className="text-xs text-slate-500">Sai pelo número da empresa. Nada é enviado sem você confirmar.</p>
+        </div>
+      </div>
+
+      <label className="block">
+        <span className="text-sm font-semibold text-slate-900">Número da cliente (EUA)</span>
+        <input
+          type="tel"
+          inputMode="tel"
+          autoFocus
+          value={rawPhone}
+          onChange={(e) => setRawPhone(e.target.value)}
+          onBlur={() => setTouched(true)}
+          placeholder="(203) 555-0123"
+          className={`mt-1 w-full h-12 rounded-xl border bg-white px-3 text-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B6273]/40 ${
+            showError ? 'border-rose-400' : 'border-slate-300'
+          }`}
+        />
+        {showError ? (
+          <span className="mt-1 block text-xs text-rose-700">{parsed.error}</span>
+        ) : parsed.phone ? (
+          <span className="mt-1 block text-xs text-emerald-700">Número certo: {formatUsPhone(parsed.phone)}</span>
+        ) : null}
+      </label>
+
+      {existing && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-semibold">Já existe conversa com este número.</p>
+          <p>Vou abrir a conversa que já existe, sem criar outra.</p>
+        </div>
+      )}
+      {existing?.optedOut && (
+        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+          Este número respondeu STOP. O envio continua bloqueado até ele mandar START.
+        </p>
+      )}
+      {lead && (
+        <div className="rounded-xl border border-[#0B6273]/20 bg-[#E7F3F5] p-3 text-xs text-slate-800">
+          <p className="font-semibold text-[#0B6273]">Este número é de um lead: {lead.clientName || 'sem nome'}</p>
+          <p>
+            {lead.city || 'cidade não informada'} · {lead.stage}. A conversa fica ligada a esse lead. Para mandar
+            o preço, use a Proposta pronta do lead.
+          </p>
+        </div>
+      )}
+
+      {!existing && (
+        <>
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-900">Nome (opcional)</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={lead?.clientName || 'Ex.: Maria'}
+              className="mt-1 w-full h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B6273]/40"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-900">Sobre o que é? (opcional, ajuda o Claude)</span>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              placeholder="Ex.: pediu orçamento no grupo do Facebook, casa de 3 quartos"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B6273]/40"
+            />
+          </label>
+        </>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="submit"
+          disabled={!parsed.phone}
+          className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#09525F] disabled:opacity-50"
+        >
+          <MessageSquareText className="w-4 h-4" /> {existing ? 'Abrir conversa' : 'Começar conversa'}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="h-11 px-3 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+        >
+          Cancelar
+        </button>
+      </div>
+    </form>
   );
 };
 
@@ -353,6 +528,8 @@ interface ConversationPaneProps {
   onSent: (message: SmsMessage) => void;
   /** Texto do orçamento vindo da calculadora (já abre no campo de resposta). */
   initialDraft?: string;
+  /** Número novo do botão "Nova conversa" (nome e recado para a 1ª mensagem). */
+  newContact?: NewContactInfo | null;
 }
 
 const ConversationPane: React.FC<ConversationPaneProps> = ({
@@ -370,6 +547,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   onOpenLead,
   onSent,
   initialDraft = '',
+  newContact = null,
 }) => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const [result, setResult] = useState<CopilotAnalysisResult | null>(null);
@@ -404,7 +582,10 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const compliance = validateNegotiationCompliance(stripOptOutNotice(replyEn));
   const ptIssues = replyPt && !edited ? validatePortugueseCompliance(replyPt) : [];
   const violations = Array.from(new Set([...compliance.violations, ...ptIssues]));
-  const segments = smsSegmentInfo(replyEn.trim());
+  // Primeira mensagem para este número: o aviso de STOP vai no final (A2P/TCPA).
+  const isFirstMessage = !thread.messages.some((m) => m.direction === 'out');
+  const finalText = replyEn.trim() ? buildFirstSmsDraft(replyEn, isFirstMessage) : '';
+  const segments = smsSegmentInfo(finalText);
   // Mesma mensagem já enviada para este número nas últimas 24 h: só envia de novo
   // se a pessoa marcar que quer repetir (evita SMS duplicado por clique repetido).
   const sameRecent = useMemo(() => findRecentSameOutbound(thread, replyEn), [thread, replyEn]);
@@ -522,6 +703,47 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
     }
   };
 
+  const handleFirstMessage = async () => {
+    setAiError(null);
+    setSentFeedback(null);
+    setLastSentSid(null);
+    setSendError(null);
+    setConfirming(false);
+    setIsGenerating(true);
+    try {
+      const response = await apiFetch('/api/sms/first-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientName: lead?.clientName || newContact?.name || '',
+          city: lead?.city || '',
+          origin: lead?.origin || '',
+          note: newContact?.note || '',
+          companyFacts: config.companyFacts,
+          ownerOrders: getCurrentOwnerOrders(),
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        replyEnglish?: string;
+        replyPortuguese?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.replyEnglish) {
+        throw new Error(payload.error || 'O Claude não conseguiu sugerir a mensagem agora.');
+      }
+      const en = buildFirstSmsDraft(payload.replyEnglish, true);
+      setReplyEn(en);
+      setSuggestedEn(en);
+      setReplyPt(payload.replyPortuguese || '');
+      setRequestId(newRequestId());
+      setComposerOpen(true);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Erro ao consultar o Claude.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleSend = async () => {
     if (!canSend) return;
     if (isTestPhone(thread.phone)) {
@@ -531,7 +753,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
     }
     setIsSending(true);
     setSendError(null);
-    const textEn = replyEn.trim();
+    const textEn = finalText;
     try {
       const response = await apiFetch('/api/sms/send', {
         method: 'POST',
@@ -708,6 +930,17 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
       <div className="border-t border-slate-200 p-4 space-y-3">
         {!result && !composerOpen && (
           <div className="flex flex-wrap items-center gap-2">
+            {isFirstMessage && pending.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => void handleFirstMessage()}
+              disabled={isGenerating || !status.claudeConfigured || thread.optedOut}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#0C232B] text-white text-sm font-semibold hover:bg-[#123844] disabled:opacity-50"
+            >
+              {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {isGenerating ? 'Claude está escrevendo…' : 'Claude escreve a 1ª mensagem'}
+            </button>
+            ) : (
             <button
               type="button"
               onClick={() => void handleGenerate()}
@@ -719,6 +952,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
               {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {isGenerating ? 'Claude está escrevendo…' : 'Pedir resposta ao Claude'}
             </button>
+            )}
             <button
               type="button"
               onClick={() => setComposerOpen(true)}
@@ -810,6 +1044,11 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
               </span>
               {suggestedEn && <span>Sugerido pelo Claude</span>}
             </div>
+            {isFirstMessage && finalText !== replyEn.trim() && (
+              <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                Primeira mensagem para este número: "{SMS_OPT_OUT_NOTICE}" vai no final automaticamente.
+              </p>
+            )}
 
             {replyPt && (
               <div className="rounded-xl border border-[#0B6273]/20 bg-[#E7F3F5] p-3 text-sm text-slate-800">
@@ -885,6 +1124,17 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
                     Voltar
                   </button>
                 </>
+              )}
+              {!result && isFirstMessage && suggestedEn && (
+                <button
+                  type="button"
+                  onClick={() => void handleFirstMessage()}
+                  disabled={isSending || isGenerating}
+                  className="inline-flex items-center gap-1 h-10 px-3 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+                >
+                  {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  Outra versão
+                </button>
               )}
               {result && (
                 <button

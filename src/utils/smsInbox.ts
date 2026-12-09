@@ -72,6 +72,23 @@ export function normalizeUsPhone(raw: string | null | undefined): string {
   return '';
 }
 
+/**
+ * Número novo digitado na mão (botão "Nova conversa"): só aceita celular/fixo dos EUA
+ * (10 dígitos, com ou sem +1). Devolve o número no formato +1XXXXXXXXXX ou o motivo do erro.
+ */
+export function parseNewUsPhone(raw: string): { phone: string; error: string } {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (!digits) return { phone: '', error: 'Digite o número com DDD (10 dígitos).' };
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  if (ten.length !== 10) {
+    return { phone: '', error: 'Número dos EUA tem 10 dígitos (ex.: 203 555 0123).' };
+  }
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(ten)) {
+    return { phone: '', error: 'Este número não existe nos EUA. Confira o DDD e o número.' };
+  }
+  return { phone: `+1${ten}`, error: '' };
+}
+
 export function formatUsPhone(e164: string): string {
   const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
