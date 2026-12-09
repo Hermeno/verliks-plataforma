@@ -16,6 +16,7 @@ import {
 import { HouseTier, PricingConfig } from '../types/pricing';
 import { formatOfficialCityName } from '../utils/cityFormatter';
 import { sanitizeReviewLink } from '../utils/storage';
+import { PromotionsSettings } from './PromotionsSettings';
 import {
   WEEKDAY_CHOICES,
   getTwoSuggestedDateOptions,
@@ -1346,6 +1347,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </section>
+
+        <PromotionsSettings />
 
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">

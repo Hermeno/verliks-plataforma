@@ -1,0 +1,354 @@
+// Atendimento automático (SMS): a "rodada" do motor.
+//
+// Cada rodada (a cada ~1 a 5 min, chamada pelo agendador ou pelo app aberto):
+// 1. lê as conversas do Twilio;
+// 2. decide o que fazer em cada uma (autopilotRules.ts);
+// 3. prepara o rascunho com o Copiloto (mesmas regras, manual e promoções);
+// 4. no modo "aprovar", PARA aqui: a Dany envia com 1 clique;
+//    no modo automático com espera, envia depois de 3 min se todas as travas deixarem.
+//
+// Tudo que fala com o mundo (Twilio, Claude, Firestore) entra por `deps`, para dar
+// para testar sem mandar nada.
+
+import {
+  decideForThread,
+  isWithinSendingWindow,
+  sendBlockReason,
+  type AutoDecision,
+  type AutoThread,
+} from './autopilotRules.ts';
+import {
+  type AutopilotItem,
+  type AutopilotState,
+  type AutopilotStore,
+} from './autopilotStore.ts';
+
+export const AUTO_SEND_DELAY_MS = 3 * 60_000;
+/** No máximo quantas conversas novas o Claude prepara por rodada (custo e tempo). */
+export const MAX_DRAFTS_PER_TICK = 6;
+/** "Enviando" travado há mais que isso vira "precisa da Dany". */
+const STUCK_SENDING_MS = 10 * 60_000;
+
+export interface DraftResult {
+  replyEn: string;
+  replyPt: string;
+  clientTextPt: string;
+  needsDany: boolean;
+  danyReason: string;
+}
+
+export interface AutopilotDeps {
+  store: AutopilotStore;
+  loadThreads: () => Promise<AutoThread[]>;
+  /** Nome do lead pelo telefone (quando a calculadora conhece). */
+  leadNameFor: (phone: string) => Promise<string>;
+  draftReply: (thread: AutoThread, decision: AutoDecision) => Promise<DraftResult>;
+  /** null = não dá para fazer seguimento automático deste número (sem orçamento). */
+  draftFollowUp: (thread: AutoThread, decision: AutoDecision) => Promise<DraftResult | null>;
+  sendSms: (to: string, text: string) => Promise<{ sid: string }>;
+  alertOwners: (text: string) => Promise<void>;
+  now?: () => Date;
+  dayOf: (date: Date) => string;
+}
+
+export interface TickResult {
+  skipped?: string;
+  threads: number;
+  decisions: number;
+  drafts: number;
+  handoffs: number;
+  autoSent: number;
+  autoBlocked: number;
+  errors: number;
+}
+
+function newId(phone: string, sid: string): string {
+  return `${phone.replace(/\D/g, '')}-${sid}`.slice(0, 80);
+}
+
+function last4(phone: string): string {
+  return phone.replace(/\D/g, '').slice(-4);
+}
+
+function openItemsFor(state: AutopilotState, phone: string): AutopilotItem[] {
+  return Object.values(state.items).filter(
+    (i) => i.phone === phone && (i.status === 'draft' || i.status === 'needs_dany')
+  );
+}
+
+function isTakenOver(state: AutopilotState, phone: string, now: Date): boolean {
+  const until = state.takeover[phone];
+  return Boolean(until) && Date.parse(until) > now.getTime();
+}
+
+function ownerAlertText(item: AutopilotItem): string {
+  const who = item.leadName ? `${item.leadName} (final ${last4(item.phone)})` : `final ${last4(item.phone)}`;
+  const what =
+    item.kind === 'call_request'
+      ? 'PEDIU LIGAÇÃO'
+      : item.kind === 'failed'
+      ? 'SMS NÃO CHEGOU'
+      : 'PRECISA DE VOCÊ';
+  return `Dany Clean Pro: ${what}. ${who}: ${item.reasons[0] || ''}. Abra a calculadora > Atendimento.`.slice(0, 300);
+}
+
+let running: Promise<TickResult> | null = null;
+
+/** Uma rodada por vez neste servidor (o agendador e o app podem chamar juntos). */
+export function runAutopilotTick(deps: AutopilotDeps): Promise<TickResult> {
+  if (running) return running.then(() => ({ skipped: 'rodada já em andamento', threads: 0, decisions: 0, drafts: 0, handoffs: 0, autoSent: 0, autoBlocked: 0, errors: 0 }));
+  running = tick(deps).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function tick(deps: AutopilotDeps): Promise<TickResult> {
+  const now = (deps.now || (() => new Date()))();
+  const day = deps.dayOf(now);
+  const result: TickResult = { threads: 0, decisions: 0, drafts: 0, handoffs: 0, autoSent: 0, autoBlocked: 0, errors: 0 };
+  const state = await deps.store.read(day);
+  const settings = state.settings;
+
+  if (settings.smsMode === 'off') {
+    result.skipped = 'motor desligado';
+  } else if (settings.paused) {
+    result.skipped = 'pausado';
+  }
+  if (result.skipped) {
+    await deps.store.update(day, (s) => {
+      s.lastTickAt = now.toISOString();
+      s.lastTickSummary = result.skipped || '';
+    });
+    return result;
+  }
+
+  const threads = await deps.loadThreads();
+  result.threads = threads.length;
+  const byPhone = new Map(threads.map((t) => [t.phone, t]));
+
+  // ---------- 1) decidir e preparar ----------
+  const newItems: AutopilotItem[] = [];
+  const handledUpdates: Record<string, string> = {};
+  const stops: string[] = [];
+  let draftsBudget = MAX_DRAFTS_PER_TICK;
+
+  for (const thread of threads) {
+    const decision = decideForThread(thread, now, state.handled[thread.phone] || null);
+    if (decision.kind === 'none') continue;
+    // A Dany assumiu: só o STOP continua valendo.
+    if (decision.kind !== 'stop' && isTakenOver(state, thread.phone, now)) continue;
+    if (decision.kind === 'followup' && state.stopped[thread.phone]) continue;
+    result.decisions += 1;
+
+    const nowIso = now.toISOString();
+    const base: AutopilotItem = {
+      id: newId(thread.phone, decision.basedOnSid),
+      phone: thread.phone,
+      kind: decision.kind,
+      status: 'needs_dany',
+      reasons: decision.reasons,
+      clientText: decision.clientText.slice(0, 1500),
+      clientTextPt: '',
+      basedOnSid: decision.basedOnSid,
+      followUpStep: decision.followUpStep ?? null,
+      draftEn: '',
+      draftPt: '',
+      leadName: '',
+      sendAfter: null,
+      autoBlockedReason: '',
+      sentBy: '',
+      sentSid: '',
+      error: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    try {
+      base.leadName = (await deps.leadNameFor(thread.phone)).slice(0, 80);
+    } catch {
+      base.leadName = '';
+    }
+
+    if (decision.kind === 'stop') {
+      stops.push(thread.phone);
+      handledUpdates[thread.phone] = decision.basedOnSid;
+      newItems.push({ ...base, status: 'resolved' });
+      continue;
+    }
+    if (decision.kind === 'failed' || decision.kind === 'handoff' || decision.kind === 'call_request') {
+      handledUpdates[thread.phone] = decision.basedOnSid;
+      newItems.push(base);
+      result.handoffs += 1;
+      continue;
+    }
+
+    // reply / followup: precisa do Claude.
+    if (draftsBudget <= 0) continue; // fica para a próxima rodada (não marca como tratado)
+    draftsBudget -= 1;
+    try {
+      const draft =
+        decision.kind === 'reply'
+          ? await deps.draftReply(thread, decision)
+          : await deps.draftFollowUp(thread, decision);
+      handledUpdates[thread.phone] = decision.basedOnSid;
+      if (!draft) continue; // sem orçamento: seguimento fica com a Dany pelo "Mandar hoje"
+      base.clientTextPt = draft.clientTextPt.slice(0, 1500);
+      if (draft.needsDany || !draft.replyEn.trim()) {
+        newItems.push({
+          ...base,
+          kind: 'handoff',
+          reasons: [draft.danyReason || 'o Copiloto pediu para confirmar com a Dany'],
+        });
+        result.handoffs += 1;
+        continue;
+      }
+      const autoAllowed =
+        settings.smsMode === 'auto_delay' && (decision.kind === 'reply' || settings.autoFollowUps);
+      newItems.push({
+        ...base,
+        status: 'draft',
+        draftEn: draft.replyEn.slice(0, 1200),
+        draftPt: draft.replyPt.slice(0, 1500),
+        sendAfter: autoAllowed ? new Date(now.getTime() + AUTO_SEND_DELAY_MS).toISOString() : null,
+      });
+      result.drafts += 1;
+    } catch (err) {
+      result.errors += 1;
+      handledUpdates[thread.phone] = decision.basedOnSid;
+      newItems.push({
+        ...base,
+        kind: 'handoff',
+        reasons: ['não consegui preparar a resposta, responda pela aba Conversas'],
+        error: err instanceof Error ? err.message.slice(0, 200) : 'erro',
+      });
+      result.handoffs += 1;
+    }
+  }
+
+  // Grava decisões (de uma vez, sem duplicar se outra rodada já tratou).
+  const alerts: AutopilotItem[] = [];
+  await deps.store.update(day, (s) => {
+    for (const phone of stops) {
+      s.stopped[phone] = s.stopped[phone] || now.toISOString();
+      for (const open of openItemsFor(s, phone)) {
+        open.status = 'superseded';
+        open.updatedAt = now.toISOString();
+      }
+      s.stats.stops += 1;
+    }
+    for (const item of newItems) {
+      if (s.items[item.id]) continue;
+      if (s.handled[item.phone] === item.basedOnSid && !stops.includes(item.phone)) continue;
+      // Item novo substitui o que estava aberto para o mesmo número.
+      for (const open of openItemsFor(s, item.phone)) {
+        open.status = 'superseded';
+        open.updatedAt = now.toISOString();
+      }
+      s.items[item.id] = item;
+      if (item.status === 'draft') s.stats.drafted += 1;
+      if (item.status === 'needs_dany') {
+        s.stats.handoffs += 1;
+        if (item.kind === 'call_request') s.stats.callRequests += 1;
+        alerts.push(item);
+      }
+    }
+    for (const [phone, sid] of Object.entries(handledUpdates)) s.handled[phone] = sid;
+  });
+
+  if (settings.ownerAlerts) {
+    for (const item of alerts.slice(0, 3)) {
+      try {
+        await deps.alertOwners(ownerAlertText(item));
+      } catch {
+        result.errors += 1;
+      }
+    }
+  }
+
+  // ---------- 2) envio automático (só no modo automático com espera) ----------
+  if (settings.smsMode === 'auto_delay') {
+    const fresh = await deps.store.read(day);
+    const due = Object.values(fresh.items).filter(
+      (i) => i.status === 'draft' && i.sendAfter && Date.parse(i.sendAfter) <= now.getTime()
+    );
+    for (const item of due) {
+      const thread = byPhone.get(item.phone);
+      const latestSid = thread ? [...thread.messages].sort((a, b) => a.at.localeCompare(b.at)).pop()?.sid : '';
+      const block = sendBlockReason({
+        now,
+        paused: fresh.settings.paused || fresh.settings.smsMode !== 'auto_delay',
+        sentTodayToContact: fresh.stats.perContact[item.phone] || 0,
+        sentTodayTotal: fresh.stats.autoSent,
+        dailyCap: fresh.settings.dailyCap,
+        perContactCap: fresh.settings.perContactCap,
+        previousOutbound: (thread?.messages || []).filter((m) => m.direction === 'out').map((m) => m.body),
+        text: item.draftEn,
+        threadChanged: !thread || latestSid !== item.basedOnSid,
+        optedOut: Boolean(fresh.stopped[item.phone]) || Boolean(thread?.optedOut),
+        takenOver: isTakenOver(fresh, item.phone, now),
+      });
+      if (block) {
+        result.autoBlocked += 1;
+        const outOfHours = !isWithinSendingWindow(now);
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (!it || it.status !== 'draft') return;
+          it.autoBlockedReason = block;
+          it.updatedAt = now.toISOString();
+          // Fora do horário espera a próxima janela; o resto vira aprovação da Dany.
+          if (!outOfHours) it.sendAfter = null;
+        });
+        continue;
+      }
+      // Reserva o envio (outra rodada não pega o mesmo).
+      const { result: claimed } = await deps.store.update(day, (s) => {
+        const it = s.items[item.id];
+        if (!it || it.status !== 'draft' || !it.sendAfter) return false;
+        it.status = 'sending';
+        it.updatedAt = now.toISOString();
+        return true;
+      });
+      if (!claimed) continue;
+      try {
+        const sent = await deps.sendSms(item.phone, item.draftEn);
+        result.autoSent += 1;
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (it) {
+            it.status = 'sent';
+            it.sentBy = 'automático';
+            it.sentSid = sent.sid;
+            it.updatedAt = new Date().toISOString();
+          }
+          s.stats.autoSent += 1;
+          s.stats.perContact[item.phone] = (s.stats.perContact[item.phone] || 0) + 1;
+        });
+      } catch (err) {
+        result.errors += 1;
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (it) {
+            it.status = 'needs_dany';
+            it.error = err instanceof Error ? err.message.slice(0, 200) : 'erro ao enviar';
+            it.updatedAt = new Date().toISOString();
+          }
+        });
+      }
+    }
+  }
+
+  // ---------- 3) limpeza e resumo ----------
+  await deps.store.update(day, (s) => {
+    for (const it of Object.values(s.items)) {
+      if (it.status === 'sending' && now.getTime() - Date.parse(it.updatedAt) > STUCK_SENDING_MS) {
+        it.status = 'needs_dany';
+        it.error = 'envio automático não confirmou: confira a conversa antes de mandar de novo';
+        it.updatedAt = now.toISOString();
+      }
+    }
+    s.lastTickAt = now.toISOString();
+    s.lastTickSummary = `${result.drafts} rascunho(s), ${result.handoffs} para a Dany, ${result.autoSent} enviado(s) sozinho(s)`;
+  });
+
+  return result;
+}

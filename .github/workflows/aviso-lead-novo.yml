@@ -32,7 +32,7 @@ concurrency:
 jobs:
   verificar:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Perguntar ao app se chegou lead novo
         env:
@@ -56,3 +56,16 @@ jobs:
             echo "::error::A calculadora não respondeu (HTTP $status). Confira se o endereço APP_URL mudou."
             exit 1
           fi
+
+      - name: Atendimento automático (prepara respostas; só envia se o modo automático estiver ligado)
+        if: always()
+        continue-on-error: true
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          LEAD_ALERT_KEY: ${{ secrets.LEAD_ALERT_KEY }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$LEAD_ALERT_KEY" ]; then exit 0; fi
+          # A resposta só tem contagens (sem nome nem telefone).
+          curl -sS --max-time 110 -X POST "${APP_URL%/}/api/autopilot/tick" \
+            -H "x-lead-alert-key: $LEAD_ALERT_KEY" || true
+          echo

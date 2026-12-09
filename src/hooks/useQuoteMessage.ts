@@ -10,6 +10,7 @@ import {
 } from '../utils/negotiationEngine';
 import { CalendarAvailabilityResult } from '../utils/googleCalendarApi';
 import { formatOfficialCityName } from '../utils/cityFormatter';
+import { usePromotions } from '../utils/promotionsClient';
 
 interface UseQuoteMessageArgs {
   input: LeadInputState;
@@ -43,6 +44,8 @@ export function useQuoteMessage({
   // Um link (ex.: facebook.com/...) no campo cidade conta como cidade vazia.
   const missingCity = !formatOfficialCityName(input.city);
 
+  // Promoções das Configurações: a mensagem refaz sozinha quando a lista muda.
+  const { promotions } = usePromotions();
   const { english, portuguese, maxWords } = buildQuoteMessages(
     input,
     calc,
@@ -52,7 +55,8 @@ export function useQuoteMessage({
     servedCities,
     new Date(),
     cityFixedDays,
-    calendarAvailability
+    calendarAvailability,
+    promotions
   );
 
   const calendarVerified = Boolean(calendarAvailability?.verifiedAvailable);

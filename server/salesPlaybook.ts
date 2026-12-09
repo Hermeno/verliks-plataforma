@@ -59,44 +59,7 @@ export const SALES_PLAYBOOK_PROMPT: string[] = [
   'LIMITES: persuasão honesta. Sem escassez inventada, sem desconto falso, sem prometer nada fora dos Fatos, sem insistir depois de um não.',
 ];
 
-/** Brinde da primeira limpeza vale só para leads que chegaram a partir de 08/12/2026 (meia-noite em CT). */
-export const FIRST_CLEANING_GIFT_START = '2026-12-08T05:00:00.000Z';
-
-export function isFirstCleaningGiftLead(leadCreatedAt: unknown): boolean {
-  if (typeof leadCreatedAt !== 'string' || !leadCreatedAt.trim()) return false;
-  const created = Date.parse(leadCreatedAt);
-  if (!Number.isFinite(created)) return false;
-  return created >= Date.parse(FIRST_CLEANING_GIFT_START);
-}
-
-/** Já falou da geladeira de presente nesta conversa? Então não repete. */
-export function giftAlreadyOffered(previousMessages: string[]): boolean {
-  return previousMessages.some((m) => /\bfridge\b/i.test(m) && /\bgift\b/i.test(m));
-}
-
-/**
- * Regra do brinde (limpeza da geladeira por dentro na primeira limpeza).
- * Wagner (09/12): o brinde já vai na PRIMEIRA mensagem, junto do preço, para todo lead novo.
- * Depois disso não repete; pode lembrar uma vez se ela hesitar.
- */
-export function buildFirstCleaningGiftRule(options: {
-  eligibleLead: boolean;
-  priceAlreadySent: boolean;
-  alreadyOffered: boolean;
-}): string {
-  if (!options.eligibleLead) {
-    return 'BRINDE DA GELADEIRA: NÃO vale para este lead (chegou antes de 08/12). PROIBIDO oferecer geladeira de presente ou qualquer brinde.';
-  }
-  const base =
-    'BRINDE DA GELADEIRA (autorizado pelo Wagner, NÃO é desconto nem concessão): na PRIMEIRA limpeza a gente limpa a geladeira por dentro de presente. Vale só para a primeira limpeza.';
-  if (options.alreadyOffered) {
-    return `${base} Já foi falado nesta conversa: não repita. Só se ela estiver hesitando depois do preço (vou pensar, achou caro, vai falar com o marido) pode lembrar UMA vez, curto. Se ela perguntar, confirme que continua valendo.`;
-  }
-  if (!options.priceAlreadySent) {
-    return `${base} Esta mensagem leva o preço: cite o brinde logo depois do preço, numa frase curta. Exemplo: "Your first cleaning also includes the inside of the fridge, as a gift."`;
-  }
-  return `${base} O preço já foi passado e o brinde ainda não foi citado: cite agora, uma vez, numa frase curta. Exemplo: "And your first cleaning includes the inside of the fridge, as a gift."`;
-}
+// Brinde/desconto: agora vem das Promoções (server/promotionRules.ts), não de texto fixo.
 
 /** Frases proibidas pelo Wagner (08/12). Barram o envio e fazem o Claude refazer. */
 export const FORBIDDEN_CLAIMS: { pattern: RegExp; reason: string }[] = [

@@ -1,4 +1,10 @@
 import {
+  pickPromotionForLead,
+  promotionSentence,
+  type PromotionConfig,
+} from '../../server/promotionRules.ts';
+import { getCachedPromotions } from './promotionsClient';
+import {
   CityFixedDayRule,
   FrequencyType,
   LeadInputState,
@@ -158,24 +164,8 @@ function formatExtrasPt(
  * Picks the longest candidate that fits within 60 words; if all exceed 60,
  * picks the shortest candidate.
  */
-/** Brinde da geladeira vale para leads que chegaram a partir de 08/12/2026 (meia-noite em CT). Igual a server/salesPlaybook.ts. */
-export const FIRST_CLEANING_GIFT_START = '2026-12-08T05:00:00.000Z';
-
-/**
- * O lead ganha a geladeira por dentro de presente na primeira limpeza?
- * Lead aberto da lista usa a data em que chegou; lead avulso (sem data) é de agora.
- */
-export function isFirstCleaningGiftEligible(
-  leadCreatedAt: string | undefined,
-  referenceDate: Date = new Date()
-): boolean {
-  const created = leadCreatedAt ? Date.parse(leadCreatedAt) : referenceDate.getTime();
-  const when = Number.isFinite(created) ? created : referenceDate.getTime();
-  return when >= Date.parse(FIRST_CLEANING_GIFT_START);
-}
-
 export const QUOTE_WORD_LIMIT = 60;
-/** Com o brinde da geladeira (frase de 12 palavras) a primeira mensagem pode ir até 72. */
+/** Com a frase da promoção a primeira mensagem pode ir até 72. */
 export const QUOTE_WORD_LIMIT_WITH_GIFT = 72;
 
 function pickWithinWordLimit(candidates: string[], maxWords = 60): string {
@@ -196,7 +186,8 @@ export function buildQuoteMessages(
   servedCities: string[] = [],
   referenceDate: Date = new Date(),
   cityFixedDays: CityFixedDayRule[] = DEFAULT_CITY_FIXED_DAYS,
-  calendarAvailability?: CalendarAvailabilityResult | null
+  calendarAvailability?: CalendarAvailabilityResult | null,
+  promotions: PromotionConfig[] = getCachedPromotions()
 ): { english: string; portuguese: string; maxWords: number } {
   const firstName = input.clientName.trim().split(/\s+/)[0] || '';
   // Sem nome: "Hi there" (nunca mandar marcador como [Nome] para a cliente).
@@ -230,24 +221,28 @@ export function buildQuoteMessages(
     ? ` Já limpamos casas em ${officialCity}.`
     : '';
 
-  // Brinde da geladeira (regra do Wagner, 09/12): já na primeira mensagem, logo depois do preço.
-  // Não entra em visita avulsa nem em move-in/out (geladeira já faz parte) nem quando a
-  // geladeira foi cobrada como extra.
-  const giftApplies =
-    isFirstCleaningGiftEligible(input.leadCreatedAt, referenceDate) &&
-    !calc.isVisitaAvulsa &&
-    input.serviceType !== 'move_in_out' &&
-    !input.extras.geladeira;
-  const giftEn = !giftApplies
-    ? ''
-    : input.serviceType === 'primeira_avulsa'
-      ? ' Plus, it includes the inside of your fridge as a gift.'
-      : ' Plus, the first one includes the inside of your fridge as a gift.';
-  const giftPt = giftApplies
-    ? ' Na primeira limpeza a geladeira por dentro vai de presente.'
-    : '';
-  // O brinde ganha espaço próprio: sem isso a mensagem cairia na versão curta e perderia
-  // a origem e o próprio brinde.
+  // Promoção (Configurações > Promoções): já na primeira mensagem, logo depois do preço.
+  // Brinde de item que já foi cobrado como extra (ou já faz parte do move-in/out) não entra.
+  const extrasIncluded: string[] = [];
+  if (input.extras.geladeira) extrasIncluded.push('geladeira');
+  if (input.extras.forno) extrasIncluded.push('forno');
+  if (input.extras.armarios) extrasIncluded.push('armarios');
+  if (input.serviceType === 'move_in_out') extrasIncluded.push('geladeira', 'forno', 'armarios');
+  const activePromo = pickPromotionForLead(promotions, {
+    leadCreatedAt: input.leadCreatedAt || null,
+    now: referenceDate,
+    extrasIncluded,
+    isSingleTask: calc.isVisitaAvulsa,
+  });
+  const promoSentence = promotionSentence(activePromo, {
+    finalPrimary: finalPrimaryPrice,
+    singleVisit: input.serviceType === 'primeira_avulsa',
+  });
+  const giftEn = promoSentence.en;
+  const giftPt = promoSentence.pt;
+  const giftApplies = Boolean(giftEn);
+  // A promoção ganha espaço próprio: sem isso a mensagem cairia na versão curta e perderia
+  // a origem e a própria promoção.
   const wordLimit = giftApplies ? QUOTE_WORD_LIMIT_WITH_GIFT : QUOTE_WORD_LIMIT;
   const pick = (candidates: string[]) => pickWithinWordLimit(candidates, wordLimit);
 

@@ -31,6 +31,8 @@ import { CalendarView } from './components/CalendarView';
 import { DashboardAndHistoryView } from './components/DashboardAndHistoryView';
 import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './utils/metaCrm';
 import { FollowUpsTodayCard } from './components/FollowUpsTodayCard';
+import { AutopilotCard } from './components/AutopilotCard';
+import { useAutopilotContextSync } from './utils/autopilotContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
 import {
@@ -494,6 +496,13 @@ export default function App() {
       setActiveTab('conversas');
     });
   };
+  const handleOpenAutopilotConversation = (phone: string) => {
+    runWithSettingsGuard(() => {
+      setSmsFocus({ phone, nonce: Date.now() });
+      setConversasChannel('sms');
+      setActiveTab('conversas');
+    });
+  };
   // Leads do formulário instantâneo do Facebook (busca na Meta a cada 2 min).
   const facebookLeads = useFacebookLeads(authStatus.authenticated);
   const [openFacebookLeadId, setOpenFacebookLeadId] = useState<string | null>(null);
@@ -528,6 +537,8 @@ export default function App() {
   useEffect(() => {
     saveQuoteHistory(history);
   }, [history]);
+  // Atendimento automático: o motor responde com os mesmos preços e configurações daqui.
+  useAutopilotContextSync(authStatus.authenticated, history, config);
 
   useEffect(() => {
     savePotentialHelpers(helpers);
@@ -2176,6 +2187,13 @@ export default function App() {
               <PlatformStats items={platformStats} />
             </div>
             <div className="calc-easy space-y-6 sm:space-y-7">
+            <CalcCard tone="petroleo">
+            <AutopilotCard
+              enabled={authStatus.authenticated}
+              onOpenSmsConversation={handleOpenAutopilotConversation}
+            />
+            </CalcCard>
+
             <CalcCard tone="verde">
             <FollowUpsTodayCard
               leads={history}

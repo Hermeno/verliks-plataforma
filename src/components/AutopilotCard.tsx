@@ -1,0 +1,450 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  Hand,
+  MessageSquare,
+  Pause,
+  Phone,
+  Play,
+  RefreshCw,
+  Send,
+  X,
+} from 'lucide-react';
+import { apiFetch } from '../utils/apiClient';
+import { formatUsPhone } from '../utils/smsInbox';
+
+type SmsMode = 'off' | 'approve' | 'auto_delay';
+
+interface AutopilotSettings {
+  paused: boolean;
+  smsMode: SmsMode;
+  autoFollowUps: boolean;
+  ownerAlerts: boolean;
+  dailyCap: number;
+  perContactCap: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+interface AutopilotItem {
+  id: string;
+  phone: string;
+  kind: 'reply' | 'followup' | 'handoff' | 'call_request' | 'stop' | 'failed' | 'none';
+  status: 'draft' | 'needs_dany' | 'sending' | 'sent' | 'discarded' | 'resolved' | 'superseded';
+  reasons: string[];
+  clientText: string;
+  clientTextPt: string;
+  followUpStep: number | null;
+  draftEn: string;
+  draftPt: string;
+  leadName: string;
+  sendAfter: string | null;
+  autoBlockedReason: string;
+  sentBy: string;
+  error: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AutopilotStateDto {
+  settings: AutopilotSettings;
+  items: AutopilotItem[];
+  stats: { autoSent: number; drafted: number; handoffs: number; callRequests: number; stops: number };
+  lastTickAt: string | null;
+  lastTickSummary: string;
+  withinWindow: boolean;
+  problem: string;
+  contextUpdatedAt: string | null;
+  contextLeads: number;
+}
+
+const MODE_LABELS: Record<SmsMode, string> = {
+  off: 'Desligado',
+  approve: 'Aprovar com 1 clique',
+  auto_delay: 'Automático (espera 3 min)',
+};
+
+const KIND_LABELS: Record<AutopilotItem['kind'], string> = {
+  reply: 'Resposta pronta',
+  followup: 'Seguimento pronto',
+  handoff: 'Precisa da Dany',
+  call_request: 'Pediu ligação',
+  stop: 'Pediu STOP',
+  failed: 'SMS não chegou',
+  none: '',
+};
+
+const KIND_STYLES: Record<AutopilotItem['kind'], string> = {
+  reply: 'bg-emerald-100 text-emerald-800',
+  followup: 'bg-sky-100 text-sky-800',
+  handoff: 'bg-amber-100 text-amber-900',
+  call_request: 'bg-fuchsia-100 text-fuchsia-800',
+  stop: 'bg-slate-200 text-slate-700',
+  failed: 'bg-red-100 text-red-800',
+  none: '',
+};
+
+const STATE_POLL_MS = 30_000;
+const TICK_EVERY_MS = 120_000;
+
+function timeLabel(iso: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+interface AutopilotCardProps {
+  enabled: boolean;
+  onOpenSmsConversation: (phone: string) => void;
+}
+
+/**
+ * Cartão "Atendimento automático (SMS)". O motor prepara as respostas e os
+ * seguimentos; aqui a Dany confere e envia com 1 clique, passa para ela mesma
+ * ("Eu assumo") ou descarta. "Pausar tudo" para o motor na hora.
+ */
+export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation }) => {
+  const [state, setState] = useState<AutopilotStateDto | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const lastTick = useRef(0);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await apiFetch('/api/autopilot/state');
+      const payload = (await response.json().catch(() => ({}))) as AutopilotStateDto & { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Erro ao ler o atendimento automático.');
+      setState(payload);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Erro ao ler o atendimento automático.');
+    }
+  }, []);
+
+  const runTick = useCallback(async () => {
+    lastTick.current = Date.now();
+    setChecking(true);
+    try {
+      await apiFetch('/api/autopilot/tick-app', { method: 'POST' });
+    } catch {
+      // A próxima rodada tenta de novo.
+    } finally {
+      setChecking(false);
+      await load();
+    }
+  }, [load]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      load();
+    }, STATE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [enabled, load]);
+
+  // Com o app aberto, o próprio app pede uma rodada a cada 2 min (o agendador de fora faz o resto).
+  useEffect(() => {
+    if (!enabled || !state) return;
+    if (state.settings.paused || state.settings.smsMode === 'off') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastTick.current < TICK_EVERY_MS - 5000) return;
+      runTick();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [enabled, state, runTick]);
+
+  const saveSettings = async (patch: Partial<AutopilotSettings>) => {
+    setBusy('settings');
+    setActionError(null);
+    try {
+      const response = await apiFetch('/api/autopilot/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Não consegui salvar.');
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não consegui salvar.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const changeMode = (mode: SmsMode) => {
+    if (mode === 'auto_delay') {
+      const ok = window.confirm(
+        'Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, 3 minutos depois de prontas, só das 9h às 20h (seg a sáb). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.'
+      );
+      if (!ok) return;
+    }
+    saveSettings({ smsMode: mode });
+  };
+
+  const act = async (item: AutopilotItem, action: 'send' | 'discard' | 'resolve' | 'takeover') => {
+    setBusy(item.id);
+    setActionError(null);
+    try {
+      const text = edits[item.id] ?? item.draftEn;
+      const response = await apiFetch(`/api/autopilot/items/${encodeURIComponent(item.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action === 'send' ? { action, text, humanConfirmed: true } : { action }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Não consegui concluir.');
+      setConfirmingId(null);
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não consegui concluir.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!enabled) return null;
+
+  const settings = state?.settings;
+  const open = (state?.items || []).filter(
+    (i) => i.status === 'draft' || i.status === 'needs_dany' || i.status === 'sending'
+  );
+  const recent = (state?.items || []).filter((i) => i.status === 'sent').slice(0, 3);
+  const paused = Boolean(settings?.paused);
+
+  return (
+    <section id="atendimentoAutomatico" className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <Bot className="w-5 h-5 text-emerald-700" /> Atendimento automático (SMS)
+          </h2>
+          <p className="text-sm text-slate-600">
+            {settings
+              ? paused
+                ? 'PAUSADO: nada é preparado nem enviado.'
+                : settings.smsMode === 'off'
+                ? 'Desligado.'
+                : settings.smsMode === 'approve'
+                ? 'Prepara as respostas. Nada sai sem o seu clique.'
+                : 'Respostas simples saem sozinhas após 3 min (9h às 20h).'
+              : 'Carregando…'}
+          </p>
+        </div>
+        {settings && (
+          <button
+            type="button"
+            id="autopilotPauseAll"
+            onClick={() => saveSettings({ paused: !paused })}
+            disabled={busy === 'settings'}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white ${
+              paused ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
+            } disabled:opacity-50`}
+          >
+            {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            {paused ? 'Retomar' : 'Pausar tudo'}
+          </button>
+        )}
+      </div>
+
+      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {state?.problem && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" /> O motor não roda: {state.problem}.
+        </p>
+      )}
+      {state && !state.contextUpdatedAt && (
+        <p className="text-xs text-slate-500">Enviando os preços e as configurações da calculadora para o motor…</p>
+      )}
+
+      {settings && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="inline-flex items-center gap-2">
+            <span className="font-medium text-slate-700">Modo:</span>
+            <select
+              id="autopilotMode"
+              value={settings.smsMode}
+              disabled={busy === 'settings'}
+              onChange={(e) => changeMode(e.target.value as SmsMode)}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {(Object.keys(MODE_LABELS) as SmsMode[]).map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABELS[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.ownerAlerts}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ ownerAlerts: e.target.checked })}
+            />
+            Me avisar por SMS quando precisar da Dany
+          </label>
+          {settings.smsMode === 'auto_delay' && (
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.autoFollowUps}
+                disabled={busy === 'settings'}
+                onChange={(e) => saveSettings({ autoFollowUps: e.target.checked })}
+              />
+              Seguimentos (dia 1, 3, 7) também sozinhos
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={runTick}
+            disabled={checking || paused || settings.smsMode === 'off'}
+            className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 disabled:opacity-40"
+          >
+            <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} /> Verificar agora
+          </button>
+        </div>
+      )}
+
+      {state && (
+        <p className="text-xs text-slate-500">
+          Hoje: {state.stats.drafted} preparadas, {state.stats.autoSent} enviadas sozinhas, {state.stats.handoffs} para a Dany
+          {state.stats.callRequests ? `, ${state.stats.callRequests} ${state.stats.callRequests === 1 ? 'pediu' : 'pediram'} ligação` : ''}
+          {state.stats.stops ? `, ${state.stats.stops} STOP` : ''}.
+          {state.lastTickAt ? ` Última verificação ${timeLabel(state.lastTickAt)}.` : ''}
+          {!state.withinWindow ? ' Fora do horário de envio (9h às 20h, seg a sáb).' : ''}
+        </p>
+      )}
+
+      {actionError && <p className="text-sm text-red-600">{actionError}</p>}
+
+      {state && open.length === 0 && (
+        <p className="text-sm text-slate-600 bg-white/70 border border-slate-200 rounded-lg p-3">
+          Nada esperando você agora.
+        </p>
+      )}
+
+      <div className="space-y-3">
+        {open.map((item) => {
+          const text = edits[item.id] ?? item.draftEn;
+          const isDraft = item.status === 'draft';
+          const who = item.leadName ? `${item.leadName} · ${formatUsPhone(item.phone)}` : formatUsPhone(item.phone);
+          return (
+            <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 space-y-2 shadow-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-xs font-bold rounded-full px-2 py-0.5 ${KIND_STYLES[item.kind]}`}>
+                  {item.status === 'sending' ? 'Enviando…' : KIND_LABELS[item.kind]}
+                </span>
+                <span className="font-semibold text-slate-900">{who}</span>
+                <span className="text-xs text-slate-500">{timeLabel(item.createdAt)}</span>
+              </div>
+              {item.reasons.length > 0 && <p className="text-sm text-slate-700">Motivo: {item.reasons.join('; ')}.</p>}
+              {item.clientText && (
+                <div className="text-sm bg-slate-50 rounded-lg p-2">
+                  <p className="text-slate-800">“{item.clientText}”</p>
+                  {item.clientTextPt && <p className="text-xs text-slate-500 mt-1">{item.clientTextPt}</p>}
+                </div>
+              )}
+              {isDraft && (
+                <>
+                  <textarea
+                    value={text}
+                    onChange={(e) => {
+                      setEdits((prev) => ({ ...prev, [item.id]: e.target.value }));
+                      setConfirmingId(null);
+                    }}
+                    rows={3}
+                    className="w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                  {item.draftPt && <p className="text-xs text-slate-500">{item.draftPt}</p>}
+                  {item.sendAfter && (
+                    <p className="text-xs font-semibold text-emerald-800">
+                      Sai sozinho às {timeLabel(item.sendAfter)} se nada mudar. Para impedir, clique em Descartar.
+                    </p>
+                  )}
+                  {item.autoBlockedReason && (
+                    <p className="text-xs text-amber-800">Não saiu sozinho: {item.autoBlockedReason}</p>
+                  )}
+                </>
+              )}
+              {item.error && <p className="text-xs text-red-600">{item.error}</p>}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {isDraft &&
+                  (confirmingId === item.id ? (
+                    <button
+                      type="button"
+                      onClick={() => act(item, 'send')}
+                      disabled={busy === item.id || !text.trim()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" /> Confirmar envio
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingId(item.id)}
+                      disabled={busy === item.id || !text.trim()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      <Send className="w-4 h-4" /> Enviar
+                    </button>
+                  ))}
+                {item.kind === 'call_request' && (
+                  <a
+                    href={`tel:${item.phone}`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-600 px-3 py-1.5 text-sm font-semibold text-white"
+                  >
+                    <Phone className="w-4 h-4" /> Ligar
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenSmsConversation(item.phone)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700"
+                >
+                  <MessageSquare className="w-4 h-4" /> Ver conversa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => act(item, 'takeover')}
+                  disabled={busy === item.id}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700"
+                  title="O motor fica 7 dias sem mexer nesta conversa"
+                >
+                  <Hand className="w-4 h-4" /> Eu assumo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => act(item, isDraft ? 'discard' : 'resolve')}
+                  disabled={busy === item.id || item.status === 'sending'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-500"
+                >
+                  <X className="w-4 h-4" /> {isDraft ? 'Descartar' : 'Resolvido'}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {recent.length > 0 && (
+        <p className="text-xs text-slate-500">
+          Últimas enviadas:{' '}
+          {recent.map((i) => `${i.leadName || formatUsPhone(i.phone)} (${i.sentBy || '—'}, ${timeLabel(i.updatedAt)})`).join(' · ')}
+        </p>
+      )}
+    </section>
+  );
+};
