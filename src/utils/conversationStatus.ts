@@ -81,7 +81,7 @@ export function smsFailureReason(code: number | null): string {
     case 30006:
       return 'parece telefone fixo';
     case 30003:
-      return 'celular desligado ou sem sinal';
+      return 'celular desligado, sem sinal ou que não recebe SMS';
     case 30004:
     case 21610:
       return 'a pessoa bloqueou ou pediu STOP';
@@ -92,6 +92,49 @@ export function smsFailureReason(code: number | null): string {
     default:
       return code ? `erro ${code} do Twilio` : 'a operadora não entregou';
   }
+}
+
+/**
+ * O que fazer quando o último SMS para o número falhou. Falha com código de
+ * operadora (30003 etc.) não é defeito do app: mandar de novo logo em seguida
+ * quase sempre falha igual. Devolve null se o último SMS nosso não falhou.
+ */
+export function lastSmsFailureAdvice(
+  messages: { direction: 'in' | 'out'; status: string; errorCode: number | null; at: string }[]
+): { reason: string; code: number | null; advice: string; failedCount: number } | null {
+  const outs = messages.filter((m) => m.direction === 'out');
+  const last = outs[outs.length - 1];
+  if (!last || !['failed', 'undelivered'].includes((last.status || '').toLowerCase())) return null;
+  let failedCount = 0;
+  for (let i = outs.length - 1; i >= 0; i--) {
+    if (['failed', 'undelivered'].includes((outs[i].status || '').toLowerCase())) failedCount++;
+    else break;
+  }
+  const code = last.errorCode;
+  let advice: string;
+  switch (code) {
+    case 30003:
+      advice =
+        'A operadora da cliente não conseguiu entregar. Não é erro do app: outros clientes estão recebendo. Ligue para ela, ou fale pelo e-mail ou Messenger. Mandar de novo agora quase sempre falha igual; tente só mais tarde (umas horas).';
+      break;
+    case 30006:
+      advice = 'Parece telefone fixo, que não recebe SMS. Ligue para ela ou use e-mail ou Messenger.';
+      break;
+    case 21211:
+    case 30005:
+      advice = 'O número parece não existir. Confira o número no lead; se estiver certo, use e-mail ou Messenger.';
+      break;
+    case 30004:
+    case 21610:
+      advice = 'A cliente bloqueou ou pediu STOP. Não mande mais SMS.';
+      break;
+    case 30007:
+      advice = 'A operadora barrou a mensagem (filtro). Ligue para ela e evite repetir o mesmo texto.';
+      break;
+    default:
+      advice = 'Não chegou. Ligue para ela ou use e-mail ou Messenger antes de tentar de novo.';
+  }
+  return { reason: smsFailureReason(code), code, advice, failedCount };
 }
 
 /** Conversa SMS deste lead (pelo telefone ou pelo vínculo feito na aba Conversas). */

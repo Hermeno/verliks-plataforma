@@ -32,6 +32,7 @@ import {
   validatePortugueseCompliance,
 } from '../utils/negotiationEngine';
 import { resolveLeadPricingFromEngine } from '../utils/pricingEngine';
+import { lastSmsFailureAdvice, smsFailureReason } from '../utils/conversationStatus';
 import {
   buildFirstSmsDraft,
   buildSmsHistoryTurns,
@@ -590,6 +591,18 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   // se a pessoa marcar que quer repetir (evita SMS duplicado por clique repetido).
   const sameRecent = useMemo(() => findRecentSameOutbound(thread, replyEn), [thread, replyEn]);
   const repeatedGroups = useMemo(() => findRepeatedOutbound(thread), [thread]);
+  const lastFailure = useMemo(() => lastSmsFailureAdvice(thread.messages), [thread.messages]);
+  // Texto pronto (da calculadora ou escrito) que ainda não saiu: avisa antes de fechar.
+  const hasUnsentText = replyEn.trim().length > 0 && !isSending;
+  const handleBack = () => {
+    if (
+      hasUnsentText &&
+      !window.confirm('Este SMS AINDA NÃO FOI ENVIADO. Quer sair mesmo assim? (Para enviar: Enviar SMS e depois Confirmar.)')
+    ) {
+      return;
+    }
+    onBack();
+  };
   const lastSentMessage = lastSentSid ? thread.messages.find((m) => m.sid === lastSentSid) : undefined;
   useEffect(() => {
     setAllowRepeat(false);
@@ -814,7 +827,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
       <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-2">
         <button
           type="button"
-          onClick={onBack}
+          onClick={handleBack}
           className="lg:hidden w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100"
           aria-label="Voltar para a lista"
         >
@@ -912,7 +925,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
                 <p className={`mt-1 text-[10px] tabular-nums flex flex-wrap items-center gap-1 ${isIn ? 'text-slate-400' : 'text-white/70'}`}>
                   <span>{formatWhen(m.at)}</span>
                   {!isIn && m.status && <DeliveryBadge status={m.status} />}
-                  {m.errorCode ? <span>· erro {m.errorCode}</span> : null}
+                  {m.errorCode ? <span>· erro {m.errorCode} ({smsFailureReason(m.errorCode)})</span> : null}
                 </p>
               </div>
             </div>
@@ -928,6 +941,21 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
 
       {/* Resposta */}
       <div className="border-t border-slate-200 p-4 space-y-3">
+        {lastFailure && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 flex gap-2" data-testid="sms-last-failure">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>
+                {lastFailure.failedCount > 1
+                  ? `Os últimos ${lastFailure.failedCount} SMS não chegaram`
+                  : 'O último SMS não chegou'}
+                : {lastFailure.reason}
+                {lastFailure.code ? ` (erro ${lastFailure.code})` : ''}.
+              </strong>{' '}
+              {lastFailure.advice}
+            </span>
+          </div>
+        )}
         {!result && !composerOpen && (
           <div className="flex flex-wrap items-center gap-2">
             {isFirstMessage && pending.length === 0 ? (
@@ -1014,7 +1042,8 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
 
         {fromCalculator && !result && composerOpen && (
           <p className="text-xs text-[#0B6273] bg-[#E7F3F5] border border-[#0B6273]/20 rounded-lg p-2.5">
-            Orçamento da calculadora pronto. Confira o texto e clique em <strong>Enviar SMS</strong>.
+            <strong className="block text-rose-700">Ainda NÃO enviado.</strong>
+            Orçamento da calculadora pronto. Confira o texto e clique em <strong>Enviar SMS</strong> e depois em <strong>Confirmar</strong>.
             Ele sai pelo número da empresa e a resposta da cliente aparece aqui.
             {thread.messages.length === 0 && ' Primeira mensagem para este número: o aviso "Reply STOP to opt out." vai no final.'}
           </p>
