@@ -309,3 +309,55 @@ export function openSealed(sealed: SealedPayload, privateKeyPem: string): unknow
   const out = Buffer.concat([decipher.update(Buffer.from(sealed.data, 'base64')), decipher.final()]);
   return JSON.parse(out.toString('utf8'));
 }
+
+// ---------- eventos "chegou lead" (para a agência acompanhar ao longo do dia) ----------
+
+export interface LeadEvent {
+  /** Código curto do lead (hash): não dá para achar a pessoa por ele. */
+  codigo: string;
+  chegouEm: string;
+  dia: string;
+  origem: 'facebook' | 'site';
+  anuncio: string;
+  respondido: boolean;
+  respondidoEm: string | null;
+  minutosAteResposta: number | null;
+  respondidoPor: string | null;
+}
+
+export function leadCode(id: string): string {
+  return crypto.createHash('sha256').update(`dcp-lead:${id}`).digest('hex').slice(0, 10);
+}
+
+/** Leads das últimas `hours` horas, só com hora, origem, anúncio e se já foi respondido. */
+export function buildLeadEvents(input: {
+  leads: DayLead[];
+  responses: LeadResponseMap;
+  nowMs: number;
+  hours?: number;
+}): LeadEvent[] {
+  const since = input.nowMs - (input.hours ?? 48) * 60 * 60_000;
+  const seen = new Set<string>();
+  const out: LeadEvent[] = [];
+  for (const lead of input.leads) {
+    const ms = Date.parse(lead.createdAt);
+    if (!lead.id || seen.has(lead.id) || lead.id.startsWith('teste-') || !Number.isFinite(ms) || ms < since) continue;
+    seen.add(lead.id);
+    const r = input.responses[lead.id];
+    const site = lead.origin === 'site';
+    const respondedMs = r?.respondedAt ? Date.parse(r.respondedAt) : NaN;
+    const ok = Number.isFinite(respondedMs);
+    out.push({
+      codigo: leadCode(lead.id),
+      chegouEm: new Date(ms).toISOString(),
+      dia: businessDayKey(ms),
+      origem: site ? 'site' : 'facebook',
+      anuncio: site ? AD_NONE : classifyAd(lead.adName || r?.adName),
+      respondido: ok,
+      respondidoEm: ok ? new Date(respondedMs).toISOString() : null,
+      minutosAteResposta: ok ? Math.round((Math.max(0, respondedMs - ms) / 60_000) * 10) / 10 : null,
+      respondidoPor: ok ? r?.respondedVia || 'botao' : null,
+    });
+  }
+  return out.sort((a, b) => b.chegouEm.localeCompare(a.chegouEm));
+}

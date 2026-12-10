@@ -1,6 +1,6 @@
 # Registro diário da campanha (caixa de recados da agência de tráfego).
 #
-# Uma vez por dia o GitHub pede à calculadora os NÚMEROS de ontem e de hoje
+# Várias vezes por dia o GitHub pede à calculadora os NÚMEROS de ontem e de hoje
 # (leads, por anúncio, respondidos, tempo, agendados, fechados, perdidos).
 # A calculadora já devolve tudo TRANCADO (cadeado com chave pública): este
 # repositório é público, então aqui só fica o cadeado, nunca os números.
@@ -14,9 +14,12 @@ name: Registro diário da campanha
 
 on:
   schedule:
-    # ~01:41 e ~07:41 em Connecticut (a 2ª rodada cobre atraso do GitHub).
+    # ~01:41 em Connecticut (fecha o dia anterior) e de hora em hora das ~07:41
+    # às ~20:41 (leads que chegaram e se já foram respondidos). O GitHub pode
+    # atrasar alguns minutos.
     - cron: '41 6 * * *'
-    - cron: '41 12 * * *'
+    - cron: '41 12-23 * * *'
+    - cron: '41 0-1 * * *'
   workflow_dispatch:
 
 permissions:

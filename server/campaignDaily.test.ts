@@ -119,3 +119,26 @@ test('nomes reais dos anúncios da campanha CP-06', () => {
   assert.equal(classifyAd('AN-06.1.1 · C1 Sem julgamento · foto cômodo limpo'), AD_C1);
   assert.equal(classifyAd('AN-06.1.2 · C2 Garantia 24h · foto Dany + cômodo'), AD_C2);
 });
+
+test('eventos de lead: só hora, anúncio e resposta, sem dado pessoal', async () => {
+  const { buildLeadEvents, leadCode } = await import('./campaignDaily.ts');
+  const now = Date.parse('2026-12-10T18:00:00Z');
+  const ev = buildLeadEvents({
+    leads: [
+      { id: '123456789', createdAt: '2026-12-10T15:00:00Z', adName: 'AN-06.1.1 · C1 Sem julgamento' },
+      { id: 'site-9', createdAt: '2026-12-10T16:00:00Z', origin: 'site' },
+      { id: 'velho', createdAt: '2026-12-01T16:00:00Z' },
+      { id: 'teste-1', createdAt: '2026-12-10T16:00:00Z' },
+    ],
+    responses: { '123456789': { arrivedAt: '2026-12-10T15:00:00Z', firstSeenAt: '2026-12-10T15:00:00Z', respondedAt: '2026-12-10T15:02:00Z', respondedVia: 'sms' } },
+    nowMs: now,
+  });
+  assert.equal(ev.length, 2);
+  assert.equal(ev[1].anuncio, AD_C1);
+  assert.equal(ev[1].respondido, true);
+  assert.equal(ev[1].minutosAteResposta, 2);
+  assert.equal(ev[1].codigo, leadCode('123456789'));
+  assert.ok(!JSON.stringify(ev).includes('123456789'));
+  assert.equal(ev[0].respondido, false);
+  assert.equal(ev[0].origem, 'site');
+});

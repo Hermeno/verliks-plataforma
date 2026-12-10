@@ -126,6 +126,7 @@ import {
 import type { LeadResponseMap } from './server/leadResponses.ts';
 import {
   buildCampaignDay,
+  buildLeadEvents,
   createOutcomeStore,
   isDayKey,
   previousBusinessDay,
@@ -4218,7 +4219,8 @@ app.get('/api/campaign/daily', async (req, res) => {
       semNomeComIdAnuncio: fb.filter((l) => !l.adName && l.adId).length,
       respostasPreenchidas: Object.keys(backfill).filter((id) => backfill[id].respondedAt).length,
     };
-    return res.json({ ok: true, days, sealed: sealForAgency({ records, diagnostico }) });
+    const eventos = buildLeadEvents({ leads, responses, nowMs: now, hours: 48 });
+    return res.json({ ok: true, days, sealed: sealForAgency({ records, diagnostico, eventos }) });
   } catch (err) {
     console.error('Registro da campanha: erro:', err instanceof Error ? err.message : err);
     return res.status(500).json({ error: 'Não consegui montar o registro agora.' });
