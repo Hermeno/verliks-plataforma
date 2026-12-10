@@ -13,6 +13,7 @@
 import {
   decideForThread,
   isWithinSendingWindow,
+  nextWindowOpening,
   windowFromSettings,
   clientWroteRecently,
   smsFailedWithoutReply,
@@ -341,8 +342,85 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     }
   }
 
+  // ---------- 1c) lead novo: 1ª mensagem sozinha (e-mail na hora; SMS no horário) ----------
+  if (settings.autoFirstEmail || settings.autoFirstSms) {
+    // Primeira rodada com a chave ligada: só leads que chegarem daqui para frente.
+    if (!state.autoFirstSince) {
+      await deps.store.update(day, (s) => {
+        if (!s.autoFirstSince) s.autoFirstSince = now.toISOString();
+      });
+    }
+    const fresh = await deps.store.read(day);
+    const since = fresh.autoFirstSince || now.toISOString();
+    const win = windowFromSettings(settings);
+    const inWindow = isWithinSendingWindow(now, win);
+    const firsts = Object.values(fresh.items).filter((i) => i.kind === 'first' && i.status === 'draft' && i.createdAt >= since);
+    let emailsNow = 0;
+    for (const item of firsts) {
+      const blockedPhone = Boolean(item.phone && (fresh.stopped[item.phone] || isTakenOver(fresh, item.phone, now)));
+      const thread = item.phone ? byPhone.get(item.phone) : undefined;
+      if (thread && thread.messages.length > 0) continue; // já houve SMS: não é mais 1ª mensagem
+      // SMS sai sozinho no horário: no horário o e-mail só vai se o SMS falhar (seção 2b).
+      const smsAuto = settings.autoFirstSms && Boolean(item.phone) && !blockedPhone;
+      const wantEmail =
+        settings.autoFirstEmail &&
+        Boolean(item.email) &&
+        !item.emailSentAt &&
+        !fresh.emailStopped[item.email || ''] &&
+        !(smsAuto && inWindow) &&
+        Boolean(deps.sendEmail) &&
+        !emailFooterProblem(settings.emailFooterAddress) &&
+        emailsNow < MAX_FAIL_EMAILS_PER_TICK;
+      if (wantEmail && deps.sendEmail) {
+        const { result: claimed } = await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (!it || it.status !== 'draft' || it.emailSentAt) return false;
+          it.emailSentAt = 'sending';
+          it.updatedAt = now.toISOString();
+          return true;
+        });
+        if (claimed) {
+          try {
+            await deps.sendEmail(item.email || '', item.draftEn, settings.emailFooterAddress);
+            emailsNow += 1;
+            await deps.store.update(day, (s) => {
+              const it = s.items[item.id];
+              if (!it) return;
+              it.emailSentAt = new Date().toISOString();
+              it.reasons = [...it.reasons, 'lead novo: 1ª mensagem foi por e-mail na hora'];
+              if (!it.phone) {
+                it.status = 'sent';
+                it.sentBy = 'automático (e-mail)';
+              }
+              it.updatedAt = new Date().toISOString();
+            });
+          } catch (err) {
+            result.errors += 1;
+            await deps.store.update(day, (s) => {
+              const it = s.items[item.id];
+              if (it && it.emailSentAt === 'sending') {
+                delete it.emailSentAt;
+                it.error = err instanceof Error ? err.message.slice(0, 200) : 'erro ao enviar e-mail';
+              }
+            });
+          }
+        }
+      }
+      if (smsAuto && !item.scheduledBy) {
+        await deps.store.update(day, (s) => {
+          const it = s.items[item.id];
+          if (!it || it.status !== 'draft' || it.scheduledBy) return;
+          it.scheduledBy = 'automático';
+          it.sendAfter = (inWindow ? now : nextWindowOpening(now, win)).toISOString();
+          it.updatedAt = now.toISOString();
+        });
+      }
+    }
+    result.emailsSent = (result.emailsSent || 0) + emailsNow;
+  }
+
   // ---------- 2) envio automático (modo automático) e AGENDADO pela Dany (qualquer modo) ----------
-  const hasScheduled = Object.values(state.items).some((i) => i.status === 'draft' && i.scheduledBy);
+  const hasScheduled = Object.values((await deps.store.read(day)).items).some((i) => i.status === 'draft' && i.scheduledBy);
   if (settings.smsMode === 'auto_delay' || hasScheduled) {
     const fresh = await deps.store.read(day);
     const due = Object.values(fresh.items).filter(
@@ -404,7 +482,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
           const it = s.items[item.id];
           if (it) {
             it.status = 'sent';
-            it.sentBy = it.scheduledBy ? `${it.scheduledBy} (agendado)` : 'automático';
+            it.sentBy = it.scheduledBy && it.scheduledBy !== 'automático' ? `${it.scheduledBy} (agendado)` : 'automático';
             it.sentSid = sent.sid;
             it.updatedAt = new Date().toISOString();
           }
@@ -494,7 +572,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
         console.error('Atendimento: e-mail após SMS falho não saiu:', err instanceof Error ? err.message : err);
       }
     }
-    result.emailsSent = sentNow;
+    result.emailsSent = (result.emailsSent || 0) + sentNow;
   }
 
   // ---------- 3) limpeza e resumo ----------

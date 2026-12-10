@@ -336,3 +336,83 @@ test('E-mail do lead: acha pelo mapa guardado e pelos itens, em qualquer formato
   assert.equal(knownEmailFor(s, '2032268523'), 'new@example.com');
   assert.equal(rememberLeadEmail(s, '+12032268523', 'not-an-email'), false);
 });
+
+function firstItem(id: string, phone: string, email: string, createdAt: string) {
+  return {
+    id, phone, kind: 'first' as const, status: 'draft' as const, reasons: [], clientText: '', clientTextPt: '', basedOnSid: '',
+    followUpStep: null, draftEn: 'Hi Ann, $180 for the first cleaning. Reply STOP to opt out.', draftPt: '', leadName: 'Ann', email,
+    sendAfter: null, autoBlockedReason: '', sentBy: '', sentSid: '', error: '', createdAt, updatedAt: createdAt,
+  };
+}
+
+test('Lead novo de madrugada: e-mail na hora (1 vez) e SMS sozinho às 9h', async () => {
+  // 3h da manhã em CT (08:00 UTC).
+  const { deps, store, sent, setClock } = setup([], '2026-12-10T08:00:00Z');
+  const emails: string[] = [];
+  deps.sendEmail = async (to) => {
+    emails.push(to);
+    return { id: 'g' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+    s.settings.autoFirstSms = true;
+    s.autoFirstSince = '2026-12-10T07:00:00Z';
+    s.items['first-a'] = firstItem('first-a', phone, 'ann@example.com', '2026-12-10T07:59:00Z');
+  });
+  await runAutopilotTick(deps);
+  await runAutopilotTick(deps);
+  assert.deepEqual(emails, ['ann@example.com']);
+  assert.equal(sent.length, 0);
+  const it = (await store.read('2026-12-10')).items['first-a'];
+  assert.equal(it.scheduledBy, 'automático');
+  assert.equal(it.sendAfter, '2026-12-10T14:00:00.000Z');
+  setClock('2026-12-10T14:01:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+  const after = (await store.read('2026-12-10')).items['first-a'];
+  assert.equal(after.status, 'sent');
+  assert.equal(after.sentBy, 'automático');
+  assert.equal(emails.length, 1);
+});
+
+test('Lead novo no horário com SMS automático: sai SMS na hora, sem e-mail', async () => {
+  const { deps, store, sent } = setup([], '2026-12-10T15:00:00Z');
+  const emails: string[] = [];
+  deps.sendEmail = async (to) => {
+    emails.push(to);
+    return { id: 'g' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+    s.settings.autoFirstSms = true;
+    s.autoFirstSince = '2026-12-10T07:00:00Z';
+    s.items['first-b'] = firstItem('first-b', phone, 'ann@example.com', '2026-12-10T14:59:00Z');
+  });
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+  assert.equal(emails.length, 0);
+});
+
+test('Lead novo: SMS automático desligado = só e-mail; lead antigo e quem pediu STOP ficam de fora', async () => {
+  const { deps, store, sent } = setup([], '2026-12-10T15:00:00Z');
+  const emails: string[] = [];
+  deps.sendEmail = async (to) => {
+    emails.push(to);
+    return { id: 'g' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+    s.autoFirstSince = '2026-12-10T12:00:00Z';
+    s.items['first-c'] = firstItem('first-c', phone, 'ann@example.com', '2026-12-10T14:59:00Z');
+    s.items['first-old'] = firstItem('first-old', '+12035550122', 'old@example.com', '2026-12-10T11:00:00Z');
+    s.items['first-stop'] = firstItem('first-stop', '+12035550133', 'stop@example.com', '2026-12-10T14:58:00Z');
+    s.emailStopped['stop@example.com'] = '2026-12-01T00:00:00Z';
+  });
+  await runAutopilotTick(deps);
+  await runAutopilotTick(deps);
+  assert.deepEqual(emails, ['ann@example.com']);
+  assert.equal(sent.length, 0);
+  const s = await store.read('2026-12-10');
+  assert.equal(s.items['first-c'].status, 'draft');
+  assert.equal(s.items['first-c'].scheduledBy, undefined);
+});

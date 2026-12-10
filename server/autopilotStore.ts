@@ -32,6 +32,10 @@ export interface AutopilotSettings {
   autoCallOnRequest: boolean;
   /** SMS não chegou e o lead tem e-mail: manda o mesmo texto por e-mail sozinho. */
   autoEmailOnSmsFail: boolean;
+  /** Lead novo com e-mail: a 1ª mensagem vai por e-mail sozinha, na hora (qualquer horário). */
+  autoFirstEmail: boolean;
+  /** Lead novo com telefone: a 1ª mensagem vai por SMS sozinha (9h-20h; fora disso, às 9h). */
+  autoFirstSms: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -51,6 +55,8 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   sendOnSunday: false,
   autoCallOnRequest: false,
   autoEmailOnSmsFail: true,
+  autoFirstEmail: true,
+  autoFirstSms: false,
   dailyCap: 150,
   perContactCap: 2,
   updatedAt: null,
@@ -120,6 +126,8 @@ export interface AutopilotState {
   leadEmails: Record<string, string>;
   /** E-mail automático só vale para SMS que falhou depois disso (ISO). Antes: já tratado na mão. */
   emailOnFailSince: string | null;
+  /** 1ª mensagem automática só para lead que chegou depois disso (ISO). Os de antes seguem no clique. */
+  autoFirstSince: string | null;
   items: Record<string, AutopilotItem>;
   stats: AutopilotStats;
   lastTickAt: string | null;
@@ -191,6 +199,7 @@ export function emptyState(day: string): AutopilotState {
     emailedOnFail: {},
     leadEmails: {},
     emailOnFailSince: null,
+    autoFirstSince: null,
     items: {},
     stats: emptyStats(day),
     lastTickAt: null,
@@ -229,6 +238,8 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     messengerEnabled: typeof r.messengerEnabled === 'boolean' ? r.messengerEnabled : base.messengerEnabled,
     autoCallOnRequest: typeof r.autoCallOnRequest === 'boolean' ? r.autoCallOnRequest : base.autoCallOnRequest,
     autoEmailOnSmsFail: typeof r.autoEmailOnSmsFail === 'boolean' ? r.autoEmailOnSmsFail : base.autoEmailOnSmsFail,
+    autoFirstEmail: typeof r.autoFirstEmail === 'boolean' ? r.autoFirstEmail : base.autoFirstEmail,
+    autoFirstSms: typeof r.autoFirstSms === 'boolean' ? r.autoFirstSms : base.autoFirstSms,
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),
     perContactCap: num(r.perContactCap, base.perContactCap, 1, 3),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt,
@@ -247,6 +258,7 @@ export function normalizeState(raw: unknown, day: string): AutopilotState {
   state.emailStopped = asStringMap(r.emailStopped);
   state.emailedOnFail = asStringMap(r.emailedOnFail);
   state.leadEmails = asStringMap(r.leadEmails);
+  state.autoFirstSince = typeof r.autoFirstSince === 'string' && !Number.isNaN(Date.parse(r.autoFirstSince)) ? r.autoFirstSince : null;
   state.emailOnFailSince = typeof r.emailOnFailSince === 'string' && !Number.isNaN(Date.parse(r.emailOnFailSince)) ? r.emailOnFailSince : null;
   const items = asRecord(r.items);
   for (const [id, item] of Object.entries(items)) {

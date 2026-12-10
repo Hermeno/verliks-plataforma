@@ -32,6 +32,8 @@ interface AutopilotSettings {
   sendOnSunday: boolean;
   autoCallOnRequest: boolean;
   autoEmailOnSmsFail?: boolean;
+  autoFirstEmail?: boolean;
+  autoFirstSms?: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -579,6 +581,29 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             )}
           </div>
           {vapiMsg && <p className="text-xs text-slate-600">{vapiMsg}</p>}
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              id="autopilotFirstEmail"
+              checked={settings.autoFirstEmail !== false}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ autoFirstEmail: e.target.checked })}
+            />
+            Lead novo com e-mail: a 1ª mensagem vai por e-mail sozinha, na hora, a qualquer hora (1 vez por lead)
+            {!(gmail.status?.connected && settings.emailFooterAddress) && (
+              <span className="text-xs text-amber-700">· precisa do Gmail conectado e do endereço do rodapé</span>
+            )}
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              id="autopilotFirstSms"
+              checked={Boolean(settings.autoFirstSms)}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ autoFirstSms: e.target.checked })}
+            />
+            Lead novo com telefone: a 1ª mensagem vai por SMS sozinha, sem clique (9h às 20h; chegou de madrugada, sai às 9h)
+          </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"

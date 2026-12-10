@@ -3411,7 +3411,7 @@ function buildAutopilotDeps(): AutopilotDeps {
       if (blocked) throw new Error(blocked);
       const sent = await sendGmail({ to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
       noteOutboundContactLater({ email: to, at: new Date().toISOString(), via: 'email' });
-      console.log(`Atendimento: e-mail automático (SMS não chegou) enviado (${sent.id})`);
+      console.log(`Atendimento: e-mail automático enviado (${sent.id})`);
       return { id: sent.id };
     },
     alertOwners: async (text) => {
