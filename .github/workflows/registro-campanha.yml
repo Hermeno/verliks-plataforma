@@ -56,8 +56,8 @@ jobs:
 
       - name: Guardar no ramo dados-campanha
         run: |
-          git config user.name "registro-campanha"
-          git config user.email "registro-campanha@users.noreply.github.com"
+          git config --global user.name "registro-campanha"
+          git config --global user.email "registro-campanha@users.noreply.github.com"
           dia=$(jq -r '.days[0]' registro.json)
           if git ls-remote --exit-code --heads "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dados-campanha >/dev/null 2>&1; then
             git clone -q --depth 1 --branch dados-campanha "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dados
