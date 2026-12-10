@@ -561,6 +561,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
   const [confirming, setConfirming] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [scheduleOffer, setScheduleOffer] = useState<string | null>(null);
   const [sentFeedback, setSentFeedback] = useState<string | null>(null);
   const [lastSentSid, setLastSentSid] = useState<string | null>(null);
   const [allowRepeat, setAllowRepeat] = useState(false);
@@ -622,6 +623,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
     setAiError(null);
     setConfirming(false);
     setSendError(null);
+    setScheduleOffer(null);
     setRequestId(newRequestId());
     setBasedOnSids([]);
     setComposerOpen(false);
@@ -757,7 +759,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
     }
   };
 
-  const handleSend = async () => {
+  const handleSend = async (schedule = false) => {
     if (!canSend) return;
     if (isTestPhone(thread.phone)) {
       // Lead de teste: número fictício, nada sai daqui.
@@ -775,14 +777,32 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
           to: thread.phone,
           body: textEn,
           humanConfirmed: true,
-          clientRequestId: requestId,
+          clientRequestId: schedule ? `${requestId}-agendar` : requestId,
+          ...(schedule ? { schedule: true, leadName: lead?.clientName || '' } : {}),
         }),
       });
       const payload = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         message?: SmsMessage;
+        outsideWindow?: boolean;
+        scheduled?: boolean;
+        scheduledFor?: string;
       };
+      if (response.status === 409 && payload.outsideWindow) {
+        setScheduleOffer(payload.error || 'Fora do horário de envio.');
+        setConfirming(false);
+        return;
+      }
+      if (response.ok && payload.scheduled) {
+        const at = payload.scheduledFor ? new Date(payload.scheduledFor) : null;
+        resetDraft();
+        setScheduleOffer(null);
+        setSentFeedback(
+          `Agendado: sai sozinho ${at ? at.toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'quando abrir o horário'}, mesmo com o app fechado. Se a cliente escrever antes, não sai. Para cancelar, use Descartar no cartão Atendimento automático.`
+        );
+        return;
+      }
       if (!response.ok || !payload.ok || !payload.message) {
         throw new Error(payload.error || 'O SMS não foi enviado. Tente de novo.');
       }
@@ -1104,6 +1124,21 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
                 {sendError}
                 {!isTestPhone(thread.phone) && ' Confira a conversa acima antes de tentar de novo.'}
               </p>
+            )}
+
+            {scheduleOffer && (
+              <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-2">
+                <p className="font-semibold">{scheduleOffer}</p>
+                <button
+                  type="button"
+                  onClick={() => void handleSend(true)}
+                  disabled={!canSend}
+                  className="inline-flex items-center gap-2 h-9 px-4 rounded-xl bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  Confirmar: agendar para quando abrir o horário
+                </button>
+              </div>
             )}
 
             {sameRecent.length > 0 && (

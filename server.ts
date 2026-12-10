@@ -77,6 +77,7 @@ import {
   windowFromSettings,
   describeWindow,
   nextWindowOpening,
+  isStopMessage,
   type AutoDecision,
   type AutoThread,
 } from './server/autopilotRules.ts';
@@ -2518,7 +2519,8 @@ function isOptedOut(messages: SmsMessageDto[]): boolean {
   for (const m of messages) {
     if (m.direction !== 'in') continue;
     const kw = smsKeyword(m.body);
-    if (SMS_OPT_OUT_KEYWORDS.has(kw)) optedOut = true;
+    // STOP exato ou frase livre ("please stop texting me"), igual ao atendimento automático.
+    if (SMS_OPT_OUT_KEYWORDS.has(kw) || isStopMessage(m.body)) optedOut = true;
     else if (SMS_OPT_IN_KEYWORDS.has(kw)) optedOut = false;
   }
   return optedOut;
@@ -2699,6 +2701,8 @@ app.get('/api/sms/threads', requireApiAuth, async (req, res) => {
 });
 
 // Idempotência: um mesmo clique (clientRequestId) nunca gera dois SMS.
+/** Fora do horário, ainda pode responder quem escreveu há até 2 h (conversa iniciada pela cliente). */
+const MANUAL_REPLY_GRACE_MS = 2 * 60 * 60_000;
 const smsSendResults = new Map<string, { at: number; payload: Record<string, unknown> }>();
 
 app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res) => {
@@ -2750,6 +2754,64 @@ app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res)
         error: 'Esta cliente respondeu STOP e não quer mais receber SMS. Envio bloqueado.',
         optedOut: true,
       });
+    }
+
+    // Horário de envio (lei de CT): fora dele, só resposta a quem escreveu nas últimas 2 h.
+    const nowDate = new Date(now);
+    const sendWindow = windowFromSettings((await autopilotStore.read(autopilotDay(nowDate))).settings);
+    if (!isWithinSendingWindow(nowDate, sendWindow)) {
+      const lastIn = recentDtos.length ? Date.parse(recentDtos[recentDtos.length - 1].at) : NaN;
+      const recentReply = Number.isFinite(lastIn) && now - lastIn <= MANUAL_REPLY_GRACE_MS;
+      if (!recentReply) {
+        const at = nextWindowOpening(nowDate, sendWindow);
+        if (body.schedule !== true) {
+          return res.status(409).json({
+            error: `Fora do horário (${describeWindow(sendWindow)}). Clique em "Agendar" para sair sozinho às ${sendWindow.startHour}h.`,
+            outsideWindow: true,
+            scheduleAt: at.toISOString(),
+          });
+        }
+        const recentToClient = await listTwilioMessages({ From: cfg.phoneNumber, To: to }, 20);
+        const all = [...recentDtos, ...recentToClient.map(toSmsMessageDto)].sort((a, b) => a.at.localeCompare(b.at));
+        const who = req.authenticatedUser?.email || 'usuário';
+        const iso = nowDate.toISOString();
+        const id = `manual-${to.replace(/\D/g, '')}-${now}`;
+        await autopilotStore.update(autopilotDay(nowDate), (s) => {
+          for (const it of Object.values(s.items)) {
+            if (it.phone === to && it.status === 'draft' && it.scheduledBy) {
+              it.status = 'superseded';
+              it.updatedAt = iso;
+            }
+          }
+          s.items[id] = {
+            id,
+            phone: to,
+            // Sem conversa ainda = 1ª mensagem (cancela se aparecer qualquer SMS com o número).
+            kind: all.length ? 'followup' : 'first',
+            status: 'draft',
+            reasons: ['agendada na aba Conversas fora do horário'],
+            clientText: '',
+            clientTextPt: '',
+            basedOnSid: all.length ? all[all.length - 1].sid : '',
+            followUpStep: null,
+            draftEn: text,
+            draftPt: '',
+            leadName: typeof body.leadName === 'string' ? body.leadName.slice(0, 80) : '',
+            scheduledBy: who,
+            sendAfter: at.toISOString(),
+            autoBlockedReason: '',
+            sentBy: '',
+            sentSid: '',
+            error: '',
+            createdAt: iso,
+            updatedAt: iso,
+          };
+        });
+        console.log(`SMS agendado para ***${to.slice(-4)} por ${who} às ${at.toISOString()}`);
+        const payload = { ok: true, scheduled: true, scheduledFor: at.toISOString() };
+        if (requestId) smsSendResults.set(requestId, { at: now, payload });
+        return res.json(payload);
+      }
     }
 
     const form: Record<string, string> = { To: to, Body: text };
@@ -3481,6 +3543,7 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         const it = s.items[id];
         if (!it || it.phone.startsWith('fb:')) return 'missing';
         if (s.stopped[it.phone]) return 'stopped';
+        if (it.kind !== 'call_request') return 'not_requested';
         if (it.callAt) return 'already';
         it.callAt = 'calling';
         return { ...it };
@@ -3488,6 +3551,7 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
       if (claimed === 'missing') return res.status(404).json({ error: 'Item não encontrado.' });
       if (claimed === 'stopped') return res.status(409).json({ error: 'Esta cliente pediu STOP. Não ligar.' });
       if (claimed === 'already') return res.status(409).json({ error: 'A IA já ligou para esta cliente.' });
+      if (claimed === 'not_requested') return res.status(409).json({ error: 'A IA só liga para quem pediu ligação.' });
       try {
         const call = await autopilotPlaceCall(claimed);
         await autopilotStore.update(day, (s) => {

@@ -217,3 +217,19 @@ test('agendado: pausado ou cliente escreveu de novo = não sai e volta para a Da
   await runAutopilotTick(deps);
   assert.equal(sent.length, 0);
 });
+
+test('agendado na aba Conversas para número sem conversa (1ª mensagem): sai às 9h', async () => {
+  const { deps, store, sent, setClock } = setup([], '2026-12-10T02:00:00Z');
+  await store.update('2026-12-10', (s) => {
+    s.items['manual-1'] = {
+      id: 'manual-1', phone, kind: 'first', status: 'draft', reasons: [], clientText: '', clientTextPt: '',
+      basedOnSid: '', followUpStep: null, draftEn: 'Hi Ann! Reply STOP to opt out.', draftPt: '', leadName: 'Ann',
+      scheduledBy: 'dany@x.com', sendAfter: '2026-12-10T14:00:00.000Z', autoBlockedReason: '', sentBy: '', sentSid: '',
+      error: '', createdAt: '2026-12-10T02:00:00Z', updatedAt: '2026-12-10T02:00:00Z',
+    };
+  });
+  setClock('2026-12-10T14:01:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, phone);
+});
