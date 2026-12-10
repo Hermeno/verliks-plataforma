@@ -21,6 +21,9 @@ on:
     - cron: '41 12-23 * * *'
     - cron: '41 0-1 * * *'
   workflow_dispatch:
+  # A tarefa do Claude pede uma rodada na hora (o agendamento do GitHub atrasa ou pula).
+  repository_dispatch:
+    types: [registro-campanha]
 
 permissions:
   contents: write
