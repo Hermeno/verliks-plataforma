@@ -384,6 +384,14 @@ async function runTests() {
     await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { extra: 'x' })));
     await assertFails(setDoc(jobRef(ownerDb, 'fj_outro'), validJob('wagnergoisoficial@gmail.com')));
     await assertFails(deleteDoc(jobRef(ownerDb)));
+    const paid = { paymentStatus: 'pago', paidAmount: 190, tipAmount: 20, paymentMethod: 'zelle', paidDateKey: '2026-12-10', paidAt: '2026-12-10T16:00:00.000Z' };
+    await assertSucceeds(setDoc(jobRef(businessDb), validJob('danycleanenpro@gmail.com', paid)));
+    await assertSucceeds(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { paymentStatus: 'aguardando', paidAmount: null, tipAmount: 0, paymentMethod: null, paidDateKey: null, paidAt: null })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { ...paid, tipAmount: -1 })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { ...paid, paymentMethod: 'bitcoin' })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { ...paid, paymentStatus: 'talvez' })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { ...paid, paidDateKey: 'ontem' })));
+    await assertFails(setDoc(jobRef(attackerDb), validJob('attacker@gmail.com', paid)));
     console.log('OK: financeiro');
 
     assert.ok(true, 'All Firestore security rule assertions passed');

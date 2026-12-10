@@ -7,7 +7,7 @@ import { WORKSPACE_ID, ensureWorkspaceRoot } from './firestoreSync';
 import { FinanceJob, sanitizeFinanceJob } from './financeJobs';
 
 const COLLECTION = 'financeJobs';
-export const FINANCE_SCHEMA_VERSION = 1;
+export const FINANCE_SCHEMA_VERSION = 2;
 
 function currentEmail(): string {
   const user = auth.currentUser;
@@ -38,6 +38,12 @@ export async function upsertFinanceJobToFirestore(job: FinanceJob): Promise<void
     doneAt: job.doneAt,
     doneByEmail: job.doneByEmail,
     notes: job.notes,
+    paymentStatus: job.paymentStatus,
+    paidAmount: job.paidAmount,
+    tipAmount: job.tipAmount,
+    paymentMethod: job.paymentMethod,
+    paidDateKey: job.paidDateKey,
+    paidAt: job.paidAt,
     isTest: job.isTest,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,

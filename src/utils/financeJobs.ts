@@ -1,13 +1,28 @@
-// Financeiro das casas (etapa 1): casas do dia, baixa de casa limpa e
-// totais do dia, da semana e do mês. Só conta dinheiro de casas que a
-// Dani deu baixa. Pagamento recebido, ajudantes e despesas vêm nas
-// próximas etapas.
+// Financeiro das casas: casas do dia, baixa de casa limpa (etapa 1) e
+// pagamento recebido por casa com forma e gorjeta (etapa 2). "Entrou"
+// soma só dinheiro recebido. Ajudantes e despesas vêm nas próximas etapas.
 import type { LeadQuoteRecord } from '../types/pricing';
 import type { GoogleCalendarEvent } from './googleCalendarApi';
 import { addDaysToDateKey, clientDateKey, describeCalendarService } from './clientReminders';
 
 export type FinanceJobStatus = 'pendente' | 'limpa' | 'removida';
 export type FinanceJobSource = 'agenda' | 'manual';
+export type PaymentStatus = 'aguardando' | 'pago';
+export type PaymentMethod = 'dinheiro' | 'zelle' | 'venmo' | 'cashapp' | 'cartao' | 'cheque' | 'outro';
+
+export const PAYMENT_METHODS: Array<{ id: PaymentMethod; label: string }> = [
+  { id: 'zelle', label: 'Zelle' },
+  { id: 'dinheiro', label: 'Dinheiro' },
+  { id: 'venmo', label: 'Venmo' },
+  { id: 'cashapp', label: 'Cash App' },
+  { id: 'cartao', label: 'Cartão' },
+  { id: 'cheque', label: 'Cheque' },
+  { id: 'outro', label: 'Outro' },
+];
+
+export function paymentMethodLabel(id: PaymentMethod | null): string {
+  return PAYMENT_METHODS.find((m) => m.id === id)?.label ?? '';
+}
 
 export interface FinanceJob {
   id: string;
@@ -26,6 +41,16 @@ export interface FinanceJob {
   doneAt: string | null;
   doneByEmail: string | null;
   notes: string;
+  /** Pagamento da cliente (etapa 2). */
+  paymentStatus: PaymentStatus;
+  /** Valor recebido pelo serviço (sem a gorjeta). */
+  paidAmount: number | null;
+  /** Gorjeta recebida junto. */
+  tipAmount: number;
+  paymentMethod: PaymentMethod | null;
+  /** Dia em que o dinheiro entrou, YYYY-MM-DD. */
+  paidDateKey: string | null;
+  paidAt: string | null;
   /** Casa de teste (não é cliente de verdade). */
   isTest: boolean;
   createdAt: string;
@@ -39,6 +64,14 @@ function str(val: unknown, max: number): string {
   return typeof val === 'string' ? val.slice(0, max) : '';
 }
 
+function money(val: unknown): number | null {
+  const n = Number(val);
+  if (val === null || val === undefined || val === '' || !Number.isFinite(n) || n < 0) return null;
+  return Math.min(Math.round(n * 100) / 100, MAX_AMOUNT);
+}
+
+const METHOD_IDS = new Set(['dinheiro', 'zelle', 'venmo', 'cashapp', 'cartao', 'cheque', 'outro']);
+
 export function sanitizeFinanceJob(raw: unknown): FinanceJob | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -51,6 +84,8 @@ export function sanitizeFinanceJob(raw: unknown): FinanceJob | null {
   const status: FinanceJobStatus =
     r.status === 'limpa' || r.status === 'removida' ? r.status : 'pendente';
   const nowIso = new Date().toISOString();
+  const paid = r.paymentStatus === 'pago';
+  const paidDateKey = str(r.paidDateKey, 10);
   return {
     id,
     dateKey,
@@ -65,6 +100,14 @@ export function sanitizeFinanceJob(raw: unknown): FinanceJob | null {
     doneAt: str(r.doneAt, 64) || null,
     doneByEmail: str(r.doneByEmail, 160) || null,
     notes: str(r.notes, 1000),
+    paymentStatus: paid ? 'pago' : 'aguardando',
+    paidAmount: paid ? money(r.paidAmount) ?? amount : null,
+    tipAmount: paid ? money(r.tipAmount) ?? 0 : 0,
+    paymentMethod: paid && typeof r.paymentMethod === 'string' && METHOD_IDS.has(r.paymentMethod)
+      ? (r.paymentMethod as PaymentMethod)
+      : null,
+    paidDateKey: paid && /^\d{4}-\d{2}-\d{2}$/.test(paidDateKey) ? paidDateKey : paid ? dateKey : null,
+    paidAt: paid ? str(r.paidAt, 64) || null : null,
     isTest: r.isTest === true,
     createdAt: str(r.createdAt, 64) || nowIso,
     updatedAt: str(r.updatedAt, 64) || nowIso,
@@ -222,6 +265,7 @@ export interface DayHouse {
   amount: number | null;
   amountHint: string;
   done: boolean;
+  paid: boolean;
   isTest: boolean;
 }
 
@@ -246,6 +290,7 @@ export function buildDayHouses(
       amount: job ? job.amount : a.suggestedAmount,
       amountHint: job ? '' : a.amountHint,
       done: job?.status === 'limpa',
+      paid: job?.paymentStatus === 'pago',
       isTest: job?.isTest ?? false,
     });
   }
@@ -261,6 +306,7 @@ export function buildDayHouses(
       amount: j.amount,
       amountHint: '',
       done: j.status === 'limpa',
+      paid: j.paymentStatus === 'pago',
       isTest: j.isTest,
     });
   }
@@ -275,19 +321,65 @@ export function weekStartKey(dateKey: string): string {
 }
 
 export interface PeriodTotals {
+  /** Casas limpas no período (pelo dia do serviço). */
   houses: number;
-  amount: number;
+  /** Valor das casas limpas no período. */
+  cleanedValue: number;
+  /** Dinheiro que entrou no período (serviço + gorjeta, pelo dia do pagamento). */
+  received: number;
+  /** Só a parte do serviço. */
+  receivedService: number;
+  /** Só as gorjetas. */
+  tips: number;
+  /** Quantos pagamentos entraram. */
+  payments: number;
+  /** Entrou por forma de pagamento. */
+  byMethod: Array<{ method: PaymentMethod | null; amount: number }>;
 }
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function totalsFor(jobs: FinanceJob[], from: string, to: string): PeriodTotals {
   let houses = 0;
-  let amount = 0;
+  let cleanedValue = 0;
+  let receivedService = 0;
+  let tips = 0;
+  let payments = 0;
+  const methods = new Map<PaymentMethod | null, number>();
   for (const j of jobs) {
-    if (j.status !== 'limpa' || j.dateKey < from || j.dateKey > to) continue;
-    houses += 1;
-    amount += j.amount;
+    if (j.status === 'removida') continue;
+    if (j.status === 'limpa' && j.dateKey >= from && j.dateKey <= to) {
+      houses += 1;
+      cleanedValue += j.amount;
+    }
+    const payDay = j.paidDateKey ?? j.dateKey;
+    if (j.paymentStatus === 'pago' && payDay >= from && payDay <= to) {
+      const service = j.paidAmount ?? 0;
+      payments += 1;
+      receivedService += service;
+      tips += j.tipAmount;
+      methods.set(j.paymentMethod, (methods.get(j.paymentMethod) ?? 0) + service + j.tipAmount);
+    }
   }
-  return { houses, amount: Math.round(amount * 100) / 100 };
+  return {
+    houses,
+    cleanedValue: round2(cleanedValue),
+    received: round2(receivedService + tips),
+    receivedService: round2(receivedService),
+    tips: round2(tips),
+    payments,
+    byMethod: [...methods.entries()]
+      .map(([method, amount]) => ({ method, amount: round2(amount) }))
+      .sort((a, b) => b.amount - a.amount),
+  };
+}
+
+/** Casas limpas que ainda não foram pagas (qualquer dia). */
+export function pendingPayments(jobs: FinanceJob[]): { count: number; amount: number; jobs: FinanceJob[] } {
+  const list = jobs
+    .filter((j) => j.status === 'limpa' && j.paymentStatus !== 'pago')
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  return { count: list.length, amount: round2(list.reduce((s, j) => s + j.amount, 0)), jobs: list };
 }
 
 export interface FinanceSummary {
@@ -310,6 +402,11 @@ export function financeSummary(jobs: FinanceJob[], todayKey: string): FinanceSum
     weekFrom,
     monthFrom,
   };
+}
+
+/** Totais de um dia qualquer (para a tela do dia escolhido). */
+export function dayTotals(jobs: FinanceJob[], dateKey: string): PeriodTotals {
+  return totalsFor(jobs, dateKey, dateKey);
 }
 
 export function todayFinanceKey(now: Date = new Date()): string {

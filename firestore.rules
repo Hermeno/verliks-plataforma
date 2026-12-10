@@ -389,13 +389,15 @@ service cloud.firestore {
         isOptionalString(data.sourceLeadId, 128);
     }
 
-    // Financeiro das casas (etapa 1): uma casa por documento.
+    // Financeiro das casas (etapas 1 e 2): uma casa por documento.
     function isValidFinanceJob(data, workspaceId, jobId) {
       return data.keys().hasOnly([
           'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
           'id', 'dateKey', 'clientName', 'city', 'amount', 'status', 'source',
           'calendarEventId', 'leadId', 'timeLabel', 'doneAt', 'doneByEmail',
-          'notes', 'isTest', 'createdAt', 'updatedAt'
+          'notes', 'isTest', 'createdAt', 'updatedAt',
+          'paymentStatus', 'paidAmount', 'tipAmount', 'paymentMethod',
+          'paidDateKey', 'paidAt'
         ]) &&
         data.keys().hasAll([
           'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
@@ -425,6 +427,16 @@ service cloud.firestore {
         isOptionalString(data.get('doneByEmail', null), 160) &&
         isOptionalString(data.get('notes', null), 1000) &&
         (data.get('isTest', false) is bool) &&
+        data.get('paymentStatus', 'aguardando') in ['aguardando', 'pago'] &&
+        isOptionalNonNegNumber(data.get('paidAmount', null)) &&
+        (data.get('paidAmount', null) == null || data.paidAmount <= 100000) &&
+        isOptionalNonNegNumber(data.get('tipAmount', null)) &&
+        (data.get('tipAmount', null) == null || data.tipAmount <= 100000) &&
+        (data.get('paymentMethod', null) == null ||
+          data.paymentMethod in ['dinheiro', 'zelle', 'venmo', 'cashapp', 'cartao', 'cheque', 'outro']) &&
+        (data.get('paidDateKey', null) == null ||
+          (data.paidDateKey is string && data.paidDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        isOptionalString(data.get('paidAt', null), 64) &&
         isNonEmptyString(data.createdAt, 64) &&
         isNonEmptyString(data.updatedAt, 64);
     }

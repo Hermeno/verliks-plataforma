@@ -5,6 +5,8 @@ import {
   Cloud,
   CloudOff,
   DollarSign,
+  HandCoins,
+  Pencil,
   Home,
   Plus,
   RotateCcw,
@@ -18,12 +20,16 @@ import {
   FinanceJob,
   agendaHousesForDay,
   buildDayHouses,
+  dayTotals,
   financeJobIdForEvent,
   financeSummary,
   formatDollars,
   newManualFinanceJobId,
+  paymentMethodLabel,
+  pendingPayments,
   todayFinanceKey,
 } from '../utils/financeJobs';
+import { PaymentForm, PaymentFormValue } from './PaymentForm';
 import { addDaysToDateKey } from '../utils/clientReminders';
 import type { FinanceCloudState } from '../hooks/useFinanceJobs';
 
@@ -81,6 +87,8 @@ export function FinanceView({
   const [addCity, setAddCity] = useState('');
   const [addAmount, setAddAmount] = useState('');
   const [addError, setAddError] = useState('');
+  /** Casa com o formulário de pagamento aberto (id do registro). */
+  const [payingJobId, setPayingJobId] = useState<string | null>(null);
 
   const agenda = useMemo(
     () => agendaHousesForDay(events, history, jobs, dateKey),
@@ -88,10 +96,11 @@ export function FinanceView({
   );
   const houses = useMemo(() => buildDayHouses(agenda, jobs, dateKey), [agenda, jobs, dateKey]);
   const summary = useMemo(() => financeSummary(jobs, todayKey), [jobs, todayKey]);
+  const selectedDay = useMemo(() => dayTotals(jobs, dateKey), [jobs, dateKey]);
+  const toReceive = useMemo(() => pendingPayments(jobs), [jobs]);
 
   const doneCount = houses.filter((h) => h.done).length;
   const expected = houses.reduce((sum, h) => sum + (h.amount ?? 0), 0);
-  const enteredDay = houses.filter((h) => h.done).reduce((sum, h) => sum + (h.amount ?? 0), 0);
   const missingValue = houses.filter((h) => !h.done && h.amount === null).length;
   const isToday = dateKey === todayKey;
 
@@ -120,6 +129,12 @@ export function FinanceView({
       doneAt: null,
       doneByEmail: null,
       notes: '',
+      paymentStatus: 'aguardando',
+      paidAmount: null,
+      tipAmount: 0,
+      paymentMethod: null,
+      paidDateKey: null,
+      paidAt: null,
       isTest: false,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -140,8 +155,47 @@ export function FinanceView({
 
   const undoDone = (h: DayHouse) => {
     if (!h.job) return;
+    if (h.job.paymentStatus === 'pago') {
+      setRowError((prev) => ({ ...prev, [h.key]: 'Esta casa já tem pagamento. Tire o pagamento antes de desfazer a baixa.' }));
+      return;
+    }
     onUpsertJob({ ...h.job, status: 'pendente', doneAt: null, doneByEmail: null });
   };
+
+  const savePayment = (job: FinanceJob, value: PaymentFormValue) => {
+    onUpsertJob({
+      ...job,
+      paymentStatus: 'pago',
+      paidAmount: value.paidAmount,
+      tipAmount: value.tipAmount,
+      paymentMethod: value.paymentMethod,
+      paidDateKey: value.paidDateKey,
+      paidAt: new Date().toISOString(),
+    });
+    setPayingJobId(null);
+  };
+
+  const removePayment = (job: FinanceJob) => {
+    onUpsertJob({
+      ...job,
+      paymentStatus: 'aguardando',
+      paidAmount: null,
+      tipAmount: 0,
+      paymentMethod: null,
+      paidDateKey: null,
+      paidAt: null,
+    });
+    setPayingJobId(null);
+  };
+
+  const paymentLine = (job: FinanceJob): string =>
+    [
+      `Pago ${formatDollars(job.paidAmount ?? 0)}${job.tipAmount > 0 ? ` + ${formatDollars(job.tipAmount)} de gorjeta` : ''}`,
+      paymentMethodLabel(job.paymentMethod),
+      job.paidDateKey && job.paidDateKey !== job.dateKey ? `entrou ${shortDate(job.paidDateKey)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   const removeManual = (h: DayHouse) => {
     if (!h.job || h.job.source !== 'manual') return;
@@ -173,6 +227,12 @@ export function FinanceView({
       doneAt: null,
       doneByEmail: null,
       notes: '',
+      paymentStatus: 'aguardando',
+      paidAmount: null,
+      tipAmount: 0,
+      paymentMethod: null,
+      paidDateKey: null,
+      paidAt: null,
       isTest: false,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -208,8 +268,13 @@ export function FinanceView({
     },
     {
       label: isToday ? 'Entrou hoje' : 'Entrou no dia',
-      value: formatDollars(enteredDay),
-      hint: 'Casas com baixa',
+      value: formatDollars(selectedDay.received),
+      hint:
+        selectedDay.tips > 0
+          ? `Inclui ${formatDollars(selectedDay.tips)} de gorjeta`
+          : selectedDay.payments
+            ? `${selectedDay.payments} pagamento${selectedDay.payments > 1 ? 's' : ''}`
+            : 'Nenhum pagamento ainda',
       icon: TrendingUp,
       tone: 'laranja' as const,
     },
@@ -306,20 +371,93 @@ export function FinanceView({
         ].map((p) => (
           <div
             key={p.label}
-            className="bg-[#0C232B] text-white rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
+            className="bg-[#0C232B] text-white rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
           >
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-white/70">{p.label}</p>
-              <p className="mt-1 text-3xl font-bold tabular-nums">{formatDollars(p.data.amount)}</p>
-              <p className="mt-1 text-xs text-white/70">{p.sub}</p>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-white/70">{p.label}</p>
+                <p className="mt-1 text-3xl font-bold tabular-nums">{formatDollars(p.data.received)}</p>
+                <p className="mt-1 text-xs text-white/70">{p.sub}</p>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-2xl font-bold tabular-nums">{p.data.houses}</p>
+                <p className="text-xs text-white/70">{p.data.houses === 1 ? 'casa limpa' : 'casas limpas'}</p>
+              </div>
             </div>
-            <div className="text-right shrink-0">
-              <p className="text-2xl font-bold tabular-nums">{p.data.houses}</p>
-              <p className="text-xs text-white/70">{p.data.houses === 1 ? 'casa limpa' : 'casas limpas'}</p>
+            <div className="mt-3 pt-3 border-t border-white/15 grid grid-cols-2 gap-2 text-xs">
+              <p>
+                <span className="text-white/70">Serviço </span>
+                <span className="font-semibold tabular-nums">{formatDollars(p.data.receivedService)}</span>
+              </p>
+              <p className="text-right">
+                <span className="text-white/70">Gorjetas </span>
+                <span className="font-semibold tabular-nums">{formatDollars(p.data.tips)}</span>
+              </p>
             </div>
+            {p.data.byMethod.length > 0 && (
+              <p className="mt-2 text-xs text-white/70">
+                {p.data.byMethod
+                  .map((m) => `${paymentMethodLabel(m.method) || 'Sem forma'} ${formatDollars(m.amount)}`)
+                  .join(' · ')}
+              </p>
+            )}
           </div>
         ))}
       </div>
+
+      {/* Falta receber */}
+      {toReceive.count > 0 && (
+        <section className="bg-white border border-amber-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-amber-100">
+            <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+              <HandCoins className="w-5 h-5 text-amber-600" /> Falta receber
+            </h3>
+            <p className="text-sm font-bold text-amber-800 tabular-nums">
+              {toReceive.count} {toReceive.count === 1 ? 'casa' : 'casas'} · {formatDollars(toReceive.amount)}
+            </p>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {toReceive.jobs.map((j) => (
+              <li key={j.id} className="px-4 sm:px-5 py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-0 basis-full sm:basis-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-900 break-words">
+                      {j.clientName}
+                      {j.isTest && (
+                        <span className="ml-2 align-middle text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 rounded px-1.5 py-0.5">
+                          Teste
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Limpa em {shortDate(j.dateKey)}
+                      {j.city ? ` · ${j.city}` : ''} · {formatDollars(j.amount)}
+                    </p>
+                  </div>
+                  {payingJobId !== `r_${j.id}` && (
+                    <button
+                      type="button"
+                      onClick={() => setPayingJobId(`r_${j.id}`)}
+                      className="ml-auto h-10 px-4 rounded-lg bg-amber-500 text-white text-sm font-bold inline-flex items-center gap-1.5 hover:bg-amber-600"
+                    >
+                      <HandCoins className="w-4 h-4" /> Recebi
+                    </button>
+                  )}
+                </div>
+                {payingJobId === `r_${j.id}` && (
+                  <PaymentForm
+                    clientName={j.clientName}
+                    houseAmount={j.amount}
+                    todayKey={todayKey}
+                    onSave={(v) => savePayment(j, v)}
+                    onCancel={() => setPayingJobId(null)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Lista de casas do dia */}
       <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -408,11 +546,20 @@ export function FinanceView({
                   </div>
 
                   {h.done ? (
-                    <div className="flex items-center gap-2 ml-auto">
+                    <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
                       <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700">
                         <CheckCircle2 className="w-5 h-5" />
                         Limpa · {formatDollars(h.amount ?? 0)}
                       </span>
+                      {h.job && !h.paid && payingJobId !== h.job.id && (
+                        <button
+                          type="button"
+                          onClick={() => setPayingJobId(h.job!.id)}
+                          className="h-9 px-3 rounded-lg bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1 hover:bg-amber-600"
+                        >
+                          <HandCoins className="w-4 h-4" /> Recebi
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => undoDone(h)}
@@ -453,6 +600,53 @@ export function FinanceView({
                     </div>
                   )}
                 </div>
+                {h.done && h.paid && h.job && payingJobId !== h.job.id && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 bg-emerald-100 rounded-md px-2 py-1">
+                      <HandCoins className="w-3.5 h-3.5" /> {paymentLine(h.job)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPayingJobId(h.job!.id)}
+                      className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Editar
+                    </button>
+                  </div>
+                )}
+                {h.done && !h.paid && h.job && payingJobId !== h.job.id && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">Falta receber o pagamento.</p>
+                )}
+                {h.job && payingJobId === h.job.id && (
+                  <>
+                    <PaymentForm
+                      clientName={h.clientName}
+                      houseAmount={h.amount ?? h.job.amount}
+                      todayKey={todayKey}
+                      initial={
+                        h.paid
+                          ? {
+                              paidAmount: h.job.paidAmount ?? undefined,
+                              tipAmount: h.job.tipAmount,
+                              paymentMethod: h.job.paymentMethod ?? undefined,
+                              paidDateKey: h.job.paidDateKey ?? undefined,
+                            }
+                          : undefined
+                      }
+                      onSave={(v) => savePayment(h.job!, v)}
+                      onCancel={() => setPayingJobId(null)}
+                    />
+                    {h.paid && (
+                      <button
+                        type="button"
+                        onClick={() => removePayment(h.job!)}
+                        className="mt-2 text-xs font-medium text-rose-700 hover:underline"
+                      >
+                        Tirar pagamento (não recebi)
+                      </button>
+                    )}
+                  </>
+                )}
                 {!h.done && h.amountHint && (
                   <p className="mt-1 text-[11px] text-slate-500">Valor sugerido ({h.amountHint}). Confira antes de dar baixa.</p>
                 )}
@@ -462,7 +656,7 @@ export function FinanceView({
           </ul>
         )}
         <p className="px-4 sm:px-5 py-3 text-[11px] text-slate-500 border-t border-slate-100">
-          "Entrou" soma o valor das casas com baixa. Forma de pagamento e gorjeta entram na próxima etapa.
+          "Entrou" soma o dinheiro recebido (serviço + gorjeta) no dia em que entrou. Casa limpa sem pagamento fica em "Falta receber".
         </p>
       </section>
     </div>
