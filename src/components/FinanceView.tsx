@@ -18,6 +18,7 @@ import type { HelperPayment } from '../utils/helperPayments';
 import { helperTotals } from '../utils/helperPayments';
 import { HelperPaymentsSection } from './HelperPaymentsSection';
 import { CashFlowSection } from './CashFlowSection';
+import { MonthReportSection } from './MonthReportSection';
 import type { CashEntry } from '../utils/cashEntries';
 import type { GoogleCalendarEvent } from '../utils/googleCalendarApi';
 import {
@@ -718,6 +719,8 @@ export function FinanceView({
           userEmail={userEmail}
         />
       )}
+
+      <MonthReportSection jobs={jobs} helperPayments={helperPayments} entries={cashEntries} todayKey={todayKey} />
     </div>
   );
 }
