@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  Moon,
+  Sun,
   ChevronRight,
   Calculator,
   Calendar,
@@ -95,6 +97,7 @@ import {
   isLeadDueToday,
 } from './utils/negotiationEngine';
 import { apiFetch, setOnUnauthorizedHandler } from './utils/apiClient';
+import { useTema } from './hooks/useTema';
 import {
   buildBackupPayload,
   isBackupOverdue,
@@ -192,6 +195,7 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculadora');
+  const { tema, alternarTema } = useTema();
   // Aba que a Negociação abre: 'ajudantes' quando vem do botão da Agenda.
   const [negotiationStartTab, setNegotiationStartTab] =
     useState<NegotiationSubTab>('hoje');
@@ -2107,6 +2111,19 @@ export default function App() {
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
                   {todayLabel}
                 </span>
+                <button
+                  type="button"
+                  onClick={alternarTema}
+                  title={tema === 'escuro' ? 'Mudar para tela clara' : 'Mudar para tela escura'}
+                  aria-label={tema === 'escuro' ? 'Mudar para tela clara' : 'Mudar para tela escura'}
+                  className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
+                >
+                  {tema === 'escuro' ? (
+                    <Sun className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Moon className="w-[18px] h-[18px]" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() =>

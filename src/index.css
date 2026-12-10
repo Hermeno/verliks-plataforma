@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tema-escuro.css";
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -183,4 +184,129 @@
   padding-top: 0.5rem;
   padding-bottom: 0.5rem;
   line-height: 1.25;
+}
+
+/* ------------------------------------------------------------------
+ * TEMA ESCURO (opcional, botão sol/lua na barra de cima).
+ * Cartões bem separados: fundo próprio, borda na cor do cartão,
+ * números grandes coloridos. Só aparência: nada aqui muda cálculo,
+ * envio de mensagens, travas ou dados. As trocas de cor das classes do
+ * Tailwind ficam em tema-escuro.css (gerado).
+ * ------------------------------------------------------------------ */
+.tema-escuro {
+  --te-page: #0a111d;
+  --te-card: #121c2d;
+  --te-inset: #0d1523;
+  --te-raise: #1a263b;
+  --te-raise-2: #223149;
+  --te-line-soft: #1d2a40;
+  --te-line: #26364f;
+  --te-line-strong: #33465f;
+  background-color: var(--te-page);
+}
+
+.tema-escuro body {
+  background-color: var(--te-page);
+  color: #e2e8f0;
+}
+
+.tema-escuro button:focus-visible,
+.tema-escuro a:focus-visible,
+.tema-escuro input:focus-visible,
+.tema-escuro select:focus-visible,
+.tema-escuro textarea:focus-visible {
+  outline-color: rgba(92, 200, 220, 0.6);
+}
+
+/* Menu lateral um pouco mais fundo, combinando com a página. */
+.tema-escuro aside.bg-\[\#0C232B\] {
+  background-color: #08101b;
+  border-right-color: #1d2a40;
+}
+
+/* Caixas de digitar: fundo mais fundo que o cartão, letra clara. */
+.tema-escuro input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.tema-escuro select,
+.tema-escuro textarea {
+  background-color: var(--te-inset);
+  color: #f1f5f9;
+  border-color: var(--te-line-strong);
+}
+
+.tema-escuro input::placeholder,
+.tema-escuro textarea::placeholder {
+  color: #6b7a90;
+}
+
+.tema-escuro option {
+  background-color: var(--te-card);
+  color: #f1f5f9;
+}
+
+/* Cores dos cartões no escuro (selo do ícone e borda). */
+.tema-escuro .calc-card                    { --tone: #2bb3cb; --tone-bg: rgb(43 179 203 / 0.14); --tone-border: rgb(43 179 203 / 0.4); }
+.tema-escuro .calc-card[data-tone='laranja'] { --tone: #fb923c; --tone-bg: rgb(251 146 60 / 0.14); --tone-border: rgb(251 146 60 / 0.4); }
+.tema-escuro .calc-card[data-tone='rosa']    { --tone: #f472b6; --tone-bg: rgb(244 114 182 / 0.14); --tone-border: rgb(244 114 182 / 0.4); }
+.tema-escuro .calc-card[data-tone='roxo']    { --tone: #a78bfa; --tone-bg: rgb(167 139 250 / 0.14); --tone-border: rgb(167 139 250 / 0.4); }
+.tema-escuro .calc-card[data-tone='azul']    { --tone: #38bdf8; --tone-bg: rgb(56 189 248 / 0.14); --tone-border: rgb(56 189 248 / 0.4); }
+.tema-escuro .calc-card[data-tone='verde']   { --tone: #34d399; --tone-bg: rgb(52 211 153 / 0.14); --tone-border: rgb(52 211 153 / 0.4); }
+.tema-escuro .calc-card[data-tone='amarelo'] { --tone: #facc15; --tone-bg: rgb(250 204 21 / 0.14); --tone-border: rgb(250 204 21 / 0.4); }
+.tema-escuro .calc-card[data-tone='petroleo']{ --tone: #2bb3cb; --tone-bg: rgb(43 179 203 / 0.14); --tone-border: rgb(43 179 203 / 0.4); }
+.tema-escuro .calc-card[data-tone='indigo']  { --tone: #818cf8; --tone-bg: rgb(129 140 248 / 0.14); --tone-border: rgb(129 140 248 / 0.4); }
+
+/* Cartão escuro com contorno na cor dele: fica bem separado do vizinho. */
+.tema-escuro .calc-card > * {
+  background-color: var(--te-card) !important;
+  border: 1px solid var(--tone-border) !important;
+  border-top: 3px solid var(--tone) !important;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.25),
+    0 10px 28px -14px var(--tone-border),
+    0 2px 6px rgb(0 0 0 / 0.35) !important;
+}
+
+.tema-escuro .calc-card h2:not(.text-white),
+.tema-escuro .calc-card .calc-card-title {
+  color: #f8fafc !important;
+}
+
+.tema-escuro .calc-card input:not([type='checkbox']):not([type='radio']),
+.tema-escuro .calc-card select,
+.tema-escuro .calc-card textarea {
+  background-color: var(--te-inset);
+}
+
+/* Caixas dentro de um cartão ficam um tom acima, para separar do cartão. */
+.tema-escuro .calc-card > * .bg-white {
+  background-color: #172339;
+}
+
+/* Indicadores do topo: cartão escuro com borda e número grande colorido. */
+.tema-escuro .platform-stat {
+  background-color: var(--te-card);
+  border-color: var(--te-line);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.tema-escuro .platform-stat[data-tone='laranja'] { border-color: rgb(251 146 60 / 0.45); }
+.tema-escuro .platform-stat[data-tone='verde']   { border-color: rgb(52 211 153 / 0.45); }
+.tema-escuro .platform-stat[data-tone='petroleo']{ border-color: rgb(43 179 203 / 0.45); }
+.tema-escuro .platform-stat[data-tone='indigo']  { border-color: rgb(129 140 248 / 0.45); }
+.tema-escuro .platform-stat[data-tone='laranja'] .platform-stat-value { color: #fb923c; }
+.tema-escuro .platform-stat[data-tone='verde']   .platform-stat-value { color: #34d399; }
+.tema-escuro .platform-stat[data-tone='petroleo'] .platform-stat-value { color: #5cc8dc; }
+.tema-escuro .platform-stat[data-tone='indigo']  .platform-stat-value { color: #a5b4fc; }
+
+/* Sombras claras do tema claro viram sombras escuras discretas. */
+.tema-escuro .shadow-xs,
+.tema-escuro .shadow-sm {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+/* Fundo escuro atrás das janelas (modais) um pouco mais fechado. */
+.tema-escuro .bg-slate-900\/50 {
+  background-color: rgb(2 6 12 / 0.7);
+}
+
+.tema-escuro ::-webkit-scrollbar-thumb {
+  background-color: #2a3a55;
 }

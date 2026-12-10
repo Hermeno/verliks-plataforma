@@ -1,0 +1,457 @@
+/* ARQUIVO GERADO por scripts/gerar-tema-escuro.mjs — não editar à mão.
+ * Tema escuro opcional (botão sol/lua na barra de cima). Só aparência:
+ * vale apenas quando <html> tem a classe "tema-escuro".
+ */
+
+.tema-escuro {
+  color-scheme: dark;
+  --color-red-50: color-mix(in oklab, oklch(63.7% 0.237 25.331) 14%, #121c2d);
+  --color-red-100: color-mix(in oklab, oklch(63.7% 0.237 25.331) 22%, #121c2d);
+  --color-red-200: color-mix(in oklab, oklch(63.7% 0.237 25.331) 42%, #121c2d);
+  --color-red-300: color-mix(in oklab, oklch(63.7% 0.237 25.331) 62%, #121c2d);
+  --color-red-700: oklch(80.8% 0.114 19.571);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-orange-50: color-mix(in oklab, oklch(70.5% 0.213 47.604) 14%, #121c2d);
+  --color-orange-100: color-mix(in oklab, oklch(70.5% 0.213 47.604) 22%, #121c2d);
+  --color-orange-200: color-mix(in oklab, oklch(70.5% 0.213 47.604) 42%, #121c2d);
+  --color-orange-300: color-mix(in oklab, oklch(70.5% 0.213 47.604) 62%, #121c2d);
+  --color-orange-700: oklch(83.7% 0.128 66.29);
+  --color-orange-800: oklch(90.1% 0.076 70.697);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-orange-950: oklch(98% 0.016 73.684);
+  --color-amber-50: color-mix(in oklab, oklch(76.9% 0.188 70.08) 14%, #121c2d);
+  --color-amber-100: color-mix(in oklab, oklch(76.9% 0.188 70.08) 22%, #121c2d);
+  --color-amber-200: color-mix(in oklab, oklch(76.9% 0.188 70.08) 42%, #121c2d);
+  --color-amber-300: color-mix(in oklab, oklch(76.9% 0.188 70.08) 62%, #121c2d);
+  --color-amber-700: oklch(87.9% 0.169 91.605);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-yellow-50: color-mix(in oklab, oklch(79.5% 0.184 86.047) 14%, #121c2d);
+  --color-yellow-100: color-mix(in oklab, oklch(79.5% 0.184 86.047) 22%, #121c2d);
+  --color-yellow-200: color-mix(in oklab, oklch(79.5% 0.184 86.047) 42%, #121c2d);
+  --color-yellow-300: color-mix(in oklab, oklch(79.5% 0.184 86.047) 62%, #121c2d);
+  --color-yellow-700: oklch(90.5% 0.182 98.111);
+  --color-yellow-800: oklch(94.5% 0.129 101.54);
+  --color-yellow-900: oklch(97.3% 0.071 103.193);
+  --color-yellow-950: oklch(98.7% 0.026 102.212);
+  --color-lime-50: color-mix(in oklab, oklch(76.8% 0.233 130.85) 14%, #121c2d);
+  --color-lime-100: color-mix(in oklab, oklch(76.8% 0.233 130.85) 22%, #121c2d);
+  --color-lime-200: color-mix(in oklab, oklch(76.8% 0.233 130.85) 42%, #121c2d);
+  --color-lime-300: color-mix(in oklab, oklch(76.8% 0.233 130.85) 62%, #121c2d);
+  --color-lime-700: oklch(89.7% 0.196 126.665);
+  --color-lime-800: oklch(93.8% 0.127 124.321);
+  --color-lime-900: oklch(96.7% 0.067 122.328);
+  --color-lime-950: oklch(98.6% 0.031 120.757);
+  --color-green-50: color-mix(in oklab, oklch(72.3% 0.219 149.579) 14%, #121c2d);
+  --color-green-100: color-mix(in oklab, oklch(72.3% 0.219 149.579) 22%, #121c2d);
+  --color-green-200: color-mix(in oklab, oklch(72.3% 0.219 149.579) 42%, #121c2d);
+  --color-green-300: color-mix(in oklab, oklch(72.3% 0.219 149.579) 62%, #121c2d);
+  --color-green-700: oklch(87.1% 0.15 154.449);
+  --color-green-800: oklch(92.5% 0.084 155.995);
+  --color-green-900: oklch(96.2% 0.044 156.743);
+  --color-green-950: oklch(98.2% 0.018 155.826);
+  --color-emerald-50: color-mix(in oklab, oklch(69.6% 0.17 162.48) 14%, #121c2d);
+  --color-emerald-100: color-mix(in oklab, oklch(69.6% 0.17 162.48) 22%, #121c2d);
+  --color-emerald-200: color-mix(in oklab, oklch(69.6% 0.17 162.48) 42%, #121c2d);
+  --color-emerald-300: color-mix(in oklab, oklch(69.6% 0.17 162.48) 62%, #121c2d);
+  --color-emerald-700: oklch(84.5% 0.143 164.978);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-emerald-950: oklch(97.9% 0.021 166.113);
+  --color-teal-50: color-mix(in oklab, oklch(70.4% 0.14 182.503) 14%, #121c2d);
+  --color-teal-100: color-mix(in oklab, oklch(70.4% 0.14 182.503) 22%, #121c2d);
+  --color-teal-200: color-mix(in oklab, oklch(70.4% 0.14 182.503) 42%, #121c2d);
+  --color-teal-300: color-mix(in oklab, oklch(70.4% 0.14 182.503) 62%, #121c2d);
+  --color-teal-700: oklch(85.5% 0.138 181.071);
+  --color-teal-800: oklch(91% 0.096 180.426);
+  --color-teal-900: oklch(95.3% 0.051 180.801);
+  --color-teal-950: oklch(98.4% 0.014 180.72);
+  --color-cyan-50: color-mix(in oklab, oklch(71.5% 0.143 215.221) 14%, #121c2d);
+  --color-cyan-100: color-mix(in oklab, oklch(71.5% 0.143 215.221) 22%, #121c2d);
+  --color-cyan-200: color-mix(in oklab, oklch(71.5% 0.143 215.221) 42%, #121c2d);
+  --color-cyan-300: color-mix(in oklab, oklch(71.5% 0.143 215.221) 62%, #121c2d);
+  --color-cyan-700: oklch(86.5% 0.127 207.078);
+  --color-cyan-800: oklch(91.7% 0.08 205.041);
+  --color-cyan-900: oklch(95.6% 0.045 203.388);
+  --color-cyan-950: oklch(98.4% 0.019 200.873);
+  --color-sky-50: color-mix(in oklab, oklch(68.5% 0.169 237.323) 14%, #121c2d);
+  --color-sky-100: color-mix(in oklab, oklch(68.5% 0.169 237.323) 22%, #121c2d);
+  --color-sky-200: color-mix(in oklab, oklch(68.5% 0.169 237.323) 42%, #121c2d);
+  --color-sky-300: color-mix(in oklab, oklch(68.5% 0.169 237.323) 62%, #121c2d);
+  --color-sky-700: oklch(82.8% 0.111 230.318);
+  --color-sky-800: oklch(90.1% 0.058 230.902);
+  --color-sky-900: oklch(95.1% 0.026 236.824);
+  --color-sky-950: oklch(97.7% 0.013 236.62);
+  --color-blue-50: color-mix(in oklab, oklch(62.3% 0.214 259.815) 14%, #121c2d);
+  --color-blue-100: color-mix(in oklab, oklch(62.3% 0.214 259.815) 22%, #121c2d);
+  --color-blue-200: color-mix(in oklab, oklch(62.3% 0.214 259.815) 42%, #121c2d);
+  --color-blue-300: color-mix(in oklab, oklch(62.3% 0.214 259.815) 62%, #121c2d);
+  --color-blue-700: oklch(80.9% 0.105 251.813);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-blue-950: oklch(97% 0.014 254.604);
+  --color-indigo-50: color-mix(in oklab, oklch(58.5% 0.233 277.117) 14%, #121c2d);
+  --color-indigo-100: color-mix(in oklab, oklch(58.5% 0.233 277.117) 22%, #121c2d);
+  --color-indigo-200: color-mix(in oklab, oklch(58.5% 0.233 277.117) 42%, #121c2d);
+  --color-indigo-300: color-mix(in oklab, oklch(58.5% 0.233 277.117) 62%, #121c2d);
+  --color-indigo-700: oklch(78.5% 0.115 274.713);
+  --color-indigo-800: oklch(87% 0.065 274.039);
+  --color-indigo-900: oklch(93% 0.034 272.788);
+  --color-indigo-950: oklch(96.2% 0.018 272.314);
+  --color-violet-50: color-mix(in oklab, oklch(60.6% 0.25 292.717) 14%, #121c2d);
+  --color-violet-100: color-mix(in oklab, oklch(60.6% 0.25 292.717) 22%, #121c2d);
+  --color-violet-200: color-mix(in oklab, oklch(60.6% 0.25 292.717) 42%, #121c2d);
+  --color-violet-300: color-mix(in oklab, oklch(60.6% 0.25 292.717) 62%, #121c2d);
+  --color-violet-700: oklch(81.1% 0.111 293.571);
+  --color-violet-800: oklch(89.4% 0.057 293.283);
+  --color-violet-900: oklch(94.3% 0.029 294.588);
+  --color-violet-950: oklch(96.9% 0.016 293.756);
+  --color-purple-50: color-mix(in oklab, oklch(62.7% 0.265 303.9) 14%, #121c2d);
+  --color-purple-100: color-mix(in oklab, oklch(62.7% 0.265 303.9) 22%, #121c2d);
+  --color-purple-200: color-mix(in oklab, oklch(62.7% 0.265 303.9) 42%, #121c2d);
+  --color-purple-300: color-mix(in oklab, oklch(62.7% 0.265 303.9) 62%, #121c2d);
+  --color-purple-700: oklch(82.7% 0.119 306.383);
+  --color-purple-800: oklch(90.2% 0.063 306.703);
+  --color-purple-900: oklch(94.6% 0.033 307.174);
+  --color-purple-950: oklch(97.7% 0.014 308.299);
+  --color-fuchsia-50: color-mix(in oklab, oklch(66.7% 0.295 322.15) 14%, #121c2d);
+  --color-fuchsia-100: color-mix(in oklab, oklch(66.7% 0.295 322.15) 22%, #121c2d);
+  --color-fuchsia-200: color-mix(in oklab, oklch(66.7% 0.295 322.15) 42%, #121c2d);
+  --color-fuchsia-300: color-mix(in oklab, oklch(66.7% 0.295 322.15) 62%, #121c2d);
+  --color-fuchsia-700: oklch(83.3% 0.145 321.434);
+  --color-fuchsia-800: oklch(90.3% 0.076 319.62);
+  --color-fuchsia-900: oklch(95.2% 0.037 318.852);
+  --color-fuchsia-950: oklch(97.7% 0.017 320.058);
+  --color-pink-50: color-mix(in oklab, oklch(65.6% 0.241 354.308) 14%, #121c2d);
+  --color-pink-100: color-mix(in oklab, oklch(65.6% 0.241 354.308) 22%, #121c2d);
+  --color-pink-200: color-mix(in oklab, oklch(65.6% 0.241 354.308) 42%, #121c2d);
+  --color-pink-300: color-mix(in oklab, oklch(65.6% 0.241 354.308) 62%, #121c2d);
+  --color-pink-700: oklch(82.3% 0.12 346.018);
+  --color-pink-800: oklch(89.9% 0.061 343.231);
+  --color-pink-900: oklch(94.8% 0.028 342.258);
+  --color-pink-950: oklch(97.1% 0.014 343.198);
+  --color-rose-50: color-mix(in oklab, oklch(64.5% 0.246 16.439) 14%, #121c2d);
+  --color-rose-100: color-mix(in oklab, oklch(64.5% 0.246 16.439) 22%, #121c2d);
+  --color-rose-200: color-mix(in oklab, oklch(64.5% 0.246 16.439) 42%, #121c2d);
+  --color-rose-300: color-mix(in oklab, oklch(64.5% 0.246 16.439) 62%, #121c2d);
+  --color-rose-700: oklch(81% 0.117 11.638);
+  --color-rose-800: oklch(89.2% 0.058 10.001);
+  --color-rose-900: oklch(94.1% 0.03 12.58);
+  --color-rose-950: oklch(96.9% 0.015 12.422);
+}
+
+.tema-escuro .bg-red-700, .tema-escuro .hover\:bg-red-700:hover { background-color: oklch(50.5% 0.213 27.518); }
+.tema-escuro .bg-red-800, .tema-escuro .hover\:bg-red-800:hover { background-color: oklch(44.4% 0.177 26.899); }
+.tema-escuro .bg-red-900, .tema-escuro .hover\:bg-red-900:hover { background-color: oklch(39.6% 0.141 25.723); }
+.tema-escuro .text-red-600, .tema-escuro .hover\:text-red-600:hover { color: oklch(70.4% 0.191 22.216); }
+.tema-escuro .text-red-300 { color: oklch(80.8% 0.114 19.571); }
+.tema-escuro .bg-orange-700, .tema-escuro .hover\:bg-orange-700:hover { background-color: oklch(55.3% 0.195 38.402); }
+.tema-escuro .bg-orange-800, .tema-escuro .hover\:bg-orange-800:hover { background-color: oklch(47% 0.157 37.304); }
+.tema-escuro .bg-orange-900, .tema-escuro .hover\:bg-orange-900:hover { background-color: oklch(40.8% 0.123 38.172); }
+.tema-escuro .text-orange-600, .tema-escuro .hover\:text-orange-600:hover { color: oklch(75% 0.183 55.934); }
+.tema-escuro .text-orange-300 { color: oklch(83.7% 0.128 66.29); }
+.tema-escuro .bg-amber-700, .tema-escuro .hover\:bg-amber-700:hover { background-color: oklch(55.5% 0.163 48.998); }
+.tema-escuro .bg-amber-800, .tema-escuro .hover\:bg-amber-800:hover { background-color: oklch(47.3% 0.137 46.201); }
+.tema-escuro .bg-amber-900, .tema-escuro .hover\:bg-amber-900:hover { background-color: oklch(41.4% 0.112 45.904); }
+.tema-escuro .text-amber-600, .tema-escuro .hover\:text-amber-600:hover { color: oklch(82.8% 0.189 84.429); }
+.tema-escuro .text-amber-300 { color: oklch(87.9% 0.169 91.605); }
+.tema-escuro .bg-yellow-700, .tema-escuro .hover\:bg-yellow-700:hover { background-color: oklch(55.4% 0.135 66.442); }
+.tema-escuro .bg-yellow-800, .tema-escuro .hover\:bg-yellow-800:hover { background-color: oklch(47.6% 0.114 61.907); }
+.tema-escuro .bg-yellow-900, .tema-escuro .hover\:bg-yellow-900:hover { background-color: oklch(42.1% 0.095 57.708); }
+.tema-escuro .text-yellow-600, .tema-escuro .hover\:text-yellow-600:hover { color: oklch(85.2% 0.199 91.936); }
+.tema-escuro .text-yellow-300 { color: oklch(90.5% 0.182 98.111); }
+.tema-escuro .bg-lime-700, .tema-escuro .hover\:bg-lime-700:hover { background-color: oklch(53.2% 0.157 131.589); }
+.tema-escuro .bg-lime-800, .tema-escuro .hover\:bg-lime-800:hover { background-color: oklch(45.3% 0.124 130.933); }
+.tema-escuro .bg-lime-900, .tema-escuro .hover\:bg-lime-900:hover { background-color: oklch(40.5% 0.101 131.063); }
+.tema-escuro .text-lime-600, .tema-escuro .hover\:text-lime-600:hover { color: oklch(84.1% 0.238 128.85); }
+.tema-escuro .text-lime-300 { color: oklch(89.7% 0.196 126.665); }
+.tema-escuro .bg-green-700, .tema-escuro .hover\:bg-green-700:hover { background-color: oklch(52.7% 0.154 150.069); }
+.tema-escuro .bg-green-800, .tema-escuro .hover\:bg-green-800:hover { background-color: oklch(44.8% 0.119 151.328); }
+.tema-escuro .bg-green-900, .tema-escuro .hover\:bg-green-900:hover { background-color: oklch(39.3% 0.095 152.535); }
+.tema-escuro .text-green-600, .tema-escuro .hover\:text-green-600:hover { color: oklch(79.2% 0.209 151.711); }
+.tema-escuro .text-green-300 { color: oklch(87.1% 0.15 154.449); }
+.tema-escuro .bg-emerald-700, .tema-escuro .hover\:bg-emerald-700:hover { background-color: oklch(50.8% 0.118 165.612); }
+.tema-escuro .bg-emerald-800, .tema-escuro .hover\:bg-emerald-800:hover { background-color: oklch(43.2% 0.095 166.913); }
+.tema-escuro .bg-emerald-900, .tema-escuro .hover\:bg-emerald-900:hover { background-color: oklch(37.8% 0.077 168.94); }
+.tema-escuro .text-emerald-600, .tema-escuro .hover\:text-emerald-600:hover { color: oklch(76.5% 0.177 163.223); }
+.tema-escuro .text-emerald-300 { color: oklch(84.5% 0.143 164.978); }
+.tema-escuro .bg-teal-700, .tema-escuro .hover\:bg-teal-700:hover { background-color: oklch(51.1% 0.096 186.391); }
+.tema-escuro .bg-teal-800, .tema-escuro .hover\:bg-teal-800:hover { background-color: oklch(43.7% 0.078 188.216); }
+.tema-escuro .bg-teal-900, .tema-escuro .hover\:bg-teal-900:hover { background-color: oklch(38.6% 0.063 188.416); }
+.tema-escuro .text-teal-600, .tema-escuro .hover\:text-teal-600:hover { color: oklch(77.7% 0.152 181.912); }
+.tema-escuro .text-teal-300 { color: oklch(85.5% 0.138 181.071); }
+.tema-escuro .bg-cyan-700, .tema-escuro .hover\:bg-cyan-700:hover { background-color: oklch(52% 0.105 223.128); }
+.tema-escuro .bg-cyan-800, .tema-escuro .hover\:bg-cyan-800:hover { background-color: oklch(45% 0.085 224.283); }
+.tema-escuro .bg-cyan-900, .tema-escuro .hover\:bg-cyan-900:hover { background-color: oklch(39.8% 0.07 227.392); }
+.tema-escuro .text-cyan-600, .tema-escuro .hover\:text-cyan-600:hover { color: oklch(78.9% 0.154 211.53); }
+.tema-escuro .text-cyan-300 { color: oklch(86.5% 0.127 207.078); }
+.tema-escuro .bg-sky-700, .tema-escuro .hover\:bg-sky-700:hover { background-color: oklch(50% 0.134 242.749); }
+.tema-escuro .bg-sky-800, .tema-escuro .hover\:bg-sky-800:hover { background-color: oklch(44.3% 0.11 240.79); }
+.tema-escuro .bg-sky-900, .tema-escuro .hover\:bg-sky-900:hover { background-color: oklch(39.1% 0.09 240.876); }
+.tema-escuro .text-sky-600, .tema-escuro .hover\:text-sky-600:hover { color: oklch(74.6% 0.16 232.661); }
+.tema-escuro .text-sky-300 { color: oklch(82.8% 0.111 230.318); }
+.tema-escuro .bg-blue-700, .tema-escuro .hover\:bg-blue-700:hover { background-color: oklch(48.8% 0.243 264.376); }
+.tema-escuro .bg-blue-800, .tema-escuro .hover\:bg-blue-800:hover { background-color: oklch(42.4% 0.199 265.638); }
+.tema-escuro .bg-blue-900, .tema-escuro .hover\:bg-blue-900:hover { background-color: oklch(37.9% 0.146 265.522); }
+.tema-escuro .text-blue-600, .tema-escuro .hover\:text-blue-600:hover { color: oklch(70.7% 0.165 254.624); }
+.tema-escuro .text-blue-300 { color: oklch(80.9% 0.105 251.813); }
+.tema-escuro .bg-indigo-700, .tema-escuro .hover\:bg-indigo-700:hover { background-color: oklch(45.7% 0.24 277.023); }
+.tema-escuro .bg-indigo-800, .tema-escuro .hover\:bg-indigo-800:hover { background-color: oklch(39.8% 0.195 277.366); }
+.tema-escuro .bg-indigo-900, .tema-escuro .hover\:bg-indigo-900:hover { background-color: oklch(35.9% 0.144 278.697); }
+.tema-escuro .text-indigo-600, .tema-escuro .hover\:text-indigo-600:hover { color: oklch(67.3% 0.182 276.935); }
+.tema-escuro .text-indigo-300 { color: oklch(78.5% 0.115 274.713); }
+.tema-escuro .bg-violet-700, .tema-escuro .hover\:bg-violet-700:hover { background-color: oklch(49.1% 0.27 292.581); }
+.tema-escuro .bg-violet-800, .tema-escuro .hover\:bg-violet-800:hover { background-color: oklch(43.2% 0.232 292.759); }
+.tema-escuro .bg-violet-900, .tema-escuro .hover\:bg-violet-900:hover { background-color: oklch(38% 0.189 293.745); }
+.tema-escuro .text-violet-600, .tema-escuro .hover\:text-violet-600:hover { color: oklch(70.2% 0.183 293.541); }
+.tema-escuro .text-violet-300 { color: oklch(81.1% 0.111 293.571); }
+.tema-escuro .bg-purple-700, .tema-escuro .hover\:bg-purple-700:hover { background-color: oklch(49.6% 0.265 301.924); }
+.tema-escuro .bg-purple-800, .tema-escuro .hover\:bg-purple-800:hover { background-color: oklch(43.8% 0.218 303.724); }
+.tema-escuro .bg-purple-900, .tema-escuro .hover\:bg-purple-900:hover { background-color: oklch(38.1% 0.176 304.987); }
+.tema-escuro .text-purple-600, .tema-escuro .hover\:text-purple-600:hover { color: oklch(71.4% 0.203 305.504); }
+.tema-escuro .text-purple-300 { color: oklch(82.7% 0.119 306.383); }
+.tema-escuro .bg-fuchsia-700, .tema-escuro .hover\:bg-fuchsia-700:hover { background-color: oklch(51.8% 0.253 323.949); }
+.tema-escuro .bg-fuchsia-800, .tema-escuro .hover\:bg-fuchsia-800:hover { background-color: oklch(45.2% 0.211 324.591); }
+.tema-escuro .bg-fuchsia-900, .tema-escuro .hover\:bg-fuchsia-900:hover { background-color: oklch(40.1% 0.17 325.612); }
+.tema-escuro .text-fuchsia-600, .tema-escuro .hover\:text-fuchsia-600:hover { color: oklch(74% 0.238 322.16); }
+.tema-escuro .text-fuchsia-300 { color: oklch(83.3% 0.145 321.434); }
+.tema-escuro .bg-pink-700, .tema-escuro .hover\:bg-pink-700:hover { background-color: oklch(52.5% 0.223 3.958); }
+.tema-escuro .bg-pink-800, .tema-escuro .hover\:bg-pink-800:hover { background-color: oklch(45.9% 0.187 3.815); }
+.tema-escuro .bg-pink-900, .tema-escuro .hover\:bg-pink-900:hover { background-color: oklch(40.8% 0.153 2.432); }
+.tema-escuro .text-pink-600, .tema-escuro .hover\:text-pink-600:hover { color: oklch(71.8% 0.202 349.761); }
+.tema-escuro .text-pink-300 { color: oklch(82.3% 0.12 346.018); }
+.tema-escuro .bg-rose-700, .tema-escuro .hover\:bg-rose-700:hover { background-color: oklch(51.4% 0.222 16.935); }
+.tema-escuro .bg-rose-800, .tema-escuro .hover\:bg-rose-800:hover { background-color: oklch(45.5% 0.188 13.697); }
+.tema-escuro .bg-rose-900, .tema-escuro .hover\:bg-rose-900:hover { background-color: oklch(41% 0.159 10.272); }
+.tema-escuro .text-rose-600, .tema-escuro .hover\:text-rose-600:hover { color: oklch(71.2% 0.194 13.428); }
+.tema-escuro .text-rose-300 { color: oklch(81% 0.117 11.638); }
+
+.tema-escuro .bg-white { background-color: var(--te-card); }
+.tema-escuro .bg-white\/90 { background-color: rgb(14 22 36 / 0.9); }
+.tema-escuro .bg-white\/95 { background-color: rgb(14 22 36 / 0.95); }
+.tema-escuro .bg-white\/70 { background-color: rgb(18 28 45 / 0.7); }
+.tema-escuro .bg-slate-50 { background-color: var(--te-inset); }
+.tema-escuro .bg-slate-50\/40 { background-color: rgb(13 21 35 / 0.6); }
+.tema-escuro .bg-slate-50\/50 { background-color: rgb(13 21 35 / 0.6); }
+.tema-escuro .bg-slate-50\/60 { background-color: rgb(13 21 35 / 0.7); }
+.tema-escuro .bg-slate-50\/70 { background-color: rgb(13 21 35 / 0.8); }
+.tema-escuro .bg-slate-100 { background-color: var(--te-raise); }
+.tema-escuro .bg-slate-100\/90 { background-color: var(--te-inset); }
+.tema-escuro .bg-slate-200 { background-color: var(--te-raise-2); }
+.tema-escuro .bg-slate-300 { background-color: #34455f; }
+.tema-escuro .bg-slate-800 { background-color: #334155; }
+.tema-escuro .bg-slate-900 { background-color: #3b4a63; }
+.tema-escuro .bg-\[\#F3F6F7\] { background-color: var(--te-page); }
+.tema-escuro .bg-\[\#EAF4F6\] { background-color: rgb(43 179 203 / 0.2); }
+.tema-escuro .bg-\[\#E7F3F5\] { background-color: rgb(11 98 115 / 0.22); }
+.tema-escuro .bg-\[\#DDF0F3\] { background-color: rgb(11 98 115 / 0.3); }
+.tema-escuro .bg-\[\#F5FAFB\] { background-color: rgb(11 98 115 / 0.12); }
+.tema-escuro .bg-\[\#F0F7F9\] { background-color: rgb(11 98 115 / 0.15); }
+.tema-escuro .text-slate-900 { color: #f1f5f9; }
+.tema-escuro .text-slate-800 { color: #e2e8f0; }
+.tema-escuro .text-slate-700 { color: #cbd5e1; }
+.tema-escuro .text-slate-600 { color: #b3c0d1; }
+.tema-escuro .text-slate-500 { color: #97a6ba; }
+.tema-escuro .text-slate-400 { color: #7d8ca2; }
+.tema-escuro .text-\[\#0B6273\] { color: #5cc8dc; }
+.tema-escuro .text-\[\#128C4A\] { color: #4ade80; }
+.tema-escuro .text-\[\#7c3aed\] { color: #c4b5fd; }
+.tema-escuro .text-\[\#1877F2\] { color: #6aa8ff; }
+.tema-escuro .border-slate-100 { border-color: var(--te-line-soft); }
+.tema-escuro .border-slate-200 { border-color: var(--te-line); }
+.tema-escuro .border-slate-200\/70 { border-color: var(--te-line); }
+.tema-escuro .border-slate-200\/80 { border-color: var(--te-line); }
+.tema-escuro .border-slate-200\/90 { border-color: var(--te-line); }
+.tema-escuro .border-slate-300 { border-color: var(--te-line-strong); }
+.tema-escuro .border-slate-400 { border-color: #475a78; }
+.tema-escuro .border-\[\#0B6273\] { border-color: #1b9ab0; }
+.tema-escuro .divide-slate-100 > :not(:last-child) { border-color: var(--te-line-soft); }
+.tema-escuro .divide-slate-200 > :not(:last-child) { border-color: var(--te-line); }
+.tema-escuro .ring-white { --tw-ring-color: var(--te-card); }
+.tema-escuro .hover\:bg-white:hover { background-color: var(--te-raise); }
+.tema-escuro .hover\:bg-slate-50:hover { background-color: var(--te-raise); }
+.tema-escuro .hover\:bg-slate-50\/40:hover { background-color: var(--te-raise); }
+.tema-escuro .hover\:bg-slate-50\/70:hover { background-color: var(--te-raise); }
+.tema-escuro .hover\:bg-slate-100:hover { background-color: var(--te-raise-2); }
+.tema-escuro .hover\:bg-slate-200:hover { background-color: #2b3b56; }
+.tema-escuro .hover\:bg-\[\#EAF4F6\]:hover { background-color: rgb(11 98 115 / 0.3); }
+.tema-escuro .hover\:bg-\[\#EAF4F6\]\/50:hover { background-color: rgb(11 98 115 / 0.2); }
+.tema-escuro .hover\:text-slate-900:hover { color: #ffffff; }
+.tema-escuro .hover\:text-slate-800:hover { color: #f1f5f9; }
+.tema-escuro .hover\:text-slate-700:hover { color: #e2e8f0; }
+.tema-escuro .hover\:text-\[\#0B6273\]:hover { color: #7fd6e6; }
+.tema-escuro .hover\:border-slate-300:hover { border-color: var(--te-line-strong); }
+.tema-escuro .hover\:border-slate-400:hover { border-color: #4b5f7e; }
+.tema-escuro .hover\:border-\[\#0B6273\]:hover { border-color: #2bb3cb; }
+.tema-escuro .focus\:bg-white:focus { background-color: var(--te-card); }
+.tema-escuro .active\:bg-slate-100:active { background-color: var(--te-raise-2); }
+.tema-escuro .disabled\:bg-slate-100:disabled { background-color: var(--te-raise); }
+.tema-escuro .disabled\:bg-slate-200:disabled { background-color: var(--te-raise-2); }
+.tema-escuro .disabled\:bg-slate-300:disabled { background-color: #34455f; }
+.tema-escuro .disabled\:text-slate-400:disabled { color: #6b7a90; }
+.tema-escuro .disabled\:text-slate-500:disabled { color: #7d8ca2; }
+.tema-escuro .disabled\:border-slate-300:disabled { border-color: var(--te-line-strong); }
+.tema-escuro .placeholder\:text-slate-400::placeholder { color: #6b7a90; }
+.tema-escuro .hover\:bg-red-50:hover { background-color: var(--color-red-50); }
+.tema-escuro .hover\:bg-red-100:hover { background-color: var(--color-red-100); }
+.tema-escuro .hover\:bg-red-200:hover { background-color: var(--color-red-200); }
+.tema-escuro .hover\:text-red-700:hover { color: var(--color-red-700); }
+.tema-escuro .hover\:text-red-800:hover { color: var(--color-red-800); }
+.tema-escuro .hover\:text-red-900:hover { color: var(--color-red-900); }
+.tema-escuro .hover\:border-red-200:hover { border-color: var(--color-red-200); }
+.tema-escuro .hover\:border-red-300:hover { border-color: var(--color-red-300); }
+.tema-escuro .hover\:border-red-400:hover { border-color: var(--color-red-400); }
+.tema-escuro .hover\:bg-orange-50:hover { background-color: var(--color-orange-50); }
+.tema-escuro .hover\:bg-orange-100:hover { background-color: var(--color-orange-100); }
+.tema-escuro .hover\:bg-orange-200:hover { background-color: var(--color-orange-200); }
+.tema-escuro .hover\:text-orange-700:hover { color: var(--color-orange-700); }
+.tema-escuro .hover\:text-orange-800:hover { color: var(--color-orange-800); }
+.tema-escuro .hover\:text-orange-900:hover { color: var(--color-orange-900); }
+.tema-escuro .hover\:border-orange-200:hover { border-color: var(--color-orange-200); }
+.tema-escuro .hover\:border-orange-300:hover { border-color: var(--color-orange-300); }
+.tema-escuro .hover\:border-orange-400:hover { border-color: var(--color-orange-400); }
+.tema-escuro .hover\:bg-amber-50:hover { background-color: var(--color-amber-50); }
+.tema-escuro .hover\:bg-amber-100:hover { background-color: var(--color-amber-100); }
+.tema-escuro .hover\:bg-amber-200:hover { background-color: var(--color-amber-200); }
+.tema-escuro .hover\:text-amber-700:hover { color: var(--color-amber-700); }
+.tema-escuro .hover\:text-amber-800:hover { color: var(--color-amber-800); }
+.tema-escuro .hover\:text-amber-900:hover { color: var(--color-amber-900); }
+.tema-escuro .hover\:border-amber-200:hover { border-color: var(--color-amber-200); }
+.tema-escuro .hover\:border-amber-300:hover { border-color: var(--color-amber-300); }
+.tema-escuro .hover\:border-amber-400:hover { border-color: var(--color-amber-400); }
+.tema-escuro .hover\:bg-yellow-50:hover { background-color: var(--color-yellow-50); }
+.tema-escuro .hover\:bg-yellow-100:hover { background-color: var(--color-yellow-100); }
+.tema-escuro .hover\:bg-yellow-200:hover { background-color: var(--color-yellow-200); }
+.tema-escuro .hover\:text-yellow-700:hover { color: var(--color-yellow-700); }
+.tema-escuro .hover\:text-yellow-800:hover { color: var(--color-yellow-800); }
+.tema-escuro .hover\:text-yellow-900:hover { color: var(--color-yellow-900); }
+.tema-escuro .hover\:border-yellow-200:hover { border-color: var(--color-yellow-200); }
+.tema-escuro .hover\:border-yellow-300:hover { border-color: var(--color-yellow-300); }
+.tema-escuro .hover\:border-yellow-400:hover { border-color: var(--color-yellow-400); }
+.tema-escuro .hover\:bg-lime-50:hover { background-color: var(--color-lime-50); }
+.tema-escuro .hover\:bg-lime-100:hover { background-color: var(--color-lime-100); }
+.tema-escuro .hover\:bg-lime-200:hover { background-color: var(--color-lime-200); }
+.tema-escuro .hover\:text-lime-700:hover { color: var(--color-lime-700); }
+.tema-escuro .hover\:text-lime-800:hover { color: var(--color-lime-800); }
+.tema-escuro .hover\:text-lime-900:hover { color: var(--color-lime-900); }
+.tema-escuro .hover\:border-lime-200:hover { border-color: var(--color-lime-200); }
+.tema-escuro .hover\:border-lime-300:hover { border-color: var(--color-lime-300); }
+.tema-escuro .hover\:border-lime-400:hover { border-color: var(--color-lime-400); }
+.tema-escuro .hover\:bg-green-50:hover { background-color: var(--color-green-50); }
+.tema-escuro .hover\:bg-green-100:hover { background-color: var(--color-green-100); }
+.tema-escuro .hover\:bg-green-200:hover { background-color: var(--color-green-200); }
+.tema-escuro .hover\:text-green-700:hover { color: var(--color-green-700); }
+.tema-escuro .hover\:text-green-800:hover { color: var(--color-green-800); }
+.tema-escuro .hover\:text-green-900:hover { color: var(--color-green-900); }
+.tema-escuro .hover\:border-green-200:hover { border-color: var(--color-green-200); }
+.tema-escuro .hover\:border-green-300:hover { border-color: var(--color-green-300); }
+.tema-escuro .hover\:border-green-400:hover { border-color: var(--color-green-400); }
+.tema-escuro .hover\:bg-emerald-50:hover { background-color: var(--color-emerald-50); }
+.tema-escuro .hover\:bg-emerald-100:hover { background-color: var(--color-emerald-100); }
+.tema-escuro .hover\:bg-emerald-200:hover { background-color: var(--color-emerald-200); }
+.tema-escuro .hover\:text-emerald-700:hover { color: var(--color-emerald-700); }
+.tema-escuro .hover\:text-emerald-800:hover { color: var(--color-emerald-800); }
+.tema-escuro .hover\:text-emerald-900:hover { color: var(--color-emerald-900); }
+.tema-escuro .hover\:border-emerald-200:hover { border-color: var(--color-emerald-200); }
+.tema-escuro .hover\:border-emerald-300:hover { border-color: var(--color-emerald-300); }
+.tema-escuro .hover\:border-emerald-400:hover { border-color: var(--color-emerald-400); }
+.tema-escuro .hover\:bg-teal-50:hover { background-color: var(--color-teal-50); }
+.tema-escuro .hover\:bg-teal-100:hover { background-color: var(--color-teal-100); }
+.tema-escuro .hover\:bg-teal-200:hover { background-color: var(--color-teal-200); }
+.tema-escuro .hover\:text-teal-700:hover { color: var(--color-teal-700); }
+.tema-escuro .hover\:text-teal-800:hover { color: var(--color-teal-800); }
+.tema-escuro .hover\:text-teal-900:hover { color: var(--color-teal-900); }
+.tema-escuro .hover\:border-teal-200:hover { border-color: var(--color-teal-200); }
+.tema-escuro .hover\:border-teal-300:hover { border-color: var(--color-teal-300); }
+.tema-escuro .hover\:border-teal-400:hover { border-color: var(--color-teal-400); }
+.tema-escuro .hover\:bg-cyan-50:hover { background-color: var(--color-cyan-50); }
+.tema-escuro .hover\:bg-cyan-100:hover { background-color: var(--color-cyan-100); }
+.tema-escuro .hover\:bg-cyan-200:hover { background-color: var(--color-cyan-200); }
+.tema-escuro .hover\:text-cyan-700:hover { color: var(--color-cyan-700); }
+.tema-escuro .hover\:text-cyan-800:hover { color: var(--color-cyan-800); }
+.tema-escuro .hover\:text-cyan-900:hover { color: var(--color-cyan-900); }
+.tema-escuro .hover\:border-cyan-200:hover { border-color: var(--color-cyan-200); }
+.tema-escuro .hover\:border-cyan-300:hover { border-color: var(--color-cyan-300); }
+.tema-escuro .hover\:border-cyan-400:hover { border-color: var(--color-cyan-400); }
+.tema-escuro .hover\:bg-sky-50:hover { background-color: var(--color-sky-50); }
+.tema-escuro .hover\:bg-sky-100:hover { background-color: var(--color-sky-100); }
+.tema-escuro .hover\:bg-sky-200:hover { background-color: var(--color-sky-200); }
+.tema-escuro .hover\:text-sky-700:hover { color: var(--color-sky-700); }
+.tema-escuro .hover\:text-sky-800:hover { color: var(--color-sky-800); }
+.tema-escuro .hover\:text-sky-900:hover { color: var(--color-sky-900); }
+.tema-escuro .hover\:border-sky-200:hover { border-color: var(--color-sky-200); }
+.tema-escuro .hover\:border-sky-300:hover { border-color: var(--color-sky-300); }
+.tema-escuro .hover\:border-sky-400:hover { border-color: var(--color-sky-400); }
+.tema-escuro .hover\:bg-blue-50:hover { background-color: var(--color-blue-50); }
+.tema-escuro .hover\:bg-blue-100:hover { background-color: var(--color-blue-100); }
+.tema-escuro .hover\:bg-blue-200:hover { background-color: var(--color-blue-200); }
+.tema-escuro .hover\:text-blue-700:hover { color: var(--color-blue-700); }
+.tema-escuro .hover\:text-blue-800:hover { color: var(--color-blue-800); }
+.tema-escuro .hover\:text-blue-900:hover { color: var(--color-blue-900); }
+.tema-escuro .hover\:border-blue-200:hover { border-color: var(--color-blue-200); }
+.tema-escuro .hover\:border-blue-300:hover { border-color: var(--color-blue-300); }
+.tema-escuro .hover\:border-blue-400:hover { border-color: var(--color-blue-400); }
+.tema-escuro .hover\:bg-indigo-50:hover { background-color: var(--color-indigo-50); }
+.tema-escuro .hover\:bg-indigo-100:hover { background-color: var(--color-indigo-100); }
+.tema-escuro .hover\:bg-indigo-200:hover { background-color: var(--color-indigo-200); }
+.tema-escuro .hover\:text-indigo-700:hover { color: var(--color-indigo-700); }
+.tema-escuro .hover\:text-indigo-800:hover { color: var(--color-indigo-800); }
+.tema-escuro .hover\:text-indigo-900:hover { color: var(--color-indigo-900); }
+.tema-escuro .hover\:border-indigo-200:hover { border-color: var(--color-indigo-200); }
+.tema-escuro .hover\:border-indigo-300:hover { border-color: var(--color-indigo-300); }
+.tema-escuro .hover\:border-indigo-400:hover { border-color: var(--color-indigo-400); }
+.tema-escuro .hover\:bg-violet-50:hover { background-color: var(--color-violet-50); }
+.tema-escuro .hover\:bg-violet-100:hover { background-color: var(--color-violet-100); }
+.tema-escuro .hover\:bg-violet-200:hover { background-color: var(--color-violet-200); }
+.tema-escuro .hover\:text-violet-700:hover { color: var(--color-violet-700); }
+.tema-escuro .hover\:text-violet-800:hover { color: var(--color-violet-800); }
+.tema-escuro .hover\:text-violet-900:hover { color: var(--color-violet-900); }
+.tema-escuro .hover\:border-violet-200:hover { border-color: var(--color-violet-200); }
+.tema-escuro .hover\:border-violet-300:hover { border-color: var(--color-violet-300); }
+.tema-escuro .hover\:border-violet-400:hover { border-color: var(--color-violet-400); }
+.tema-escuro .hover\:bg-purple-50:hover { background-color: var(--color-purple-50); }
+.tema-escuro .hover\:bg-purple-100:hover { background-color: var(--color-purple-100); }
+.tema-escuro .hover\:bg-purple-200:hover { background-color: var(--color-purple-200); }
+.tema-escuro .hover\:text-purple-700:hover { color: var(--color-purple-700); }
+.tema-escuro .hover\:text-purple-800:hover { color: var(--color-purple-800); }
+.tema-escuro .hover\:text-purple-900:hover { color: var(--color-purple-900); }
+.tema-escuro .hover\:border-purple-200:hover { border-color: var(--color-purple-200); }
+.tema-escuro .hover\:border-purple-300:hover { border-color: var(--color-purple-300); }
+.tema-escuro .hover\:border-purple-400:hover { border-color: var(--color-purple-400); }
+.tema-escuro .hover\:bg-fuchsia-50:hover { background-color: var(--color-fuchsia-50); }
+.tema-escuro .hover\:bg-fuchsia-100:hover { background-color: var(--color-fuchsia-100); }
+.tema-escuro .hover\:bg-fuchsia-200:hover { background-color: var(--color-fuchsia-200); }
+.tema-escuro .hover\:text-fuchsia-700:hover { color: var(--color-fuchsia-700); }
+.tema-escuro .hover\:text-fuchsia-800:hover { color: var(--color-fuchsia-800); }
+.tema-escuro .hover\:text-fuchsia-900:hover { color: var(--color-fuchsia-900); }
+.tema-escuro .hover\:border-fuchsia-200:hover { border-color: var(--color-fuchsia-200); }
+.tema-escuro .hover\:border-fuchsia-300:hover { border-color: var(--color-fuchsia-300); }
+.tema-escuro .hover\:border-fuchsia-400:hover { border-color: var(--color-fuchsia-400); }
+.tema-escuro .hover\:bg-pink-50:hover { background-color: var(--color-pink-50); }
+.tema-escuro .hover\:bg-pink-100:hover { background-color: var(--color-pink-100); }
+.tema-escuro .hover\:bg-pink-200:hover { background-color: var(--color-pink-200); }
+.tema-escuro .hover\:text-pink-700:hover { color: var(--color-pink-700); }
+.tema-escuro .hover\:text-pink-800:hover { color: var(--color-pink-800); }
+.tema-escuro .hover\:text-pink-900:hover { color: var(--color-pink-900); }
+.tema-escuro .hover\:border-pink-200:hover { border-color: var(--color-pink-200); }
+.tema-escuro .hover\:border-pink-300:hover { border-color: var(--color-pink-300); }
+.tema-escuro .hover\:border-pink-400:hover { border-color: var(--color-pink-400); }
+.tema-escuro .hover\:bg-rose-50:hover { background-color: var(--color-rose-50); }
+.tema-escuro .hover\:bg-rose-100:hover { background-color: var(--color-rose-100); }
+.tema-escuro .hover\:bg-rose-200:hover { background-color: var(--color-rose-200); }
+.tema-escuro .hover\:text-rose-700:hover { color: var(--color-rose-700); }
+.tema-escuro .hover\:text-rose-800:hover { color: var(--color-rose-800); }
+.tema-escuro .hover\:text-rose-900:hover { color: var(--color-rose-900); }
+.tema-escuro .hover\:border-rose-200:hover { border-color: var(--color-rose-200); }
+.tema-escuro .hover\:border-rose-300:hover { border-color: var(--color-rose-300); }
+.tema-escuro .hover\:border-rose-400:hover { border-color: var(--color-rose-400); }
+.tema-escuro .hover\:text-white:hover { color: #ffffff; }
+.tema-escuro .hover\:bg-\[\#25D366\]\/10:hover { background-color: rgb(37 211 102 / 0.14); }
+.tema-escuro .hover\:border-\[\#0B6273\]:hover { border-color: #2bb3cb; }
+.tema-escuro .hover\:border-\[\#0B6273\]\/40:hover { border-color: #2bb3cb; }
+.tema-escuro .hover\:border-\[\#0B6273\]\/50:hover { border-color: #2bb3cb; }
+.tema-escuro .hover\:border-\[\#0B6273\]\/60:hover { border-color: #2bb3cb; }
+.tema-escuro .focus\:border-\[\#0B6273\]:focus { border-color: #2bb3cb; }

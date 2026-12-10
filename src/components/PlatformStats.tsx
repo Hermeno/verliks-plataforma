@@ -32,6 +32,7 @@ export function PlatformStats({ items }: { items: PlatformStatItem[] }) {
             key={item.label}
             type={item.onClick ? 'button' : undefined}
             onClick={item.onClick}
+            data-tone={item.tone}
             className={`platform-stat text-left bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3 min-w-0 ${
               item.onClick
                 ? 'hover:border-slate-300 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)] transition-all cursor-pointer'
@@ -42,7 +43,7 @@ export function PlatformStats({ items }: { items: PlatformStatItem[] }) {
               <div className="text-[12px] sm:text-[13px] font-medium text-slate-500 leading-snug">
                 {item.label}
               </div>
-              <div className="mt-1.5 font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums leading-none">
+              <div className="platform-stat-value mt-1.5 font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums leading-none">
                 {item.value}
               </div>
               <div className="hidden sm:block mt-1.5 text-xs text-slate-400 truncate">
