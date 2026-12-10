@@ -162,6 +162,8 @@ const firebaseAppletConfigPath = path.resolve(
 const firebaseAppletConfig = JSON.parse(
   fs.readFileSync(firebaseAppletConfigPath, 'utf8')
 ) as { projectId: string; firestoreDatabaseId?: string; oAuthClientId?: string };
+// Emulador local (npm run local): só a base (default) é guardada entre arranques.
+if (process.env.FIRESTORE_EMULATOR_HOST) firebaseAppletConfig.firestoreDatabaseId = '(default)';
 
 const firebaseAdminApp =
   getApps().length > 0

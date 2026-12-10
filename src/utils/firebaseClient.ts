@@ -6,13 +6,19 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   browserSessionPersistence,
+  connectAuthEmulator,
   getAuth,
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
   signInWithPopup,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  connectFirestoreEmulator,
+  doc,
+  getDocFromServer,
+  getFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { clearGoogleCalendarAccessToken } from './calendarTokenStore';
 
@@ -24,7 +30,11 @@ export const AUTHORIZED_USER_EMAILS = [
 export const firebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
+// `npm run local`: base de dados e login no emulador da máquina, nunca na base real.
+const USE_EMULATOR = import.meta.env.VITE_FIREBASE_EMULATOR === 'true';
+
 export const db =
+  !USE_EMULATOR && // o emulador só guarda a base (default) entre arranques
   firebaseConfig.firestoreDatabaseId &&
   firebaseConfig.firestoreDatabaseId !== '(default)'
     ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
@@ -46,6 +56,11 @@ function createResilientAuth(): Auth {
 }
 
 export const auth = createResilientAuth();
+
+if (USE_EMULATOR) {
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+}
 
 function createPrimaryGoogleProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
