@@ -37,6 +37,8 @@ export interface FacebookLeadDto {
   formId: string;
   formName: string;
   adName: string;
+  /** ID do anúncio na Meta (para achar o nome quando ad_name não vem). */
+  adId?: string;
   campaignName: string;
   isOrganic: boolean;
   name: string;
@@ -62,6 +64,7 @@ interface GraphLead {
   id: string;
   created_time?: string;
   form_id?: string;
+  ad_id?: string;
   ad_name?: string;
   campaign_name?: string;
   is_organic?: boolean;
@@ -182,6 +185,7 @@ export function normalizeLead(lead: GraphLead, formNames: Map<string, string>): 
     formId: lead.form_id || '',
     formName: formNames.get(lead.form_id || '') || '',
     adName: lead.ad_name || '',
+    adId: lead.ad_id || '',
     campaignName: lead.campaign_name || '',
     isOrganic: Boolean(lead.is_organic),
     name: '',
@@ -258,7 +262,7 @@ export async function loadFacebookLeads(
     forms.map(async (form) => {
       try {
         const resp = await graphGet<{ data?: GraphLead[] }>(cfg, access.token, `${form.id}/leads`, {
-          fields: 'id,created_time,form_id,ad_name,campaign_name,is_organic,field_data',
+          fields: 'id,created_time,form_id,ad_id,ad_name,campaign_name,is_organic,field_data',
           filtering,
           limit: '100',
         });
@@ -277,8 +281,42 @@ export async function loadFacebookLeads(
   const unique = new Map<string, FacebookLeadDto>();
   for (const lead of results.flat()) unique.set(lead.id, lead);
   const leads = [...unique.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  await fillMissingAdNames(cfg, access.token, leads);
   leadsCache = { key: cacheKey, at: Date.now(), leads, pageName: access.pageName };
   return { leads, pageName: access.pageName, formsChecked: forms.length };
+}
+
+// Nome do anúncio pelo ID quando a Meta não manda ad_name junto do lead
+// (acontece quando o token lê leads mas não o anúncio). Guarda na memória.
+const adNameCache = new Map<string, string>();
+let adNameWarned = false;
+
+export async function fillMissingAdNames(cfg: MetaConfig, pageToken: string, leads: FacebookLeadDto[]): Promise<void> {
+  for (const l of leads) if (!l.adName && l.adId && adNameCache.has(l.adId)) l.adName = adNameCache.get(l.adId) || '';
+  const missing = [...new Set(leads.filter((l) => !l.adName && l.adId).map((l) => l.adId as string))]
+    .filter((id) => /^\d{5,25}$/.test(id))
+    .slice(0, 50);
+  if (missing.length === 0) return;
+  const tokens = [...new Set([pageToken, cfg.token].filter(Boolean))];
+  for (const token of tokens) {
+    try {
+      const resp = await graphGet<Record<string, { id?: string; name?: string }>>(cfg, token, '', {
+        ids: missing.join(','),
+        fields: 'name',
+      });
+      for (const id of missing) {
+        const name = resp[id]?.name;
+        if (typeof name === 'string' && name.trim()) adNameCache.set(id, name.trim().slice(0, 200));
+      }
+      break;
+    } catch (err) {
+      if (!adNameWarned) {
+        adNameWarned = true;
+        console.warn('Leads do Facebook: não consegui ler o nome do anúncio pelo ID:', err instanceof Error ? err.message : err);
+      }
+    }
+  }
+  for (const l of leads) if (!l.adName && l.adId && adNameCache.has(l.adId)) l.adName = adNameCache.get(l.adId) || '';
 }
 
 export function describeMetaError(err: unknown): { status: number; message: string } {

@@ -98,3 +98,24 @@ test('cadeado: tranca com a pública e abre com a privada', async () => {
   assert.ok(!sealed.data.includes('2026'));
   assert.deepEqual(openSealed(sealed, privateKey), { records: [{ data: '2026-12-10', leads: 3 }] });
 });
+
+test('anúncio gravado no mapa de respostas conta quando a Meta não manda o nome', () => {
+  const now = Date.parse('2026-12-11T15:00:00Z');
+  const r = buildCampaignDay({
+    day: '2026-12-10',
+    leads: [{ id: 'a', createdAt: '2026-12-10T14:00:00Z', adName: '' }],
+    responses: {
+      a: { arrivedAt: '2026-12-10T14:00:00Z', firstSeenAt: '2026-12-10T14:00:00Z', adName: 'AN-06.1.2 · C2 Garantia 24h', respondedAt: '2026-12-10T14:01:30Z', respondedVia: 'sms' },
+    },
+    outcomes: {},
+    nowMs: now,
+  });
+  assert.equal(r.leadsPorAnuncio[AD_C2], 1);
+  assert.equal(r.respondidosAte3min, 1);
+  assert.equal(r.medianaMinutosPrimeiraResposta, 1.5);
+});
+
+test('nomes reais dos anúncios da campanha CP-06', () => {
+  assert.equal(classifyAd('AN-06.1.1 · C1 Sem julgamento · foto cômodo limpo'), AD_C1);
+  assert.equal(classifyAd('AN-06.1.2 · C2 Garantia 24h · foto Dany + cômodo'), AD_C2);
+});

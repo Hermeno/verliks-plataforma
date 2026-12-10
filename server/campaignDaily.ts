@@ -154,13 +154,13 @@ export function buildCampaignDay(input: {
   for (const lead of input.leads) {
     const ms = Date.parse(lead.createdAt);
     if (!lead.id || !Number.isFinite(ms)) continue;
-    count(lead.id, ms, lead.origin === 'site' ? '' : lead.adName);
+    count(lead.id, ms, lead.origin === 'site' ? '' : lead.adName || responses[lead.id]?.adName);
   }
   // Leads que o servidor anotou mas a Meta/site não devolveu mais (ex.: formulário arquivado).
   for (const [id, entry] of Object.entries(responses)) {
     if (entry.test) continue;
     const ms = Date.parse(entry.arrivedAt);
-    if (Number.isFinite(ms)) count(id, ms, '');
+    if (Number.isFinite(ms)) count(id, ms, entry.adName);
   }
 
   let agendados = 0;

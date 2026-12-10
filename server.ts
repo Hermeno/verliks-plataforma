@@ -133,6 +133,7 @@ import {
   updateOutcomeMemory,
   type OutcomeRecord,
 } from './server/campaignDaily.ts';
+import { respondedFromSignals, type ContactSignal, type LeadContact } from './server/firstResponse.ts';
 
 dotenv.config();
 
@@ -2855,6 +2856,7 @@ app.post('/api/sms/send', requireApiAuth, async (req: AuthenticatedRequest, res)
       },
     };
     if (requestId) smsSendResults.set(requestId, { at: now, payload });
+    noteOutboundContactLater({ phone: to, at: new Date().toISOString(), via: 'sms' });
     console.log(
       `SMS enviado para ***${to.slice(-4)} por ${req.authenticatedUser?.email || 'usuário'} (${sent.sid})`
     );
@@ -3143,6 +3145,7 @@ async function sendAutopilotSms(to: string, text: string): Promise<{ sid: string
     form,
   });
   smsThreadsCache = null;
+  noteOutboundContactLater({ phone, at: new Date().toISOString(), via: 'sms' });
   return { sid: sent.sid };
 }
 
@@ -3406,6 +3409,7 @@ function buildAutopilotDeps(): AutopilotDeps {
       const blocked = blockingSendIssue(smsText);
       if (blocked) throw new Error(blocked);
       const sent = await sendGmail({ to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
+      noteOutboundContactLater({ email: to, at: new Date().toISOString(), via: 'email' });
       console.log(`Atendimento: e-mail automático (SMS não chegou) enviado (${sent.id})`);
       return { id: sent.id };
     },
@@ -3662,6 +3666,7 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         if (!text) throw new Error('A mensagem está vazia.');
         if (blocked) throw new Error(blocked);
         const sent = await sendGmail({ to: claimed.email, subject, text: emailText });
+        noteOutboundContactLater({ email: claimed.email, at: new Date().toISOString(), via: 'email' });
         await autopilotStore.update(day, (s) => {
           const it = s.items[id];
           if (it) {
@@ -3883,7 +3888,32 @@ async function registerLeadArrivals(leads: FacebookLeadDto[]) {
   }
   const map = await leadResponseStore.load();
   const added = registerArrivals(map, leads, Date.now());
+  // Nome do anúncio que chegou depois (ex.: lido pelo ID do anúncio).
+  for (const l of leads) {
+    const cur = map[l.id];
+    if (cur && !cur.adName && l.adName && l.origin !== 'site') added[l.id] = { ...cur, adName: l.adName.slice(0, 160) };
+  }
   await leadResponseStore.merge(added);
+}
+
+/**
+ * Envio pelo app (SMS, e-mail) = 1ª resposta do lead daquele telefone/e-mail,
+ * sem precisar do botão "Respondido". Não grava telefone nem e-mail.
+ */
+async function noteOutboundContact(signal: ContactSignal): Promise<void> {
+  const leads = await loadRecentLeadsForResponses();
+  const map = await leadResponseStore.load();
+  const patch = respondedFromSignals(leads, [signal], map, Date.now());
+  if (Object.keys(patch).length > 0) {
+    await leadResponseStore.merge(patch);
+    console.log(`Respondido automático (${signal.via}): ${Object.keys(patch).length} lead(s).`);
+  }
+}
+
+function noteOutboundContactLater(signal: ContactSignal) {
+  void noteOutboundContact(signal).catch((err) =>
+    console.warn('Respondido automático: erro:', err instanceof Error ? err.message : err)
+  );
 }
 
 async function markLeadsAlerted(ids: string[], atIso: string) {
@@ -4077,6 +4107,60 @@ async function loadOutcomeRecords(): Promise<OutcomeRecord[]> {
   });
 }
 
+/** Envios do app para os leads (só horários + telefone/e-mail na memória, nada gravado). */
+async function collectContactSignals(contacts: LeadContact[], responses: LeadResponseMap): Promise<ContactSignal[]> {
+  const signals: ContactSignal[] = [];
+  // Orçamento salvo na calculadora (firstOutboundAt). Lê só estes 3 campos.
+  const db = getServerFirestore();
+  if (db) {
+    try {
+      const snap = await db
+        .collection('workspaces')
+        .doc('dany_clean_pro')
+        .collection('leads')
+        .select('phone', 'email', 'firstOutboundAt')
+        .get();
+      for (const d of snap.docs) {
+        const x = d.data() as Record<string, unknown>;
+        const at = typeof x.firstOutboundAt === 'string' ? x.firstOutboundAt : '';
+        if (!at) continue;
+        signals.push({
+          phone: typeof x.phone === 'string' ? x.phone : '',
+          email: typeof x.email === 'string' ? x.email : '',
+          at,
+          via: 'calculadora',
+        });
+      }
+    } catch (err) {
+      console.warn('Registro da campanha: orçamentos não lidos:', err instanceof Error ? err.message : err);
+    }
+  }
+  // SMS enviados pelo número da empresa para cada lead ainda sem resposta (até 40).
+  const twilioCfg = getTwilioConfig();
+  if (twilioCfg.configured) {
+    const pending = contacts
+      .filter((c) => normalizeUsPhone(c.phone || '') && !responses[c.id]?.respondedAt)
+      .slice(0, 40);
+    for (const c of pending) {
+      const phone = normalizeUsPhone(c.phone || '');
+      try {
+        const msgs = await listTwilioMessages({ To: phone }, 20);
+        for (const m of msgs) {
+          if (!String(m.direction || '').startsWith('outbound')) continue;
+          if (['failed', 'undelivered', 'canceled'].includes(String(m.status || ''))) continue;
+          const at = m.date_sent || m.date_created || '';
+          const t = Date.parse(at);
+          if (Number.isFinite(t)) signals.push({ phone, at: new Date(t).toISOString(), via: 'sms' });
+        }
+      } catch (err) {
+        console.warn('Registro da campanha: SMS não lidos:', err instanceof Error ? err.message : err);
+        break;
+      }
+    }
+  }
+  return signals;
+}
+
 app.get('/api/campaign/daily', async (req, res) => {
   const alertCfg = getLeadAlertConfig(normalizeUsPhone);
   if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
@@ -4104,12 +4188,37 @@ app.get('/api/campaign/daily', async (req, res) => {
       adName: l.adName,
       origin: l.origin,
     }));
-    const responses = await leadResponseStore.load();
+    // 1ª resposta pelos envios do app (SMS, e-mail, orçamento salvo), sem depender do botão.
+    const contacts: LeadContact[] = [...fb, ...site].map((l) => ({
+      id: l.id,
+      createdAt: l.createdAt,
+      phone: l.phone,
+      email: l.email,
+      adName: l.origin === 'site' ? '' : l.adName,
+    }));
+    let responses = await leadResponseStore.load();
+    const backfill = respondedFromSignals(contacts, await collectContactSignals(contacts, responses), responses, now);
+    for (const c of contacts) {
+      const cur = backfill[c.id] || responses[c.id];
+      if (cur && !cur.adName && c.adName) backfill[c.id] = { ...cur, adName: c.adName.slice(0, 160) };
+    }
+    if (Object.keys(backfill).length > 0) {
+      await leadResponseStore.merge(backfill);
+      responses = { ...responses, ...backfill };
+    }
     const outcomes = updateOutcomeMemory(await campaignOutcomeStore.load(), await loadOutcomeRecords(), now);
     await campaignOutcomeStore.save(outcomes);
     const records = days.map((day) => buildCampaignDay({ day, leads, responses, outcomes, nowMs: now }));
     // Vai trancado: o GitHub (repositório público) só vê o cadeado.
-    return res.json({ ok: true, days, sealed: sealForAgency({ records }) });
+    // Diagnóstico só com contagens (vai trancado junto).
+    const diagnostico = {
+      leadsFacebook: fb.length,
+      leadsSite: site.length,
+      semNomeAnuncio: fb.filter((l) => !l.adName).length,
+      semNomeComIdAnuncio: fb.filter((l) => !l.adName && l.adId).length,
+      respostasPreenchidas: Object.keys(backfill).filter((id) => backfill[id].respondedAt).length,
+    };
+    return res.json({ ok: true, days, sealed: sealForAgency({ records, diagnostico }) });
   } catch (err) {
     console.error('Registro da campanha: erro:', err instanceof Error ? err.message : err);
     return res.status(500).json({ error: 'Não consegui montar o registro agora.' });

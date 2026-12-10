@@ -3,7 +3,10 @@
 // Para cada lead que chega (Facebook ou site) o servidor guarda só HORÁRIOS:
 //   arrivedAt    quando o lead chegou (createdAt do lead)
 //   alertedAt    quando saiu o 1º aviso por SMS para a Dany (se saiu)
-//   respondedAt  a PRIMEIRA vez que alguém tocou em "Respondido" (nunca muda)
+//   respondedAt  a 1ª resposta: a hora MAIS CEDO entre o botão "Respondido",
+//                o 1º SMS/e-mail enviado pelo app e o orçamento salvo na calculadora
+//   respondedVia por onde foi (botao, sms, email, calculadora)
+//   adName       nome do anúncio da Meta (C1/C2), para o registro da campanha
 //   noReplyAt    quando saiu o 2º aviso "Lead sem resposta há 3 minutos"
 // Nome e telefone NÃO ficam aqui (o resumo do dia é só números). O nome só
 // entra no texto do SMS para a Dany, lido na hora do lead.
@@ -36,6 +39,35 @@ export interface LeadResponseEntry {
   noReplySkipped?: boolean;
   /** Lead de TESTE (botão "Lead de teste"): fora do resumo do dia. */
   test?: boolean;
+  /** Nome do anúncio da Meta (ex.: "AN-06.1.1 · C1 Sem julgamento"). Não é dado pessoal. */
+  adName?: string;
+  /** Por onde saiu a 1ª resposta: botao, sms, email, calculadora. */
+  respondedVia?: string;
+}
+
+const RESPONDED_VIA = ['botao', 'sms', 'email', 'calculadora'];
+
+/** Junta duas horas de resposta: vale a MAIS CEDO (a 1ª resposta de verdade). */
+export function earliestResponse(
+  a: Pick<LeadResponseEntry, 'respondedAt' | 'respondedVia'> | undefined,
+  b: Pick<LeadResponseEntry, 'respondedAt' | 'respondedVia'> | undefined
+): Pick<LeadResponseEntry, 'respondedAt' | 'respondedVia'> {
+  const ta = a?.respondedAt ? Date.parse(a.respondedAt) : NaN;
+  const tb = b?.respondedAt ? Date.parse(b.respondedAt) : NaN;
+  if (!Number.isFinite(ta) && !Number.isFinite(tb)) return {};
+  const pick = !Number.isFinite(tb) || (Number.isFinite(ta) && ta <= tb) ? a : b;
+  const out: Pick<LeadResponseEntry, 'respondedAt' | 'respondedVia'> = { respondedAt: pick?.respondedAt };
+  if (pick?.respondedVia) out.respondedVia = pick.respondedVia;
+  return out;
+}
+
+function mergeEntry(prev: LeadResponseEntry | undefined, next: LeadResponseEntry): LeadResponseEntry {
+  const merged: LeadResponseEntry = { ...prev, ...next };
+  if (prev?.adName && !next.adName) merged.adName = prev.adName;
+  const resp = earliestResponse(prev, next);
+  delete merged.respondedAt;
+  delete merged.respondedVia;
+  return { ...merged, ...resp };
 }
 
 export type LeadResponseMap = Record<string, LeadResponseEntry>;
@@ -43,6 +75,11 @@ export type LeadResponseMap = Record<string, LeadResponseEntry>;
 export interface ArrivedLead {
   id: string;
   createdAt: string;
+  adName?: string;
+}
+
+function cleanAdName(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
 }
 
 function validIso(value: unknown): string | null {
@@ -69,6 +106,8 @@ export function registerArrivals(map: LeadResponseMap, leads: ArrivedLead[], now
     const age = nowMs - Date.parse(arrivedAt);
     if (age > REGISTER_LOOKBACK_MS || age < -5 * 60_000) continue;
     added[id] = { arrivedAt, firstSeenAt: nowIso };
+    const adName = cleanAdName(lead.adName);
+    if (adName) added[id].adName = adName;
   }
   return added;
 }
@@ -202,6 +241,11 @@ function sanitizeMap(raw: unknown): LeadResponseMap {
     if (noReplyAt) entry.noReplyAt = noReplyAt;
     if (v.noReplySkipped === true) entry.noReplySkipped = true;
     if (v.test === true) entry.test = true;
+    const adName = cleanAdName(v.adName);
+    if (adName) entry.adName = adName;
+    if (respondedAt && typeof v.respondedVia === 'string' && RESPONDED_VIA.includes(v.respondedVia)) {
+      entry.respondedVia = v.respondedVia;
+    }
     out[id] = entry;
   }
   return out;
@@ -213,9 +257,9 @@ function respondedEntry(
   nowIso: string,
   test: boolean
 ): LeadResponseEntry {
-  if (current) return current.respondedAt ? current : { ...current, respondedAt: nowIso };
+  if (current) return current.respondedAt ? current : { ...current, respondedAt: nowIso, respondedVia: 'botao' };
   const base = arrivedAt || nowIso;
-  const entry: LeadResponseEntry = { arrivedAt: base, firstSeenAt: nowIso, respondedAt: nowIso };
+  const entry: LeadResponseEntry = { arrivedAt: base, firstSeenAt: nowIso, respondedAt: nowIso, respondedVia: 'botao' };
   if (test) entry.test = true;
   return entry;
 }
@@ -227,7 +271,7 @@ export function createMemoryResponseStore(): LeadResponseStore {
       return JSON.parse(JSON.stringify(map)) as LeadResponseMap;
     },
     async merge(patch) {
-      for (const [id, entry] of Object.entries(patch)) map[id] = { ...map[id], ...entry };
+      for (const [id, entry] of Object.entries(patch)) map[id] = mergeEntry(map[id], entry);
       map = pruneMap(map, Date.now());
     },
     async remove(id) {
@@ -272,9 +316,8 @@ export function createFirestoreResponseStore(getDb: () => Firestore | null): Lea
           const snap = await tx.get(ref(db));
           const current = sanitizeMap(snap.exists ? (snap.data() as { leads?: unknown }).leads : {});
           for (const [id, entry] of Object.entries(patch)) {
-            const prev = current[id];
-            // respondedAt nunca é trocado depois de gravado.
-            current[id] = { ...prev, ...entry, ...(prev?.respondedAt ? { respondedAt: prev.respondedAt } : {}) };
+            // respondedAt: vale sempre a hora MAIS CEDO (botão, SMS, e-mail ou calculadora).
+            current[id] = mergeEntry(current[id], entry);
           }
           tx.set(ref(db), { leads: pruneMap(current, Date.now()), updatedAt: new Date().toISOString() });
         });
