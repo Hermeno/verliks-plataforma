@@ -115,6 +115,7 @@ import {
 } from './server/leadAlerts.ts';
 import {
   buildDaySummary,
+  businessDayKey,
   buildTestArrivalText,
   cleanLeadId,
   createFirestoreResponseStore,
@@ -123,6 +124,15 @@ import {
   runNoReplyCheck,
 } from './server/leadResponses.ts';
 import type { LeadResponseMap } from './server/leadResponses.ts';
+import {
+  buildCampaignDay,
+  createOutcomeStore,
+  isDayKey,
+  previousBusinessDay,
+  sealForAgency,
+  updateOutcomeMemory,
+  type OutcomeRecord,
+} from './server/campaignDaily.ts';
 
 dotenv.config();
 
@@ -4035,6 +4045,74 @@ app.get('/api/lead-responses/summary', requireApiAuth, async (_req, res) => {
   } catch (err) {
     console.error('Resumo do dia: erro:', err instanceof Error ? err.message : err);
     return res.status(500).json({ error: 'Não consegui montar o resumo agora.' });
+  }
+});
+
+// Registro diário da campanha (caixa de recados da agência). SÓ NÚMEROS.
+// Chamado 1x/dia pelo GitHub Actions com a chave LEAD_ALERT_KEY.
+// ?days=AAAA-MM-DD,AAAA-MM-DD (até 7). Sem days: ontem e hoje (horário de CT).
+const campaignOutcomeStore = createOutcomeStore(getServerFirestore);
+
+async function loadOutcomeRecords(): Promise<OutcomeRecord[]> {
+  const db = getServerFirestore();
+  if (!db) return [];
+  // Só os campos de situação: nome, telefone, e-mail e endereço nem são lidos.
+  const snap = await db
+    .collection('workspaces')
+    .doc('dany_clean_pro')
+    .collection('leads')
+    .select('status', 'stage', 'lossReason', 'updatedAt', 'createdAt')
+    .get();
+  return snap.docs.map((d) => {
+    const x = d.data() as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+      id: d.id,
+      status: str(x.status),
+      stage: str(x.stage),
+      lossReason: str(x.lossReason),
+      updatedAt: str(x.updatedAt),
+      createdAt: str(x.createdAt),
+    };
+  });
+}
+
+app.get('/api/campaign/daily', async (req, res) => {
+  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
+  if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
+    return res.status(401).json({ error: 'Chave inválida.' });
+  }
+  const now = Date.now();
+  const asked = String(req.query.days || '')
+    .split(',')
+    .map((d) => d.trim())
+    .filter(isDayKey)
+    .slice(0, 7);
+  const days = asked.length > 0 ? asked : [previousBusinessDay(now), businessDayKey(now)];
+  try {
+    const [fb, site] = await Promise.all([
+      getMetaConfig().configured
+        ? loadFacebookLeads({ days: 9, force: true }).then((r) => r.leads).catch(() => [] as FacebookLeadDto[])
+        : Promise.resolve([] as FacebookLeadDto[]),
+      loadSiteLeads({ days: 9 })
+        .then((r) => r.leads)
+        .catch(() => [] as FacebookLeadDto[]),
+    ]);
+    const leads = [...fb, ...site].map((l) => ({
+      id: l.id,
+      createdAt: l.createdAt,
+      adName: l.adName,
+      origin: l.origin,
+    }));
+    const responses = await leadResponseStore.load();
+    const outcomes = updateOutcomeMemory(await campaignOutcomeStore.load(), await loadOutcomeRecords(), now);
+    await campaignOutcomeStore.save(outcomes);
+    const records = days.map((day) => buildCampaignDay({ day, leads, responses, outcomes, nowMs: now }));
+    // Vai trancado: o GitHub (repositório público) só vê o cadeado.
+    return res.json({ ok: true, days, sealed: sealForAgency({ records }) });
+  } catch (err) {
+    console.error('Registro da campanha: erro:', err instanceof Error ? err.message : err);
+    return res.status(500).json({ error: 'Não consegui montar o registro agora.' });
   }
 });
 

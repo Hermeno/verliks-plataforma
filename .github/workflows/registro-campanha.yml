@@ -1,0 +1,76 @@
+# Registro diário da campanha (caixa de recados da agência de tráfego).
+#
+# Uma vez por dia o GitHub pede à calculadora os NÚMEROS de ontem e de hoje
+# (leads, por anúncio, respondidos, tempo, agendados, fechados, perdidos).
+# A calculadora já devolve tudo TRANCADO (cadeado com chave pública): este
+# repositório é público, então aqui só fica o cadeado, nunca os números.
+# Nada de nome, telefone, e-mail ou endereço passa por aqui.
+#
+# O resultado é guardado no ramo "dados-campanha". Depois uma tarefa agendada
+# do Claude abre o cadeado e grava o dia na página do Claude da agência.
+#
+# Usa o mesmo segredo do aviso de lead: LEAD_ALERT_KEY.
+name: Registro diário da campanha
+
+on:
+  schedule:
+    # ~01:41 e ~07:41 em Connecticut (a 2ª rodada cobre atraso do GitHub).
+    - cron: '41 6 * * *'
+    - cron: '41 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: registro-campanha
+  cancel-in-progress: false
+
+jobs:
+  registrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_URL: https://danycleanpro.ai.studio
+      LEAD_ALERT_KEY: ${{ secrets.LEAD_ALERT_KEY }}
+    steps:
+      - name: Pedir os números trancados à calculadora
+        run: |
+          if [ -z "$LEAD_ALERT_KEY" ]; then
+            echo "::error::Falta o segredo LEAD_ALERT_KEY."
+            exit 1
+          fi
+          status=$(curl -sS -o resposta.json -w '%{http_code}' --max-time 120 \
+            --retry 2 --retry-delay 20 --retry-all-errors \
+            "${APP_URL%/}/api/campaign/daily" -H "x-lead-alert-key: $LEAD_ALERT_KEY")
+          echo "HTTP $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::A calculadora não respondeu (HTTP $status)."
+            exit 1
+          fi
+          # Só passa o formato esperado (dias + cadeado). Qualquer outra coisa é descartada.
+          jq -e '{days: [.days[] | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))],
+                  sealed: {v: .sealed.v, k: .sealed.k, iv: .sealed.iv, tag: .sealed.tag, data: .sealed.data},
+                  recebidoEm: (now | todate)}' resposta.json > registro.json
+          jq -r '"Dias: " + (.days | join(", "))' registro.json
+
+      - name: Guardar no ramo dados-campanha
+        run: |
+          git config user.name "registro-campanha"
+          git config user.email "registro-campanha@users.noreply.github.com"
+          dia=$(jq -r '.days[0]' registro.json)
+          if git ls-remote --exit-code --heads "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dados-campanha >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch dados-campanha "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dados
+          else
+            mkdir dados && cd dados && git init -q -b dados-campanha && \
+              git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" && cd ..
+            printf 'Registros diários TRANCADOS da campanha (só números, abertos pela tarefa do Claude).\n' > dados/README.md
+          fi
+          mkdir -p dados/registro
+          cp registro.json "dados/registro/${dia}.json"
+          cd dados
+          git add -A
+          if git diff --cached --quiet; then echo "Nada novo."; exit 0; fi
+          git commit -q -m "Registro trancado ${dia}"
+          git push -q origin dados-campanha
+          echo "Gravado registro/${dia}.json"
