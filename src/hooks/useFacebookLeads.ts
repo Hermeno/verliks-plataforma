@@ -22,7 +22,7 @@ export interface FacebookLeadsState {
   mark: (leadId: string, mark: FacebookLeadMark) => void;
   marks: Record<string, { mark: FacebookLeadMark; at: string }>;
   /** Cria um lead de TESTE só neste aparelho (substitui o anterior). */
-  createTestLead: () => void;
+  createTestLead: () => FacebookLead;
   /** Apaga o lead de teste deste aparelho. */
   removeTestLead: () => void;
 }
@@ -120,6 +120,7 @@ export function useFacebookLeads(enabled: boolean): FacebookLeadsState {
     const lead = buildTestLead();
     saveTestLead(lead);
     setTestLead(lead);
+    return lead;
   }, []);
 
   const removeTestLead = useCallback(() => {

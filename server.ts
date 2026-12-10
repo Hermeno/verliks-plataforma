@@ -21,6 +21,7 @@ import {
   getMetaConfig,
   loadFacebookLeads,
 } from './server/facebookLeads.ts';
+import type { FacebookLeadDto } from './server/facebookLeads.ts';
 import {
   clearMessengerCache,
   describeMessengerError,
@@ -110,6 +111,16 @@ import {
   runLeadAlertCheck,
   sendLeadAlertTest,
 } from './server/leadAlerts.ts';
+import {
+  buildDaySummary,
+  buildTestArrivalText,
+  cleanLeadId,
+  createFirestoreResponseStore,
+  NO_REPLY_MAX_AGE_MS,
+  registerArrivals,
+  runNoReplyCheck,
+} from './server/leadResponses.ts';
+import type { LeadResponseMap } from './server/leadResponses.ts';
 
 dotenv.config();
 
@@ -3801,6 +3812,7 @@ app.post('/api/lead-alerts/check', async (req, res) => {
       phones,
       sendSms: sendOwnerAlertSms,
       store: leadAlertStore,
+      onAlerted: markLeadsAlerted,
       loadLeads: async () => {
         const leads = (await loadFacebookLeads({ days: 1, force: true })).leads;
         // Aproveita a leitura para avisar a Meta de cada lead recebido (etapa
@@ -3809,16 +3821,215 @@ app.post('/api/lead-alerts/check', async (req, res) => {
           metaCrmStore,
           leads.filter((l) => isMetaLeadId(l.id)).map((l) => ({ leadId: l.id, stage: 'raw_lead' as const }))
         ).catch(() => undefined);
-        return leads;
+        // Leads do site também avisam (mesmo SMS para a Dany).
+        const site = await loadSiteLeads({ days: 1 }).catch(() => ({ leads: [] as FacebookLeadDto[] }));
+        const all = [...leads, ...site.leads];
+        await registerLeadArrivals(all);
+        return all;
       },
     });
-    return res.json({ ok: true, phones: phones.length, ...result });
+    const noReply = await runNoReplyCheck(noReplyDeps(phones));
+    return res.json({ ok: true, phones: phones.length, ...result, noReplySent: noReply.sent });
   } catch (err) {
     const info = describeMetaError(err);
     console.error('Aviso de lead: erro na verificação:', info.message);
     return res.status(info.status).json({ error: info.message });
   }
 });
+
+// ==========================================================
+// "Respondido" + 2º aviso "Lead sem resposta há 3 minutos" + "Resumo do dia".
+// Ver server/leadResponses.ts. Quem faz a rodada (1º aviso, 2º aviso):
+//   - o verificador de fora (/api/lead-alerts/check, com a chave);
+//   - o app aberto, a cada 1 minuto (/api/lead-responses/tick);
+//   - o próprio servidor, a cada 1 minuto enquanto estiver acordado.
+// ==========================================================
+const leadResponseStore = createFirestoreResponseStore(getServerFirestore);
+/** Nome do lead só na memória, para o texto do 2º aviso (nunca vai para o resumo). */
+const leadNamesForAlert = new Map<string, string>();
+
+async function registerLeadArrivals(leads: FacebookLeadDto[]) {
+  for (const l of leads) if (l.id && l.name) leadNamesForAlert.set(l.id, l.name);
+  while (leadNamesForAlert.size > 600) {
+    const first = leadNamesForAlert.keys().next().value;
+    if (first === undefined) break;
+    leadNamesForAlert.delete(first);
+  }
+  const map = await leadResponseStore.load();
+  const added = registerArrivals(map, leads, Date.now());
+  await leadResponseStore.merge(added);
+}
+
+async function markLeadsAlerted(ids: string[], atIso: string) {
+  const map = await leadResponseStore.load();
+  const patch: LeadResponseMap = {};
+  for (const id of ids) {
+    if (map[id] && !map[id].alertedAt) patch[id] = { ...map[id], alertedAt: atIso };
+  }
+  await leadResponseStore.merge(patch);
+}
+
+function ownerAlertPhones(): string[] {
+  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
+  const twilioCfg = getTwilioConfig();
+  if (alertCfg.phones.length === 0 || twilioCfg.missing.length > 0) return [];
+  return alertCfg.phones.filter((p) => p !== twilioCfg.phoneNumber);
+}
+
+function noReplyDeps(phones: string[]) {
+  return {
+    store: leadResponseStore,
+    phones,
+    sendSms: sendOwnerAlertSms,
+    nameFor: (id: string) => leadNamesForAlert.get(id) || '',
+  };
+}
+
+/** Leads das últimas 24 h (Facebook + site). Um lado com problema não para o outro. */
+async function loadRecentLeadsForResponses(): Promise<FacebookLeadDto[]> {
+  const [fb, site] = await Promise.all([
+    getMetaConfig().configured
+      ? loadFacebookLeads({ days: 1 }).then((r) => r.leads).catch(() => [] as FacebookLeadDto[])
+      : Promise.resolve([] as FacebookLeadDto[]),
+    loadSiteLeads({ days: 1 })
+      .then((r) => r.leads)
+      .catch(() => [] as FacebookLeadDto[]),
+  ]);
+  return [...fb, ...site];
+}
+
+let leadRoundRunning: Promise<void> | null = null;
+
+/** 1º aviso (lead novo) + 2º aviso (3 minutos), usado pelo app aberto e pelo relógio interno. */
+async function runLeadResponseRound(): Promise<void> {
+  if (leadRoundRunning) return leadRoundRunning;
+  leadRoundRunning = (async () => {
+    const phones = ownerAlertPhones();
+    const alertCfg = getLeadAlertConfig(normalizeUsPhone);
+    if (phones.length > 0 && alertCfg.configured && getMetaConfig().configured) {
+      await runLeadAlertCheck({
+        phones,
+        sendSms: sendOwnerAlertSms,
+        store: leadAlertStore,
+        onAlerted: markLeadsAlerted,
+        loadLeads: async () => {
+          const leads = await loadRecentLeadsForResponses();
+          await registerLeadArrivals(leads);
+          return leads;
+        },
+      }).catch((err) => console.error('Aviso de lead (rodada):', err instanceof Error ? err.message : err));
+    } else {
+      await registerLeadArrivals(await loadRecentLeadsForResponses());
+    }
+    await runNoReplyCheck(noReplyDeps(phones));
+  })();
+  try {
+    await leadRoundRunning;
+  } finally {
+    leadRoundRunning = null;
+  }
+}
+
+/** O que o app precisa: quem já foi respondido e quem está sem resposta há 3 minutos. */
+function responsesForApp(map: LeadResponseMap, nowMs: number) {
+  const responded: Record<string, string> = {};
+  const noReply: string[] = [];
+  for (const [id, e] of Object.entries(map)) {
+    if (nowMs - Date.parse(e.arrivedAt) > 2 * 24 * 60 * 60_000) continue;
+    if (e.respondedAt) responded[id] = e.respondedAt;
+    else if (e.noReplyAt && nowMs - Date.parse(e.arrivedAt) <= NO_REPLY_MAX_AGE_MS) noReply.push(id);
+  }
+  return { responded, noReply };
+}
+
+// App aberto: rodada a cada ~1 minuto.
+app.post('/api/lead-responses/tick', requireApiAuth, async (_req, res) => {
+  try {
+    await runLeadResponseRound();
+    const now = Date.now();
+    return res.json({ ok: true, ...responsesForApp(await leadResponseStore.load(), now) });
+  } catch (err) {
+    console.error('Respondido: erro na rodada:', err instanceof Error ? err.message : err);
+    return res.status(500).json({ error: 'Não consegui conferir os leads agora.' });
+  }
+});
+
+// Botão "Respondido": grava só a PRIMEIRA vez.
+app.post('/api/lead-responses/respond', requireApiAuth, async (req, res) => {
+  const id = cleanLeadId(req.body?.leadId);
+  if (!id) return res.status(400).json({ error: 'Lead inválido.' });
+  const createdAt = typeof req.body?.createdAt === 'string' && Number.isFinite(Date.parse(req.body.createdAt))
+    ? new Date(Date.parse(req.body.createdAt)).toISOString()
+    : null;
+  try {
+    const respondedAt = await leadResponseStore.markResponded(
+      id,
+      createdAt,
+      new Date().toISOString(),
+      req.body?.test === true
+    );
+    return res.json({ ok: true, leadId: id, respondedAt });
+  } catch (err) {
+    console.error('Respondido: erro ao gravar:', err instanceof Error ? err.message : err);
+    return res.status(500).json({ error: 'Não consegui gravar agora. Tente de novo.' });
+  }
+});
+
+// Lead de TESTE: 1º aviso de teste para a Dany e conta os 3 minutos. Nada vai para cliente.
+let lastTestLeadAlertAt = 0;
+app.post('/api/lead-responses/test-lead', requireApiAuth, async (req, res) => {
+  const id = cleanLeadId(req.body?.leadId);
+  if (!id || !id.startsWith('teste-')) return res.status(400).json({ error: 'Lead de teste inválido.' });
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  await leadResponseStore.merge({ [id]: { arrivedAt: nowIso, firstSeenAt: nowIso, test: true } });
+  leadNamesForAlert.set(id, 'Teste Cliente');
+  const phones = ownerAlertPhones();
+  let smsSent = 0;
+  let skipped = '';
+  if (phones.length === 0) skipped = 'aviso por SMS não configurado';
+  else if (now - lastTestLeadAlertAt < 5 * 60_000) skipped = 'teste já avisado há menos de 5 minutos';
+  else {
+    lastTestLeadAlertAt = now;
+    for (const phone of phones) {
+      try {
+        await sendOwnerAlertSms(phone, buildTestArrivalText());
+        smsSent++;
+      } catch (err) {
+        console.error(`Lead de teste: falha para ***${phone.slice(-4)}:`, err instanceof Error ? err.message : err);
+      }
+    }
+  }
+  if (smsSent > 0) await leadResponseStore.merge({ [id]: { arrivedAt: nowIso, firstSeenAt: nowIso, alertedAt: nowIso, test: true } });
+  return res.json({ ok: true, smsSent, phones: phones.length, skipped: skipped || undefined });
+});
+
+app.post('/api/lead-responses/test-lead/remove', requireApiAuth, async (req, res) => {
+  const id = cleanLeadId(req.body?.leadId);
+  if (!id || !id.startsWith('teste-')) return res.status(400).json({ error: 'Lead de teste inválido.' });
+  await leadResponseStore.remove(id);
+  return res.json({ ok: true });
+});
+
+// Resumo do dia: SÓ números (sem nome, telefone ou e-mail).
+app.get('/api/lead-responses/summary', requireApiAuth, async (_req, res) => {
+  try {
+    await registerLeadArrivals(await loadRecentLeadsForResponses()).catch(() => undefined);
+    return res.json(buildDaySummary(await leadResponseStore.load(), Date.now()));
+  } catch (err) {
+    console.error('Resumo do dia: erro:', err instanceof Error ? err.message : err);
+    return res.status(500).json({ error: 'Não consegui montar o resumo agora.' });
+  }
+});
+
+// Relógio interno: a cada 1 minuto enquanto o servidor estiver acordado (só no Cloud Run).
+if (process.env.K_SERVICE) {
+  setInterval(() => {
+    void runLeadResponseRound().catch((err) =>
+      console.error('Respondido (relógio): erro:', err instanceof Error ? err.message : err)
+    );
+  }, 60_000).unref();
+}
 
 // Resultado dos leads do Facebook para a Meta (Conversions API para CRM).
 // Só vai o ID do lead da Meta e a etapa. Modo off / test / live no servidor.

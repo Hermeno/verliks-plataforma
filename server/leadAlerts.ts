@@ -97,7 +97,8 @@ function clip(text: string, max: number): string {
 
 /** Texto curto (cabe em ~2 SMS) com o essencial para ligar/responder rápido. */
 export function buildLeadAlertText(lead: FacebookLeadDto): string {
-  const lines = ['Dany Clean Pro: LEAD NOVO do Facebook'];
+  const from = lead.origin === 'site' ? `do site${lead.originLabel ? ` (${lead.originLabel})` : ''}` : 'do Facebook';
+  const lines = [`Dany Clean Pro: LEAD NOVO ${from}`];
   lines.push(clip(lead.name || 'Sem nome', 40));
   if (lead.phone) lines.push(formatPhoneForSms(lead.phone));
   const place = [lead.city, lead.zip ? `ZIP ${lead.zip}` : ''].filter(Boolean).join(' ');
@@ -113,7 +114,7 @@ export function buildLeadAlertText(lead: FacebookLeadDto): string {
 }
 
 export function buildSummaryText(count: number): string {
-  return `Dany Clean Pro: ${count} LEADS NOVOS do Facebook. Abra a calculadora para responder.`;
+  return `Dany Clean Pro: ${count} LEADS NOVOS. Abra a calculadora para responder.`;
 }
 
 // ---------- memória dos ids já avisados ----------
@@ -180,6 +181,8 @@ export interface LeadAlertDeps {
   sendSms: (to: string, body: string) => Promise<void>;
   store: AlertStore;
   now?: () => number;
+  /** Chamado com os ids que receberam o 1º aviso (para contar os 3 minutos do 2º aviso). */
+  onAlerted?: (ids: string[], atIso: string) => Promise<void>;
 }
 
 export interface LeadAlertResult {
@@ -238,6 +241,11 @@ export async function runLeadAlertCheck(deps: LeadAlertDeps): Promise<LeadAlertR
       if (smsSent > 0) {
         const nextIds = [...fresh.map((l) => l.id), ...stored].slice(0, MAX_STORED_IDS);
         await deps.store.save(nextIds);
+        if (deps.onAlerted) {
+          await deps.onAlerted(fresh.map((l) => l.id), new Date(now).toISOString()).catch((err) =>
+            console.warn('Aviso de lead: não consegui marcar a hora do aviso.', err instanceof Error ? err.message : err)
+          );
+        }
       }
     }
     const result: LeadAlertResult = { checked: leads.length, newLeads: fresh.length, smsSent, smsFailed };

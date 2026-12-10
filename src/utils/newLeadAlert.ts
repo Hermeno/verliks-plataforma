@@ -79,3 +79,24 @@ export function announceNewLeads(leads: { name: string }[]) {
     // Alguns celulares só mostram notificação pelo service worker: ignora.
   }
 }
+
+/** 2º aviso na tela: lead sem "Respondido" 3 minutos depois do 1º aviso. */
+export function announceNoReply(count: number) {
+  if (count <= 0) return;
+  playChime();
+  if (!notificationsSupported() || Notification.permission !== 'granted') return;
+  const title = count === 1 ? 'Lead sem resposta há 3 minutos' : `${count} leads sem resposta há 3 minutos`;
+  try {
+    const n = new Notification(title, {
+      body: 'Responda e toque em "Respondido".',
+      tag: 'dcp-lead-sem-resposta',
+      icon: '/icon-192.png',
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch {
+    // Alguns celulares só mostram notificação pelo service worker: ignora.
+  }
+}

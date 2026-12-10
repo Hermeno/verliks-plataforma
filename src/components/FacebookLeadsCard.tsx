@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Bell, Facebook, FlaskConical, Loader2, RefreshCw, Trash2, X, Zap } from 'lucide-react';
+import { BarChart3, Bell, Facebook, FlaskConical, Loader2, RefreshCw, Trash2, X, Zap } from 'lucide-react';
 import { askNotificationPermission, notificationsSupported } from '../utils/newLeadAlert';
 import { FacebookLeadsState } from '../hooks/useFacebookLeads';
 import { FacebookLead, formatLeadAge } from '../utils/facebookLeads';
 import { isTestLead } from '../utils/testLead';
+import { LeadResponsesState } from '../hooks/useLeadResponses';
+import { LeadRespondedButton } from './LeadRespondedButton';
+import { DaySummaryPanel } from './DaySummaryPanel';
 
 interface FacebookLeadsCardProps {
   state: FacebookLeadsState;
@@ -11,7 +14,22 @@ interface FacebookLeadsCardProps {
   onOpenLead: (lead: FacebookLead) => void;
   /** Lead que está aberto agora na calculadora, para destacar. */
   openLeadId: string | null;
+  /** "Respondido" e 2º aviso de 3 minutos. */
+  responses: LeadResponsesState;
 }
+
+/** Abre/fecha a tela "Resumo do dia" (só números). */
+const DaySummaryButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title="Números de hoje: leads, respondidos em até 3 minutos, tempo mediano e sem resposta"
+    className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline"
+  >
+    <BarChart3 className="w-3.5 h-3.5" />
+    Resumo do dia
+  </button>
+);
 
 const MAX_VISIBLE = 5;
 
@@ -52,20 +70,33 @@ const CreateTestLeadButton: React.FC<{ onCreate: () => void }> = ({ onCreate }) 
  * "Fazer orçamento" preenche a calculadora; daí a Dani usa
  * "Enviar pelo chat" no cartão de orçamento. Nada é enviado daqui.
  */
-export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onOpenLead, openLeadId }) => {
+export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onOpenLead, openLeadId, responses }) => {
   const [showAll, setShowAll] = useState(false);
-  const { configured, pending, loading, error, refresh, mark, createTestLead, removeTestLead } = state;
+  const [showSummary, setShowSummary] = useState(false);
+  const [testNotice, setTestNotice] = useState<string | null>(null);
+  const { configured, pending, loading, error, refresh, mark, removeTestLead } = state;
+
+  // Lead de teste: também conta os 3 minutos no servidor (aviso só para a Dany, nunca para cliente).
+  const createTestLead = () => {
+    pending.filter(isTestLead).forEach((l) => responses.forgetTestLead(l.id));
+    const lead = state.createTestLead();
+    setTestNotice(null);
+    void responses.registerTestLead(lead).then((msg) => setTestNotice(msg));
+  };
+  const summary = showSummary ? <DaySummaryPanel onClose={() => setShowSummary(false)} /> : null;
 
   // Ainda não ligado no servidor: não ocupa espaço na tela da Dani.
   if (configured !== true && !pending.some(isTestLead)) return null;
   if (pending.length === 0 && !error) {
     return (
+      <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
         <span className="flex items-center gap-2 font-semibold text-slate-800">
           <Facebook className="w-4 h-4 text-[#1877F2]" />
           Leads novos: nenhum agora
         </span>
-        <span className="flex items-center gap-3">
+        <span className="flex flex-wrap items-center gap-3">
+          <DaySummaryButton onClick={() => setShowSummary((v) => !v)} />
           <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
           <button
@@ -78,6 +109,8 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             Atualizar
           </button>
         </span>
+      </div>
+      {summary}
       </div>
     );
   }
@@ -99,7 +132,8 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             </span>
           )}
         </p>
-        <span className="flex items-center gap-3 text-xs">
+        <span className="flex flex-wrap items-center justify-end gap-3 text-xs">
+          <DaySummaryButton onClick={() => setShowSummary((v) => !v)} />
           <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
           <button
@@ -114,10 +148,20 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
         </span>
       </div>
 
+      {summary}
+
       {error && (
         <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
           {error}
         </p>
+      )}
+      {responses.error && (
+        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+          {responses.error}
+        </p>
+      )}
+      {testNotice && (
+        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{testNotice}</p>
       )}
 
       <ul className="space-y-2">
@@ -164,7 +208,11 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                 {isTest ? (
                   <button
                     type="button"
-                    onClick={removeTestLead}
+                    onClick={() => {
+                      responses.forgetTestLead(lead.id);
+                      setTestNotice(null);
+                      removeTestLead();
+                    }}
                     aria-label="Apagar lead de teste"
                     title="Apagar lead de teste"
                     className="shrink-0 p-1.5 rounded-md text-amber-700 hover:text-red-700 hover:bg-amber-100"
@@ -183,14 +231,22 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                 </button>
                 )}
               </div>
+              <div className="mt-2 flex flex-col sm:flex-row sm:flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => onOpenLead(lead)}
-                className="mt-2 w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#094f5c]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#094f5c]"
               >
                 <Zap className="w-4 h-4" />
                 Fazer orçamento
               </button>
+              <LeadRespondedButton
+                respondedAt={responses.responded[lead.id]}
+                saving={responses.saving[lead.id]}
+                late={responses.noReply.includes(lead.id)}
+                onRespond={() => void responses.markResponded(lead, isTest)}
+              />
+              </div>
             </li>
           );
         })}

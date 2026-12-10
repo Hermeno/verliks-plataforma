@@ -64,6 +64,8 @@ import {
 } from './utils/conversationStatus';
 import { useFacebookLeads } from './hooks/useFacebookLeads';
 import { FacebookLeadsCard } from './components/FacebookLeadsCard';
+import { LeadRespondedButton } from './components/LeadRespondedButton';
+import { useLeadResponses } from './hooks/useLeadResponses';
 import { isTestLead } from './utils/testLead';
 import {
   buildLeadTextForParser,
@@ -522,6 +524,7 @@ export default function App() {
   };
   // Leads do formulário instantâneo do Facebook (busca na Meta a cada 2 min).
   const facebookLeads = useFacebookLeads(authStatus.authenticated);
+  const leadResponses = useLeadResponses(authStatus.authenticated);
   const [openFacebookLeadId, setOpenFacebookLeadId] = useState<string | null>(null);
   // Orçamento enviado da calculadora para a aba Conversas SMS (texto pronto, sem enviar).
   const [smsChatDraft, setSmsChatDraft] = useState<SmsChatDraft | null>(null);
@@ -2266,6 +2269,7 @@ export default function App() {
               state={facebookLeads}
               onOpenLead={handleOpenFacebookLead}
               openLeadId={openFacebookLeadId}
+              responses={leadResponses}
             />
             </CalcCard>
 
@@ -2326,6 +2330,19 @@ export default function App() {
                       </p>
                     </div>
                     {openFacebookLeadId && (
+                      <div className="flex flex-wrap items-center gap-2">
+                      {(() => {
+                        const openLead = facebookLeads.leads.find((l) => l.id === openFacebookLeadId);
+                        if (!openLead) return null;
+                        return (
+                          <LeadRespondedButton
+                            respondedAt={leadResponses.responded[openLead.id]}
+                            saving={leadResponses.saving[openLead.id]}
+                            late={leadResponses.noReply.includes(openLead.id)}
+                            onRespond={() => void leadResponses.markResponded(openLead, isTestLead(openLead))}
+                          />
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={handleNewQuote}
@@ -2333,6 +2350,7 @@ export default function App() {
                       >
                         <span>Novo lead avulso</span>
                       </button>
+                      </div>
                     )}
                   </div>
                 <LeadMessageParserBox
