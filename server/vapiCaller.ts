@@ -58,34 +58,120 @@ export async function removeVapiKey(): Promise<void> {
   await ref().delete().catch(() => undefined);
 }
 
-/** Primeira frase da IA: diz quem é, que está retornando o pedido dela e avisa da gravação (lei de CT). */
-export function buildCallFirstMessage(name: string): string {
-  const first = (name || '').trim().split(/\s+/)[0] || '';
-  const hi = first ? `Hi ${first}` : 'Hi';
-  return `${hi}, this is the Dany Clean Pro assistant calling you back, since you asked for a call. Just so you know, this call may be recorded. Is now a good time?`;
+export type CallReason = 'callback' | 'form';
+
+/** De onde veio o lead, em inglês natural para a fala. */
+export function describeLeadSource(origin: string): string {
+  const o = (origin || '').toLowerCase();
+  if (o.includes('facebook') || o.includes('messenger') || o.includes('instagram')) return 'the form on our Facebook ad';
+  if (o.includes('site') || o.includes('web')) return 'the form on our website';
+  return 'your request';
 }
 
-export async function placeVapiCall(input: { phone: string; name: string; summary: string }): Promise<{ callId: string }> {
+function serviceWords(service: string): string {
+  const s = (service || '').toLowerCase();
+  if (s.includes('deep')) return 'deep cleaning';
+  if (s.includes('move')) return 'move-out cleaning';
+  if (s.includes('regular') || s.includes('standard') || s.includes('recorr')) return 'house cleaning';
+  return 'cleaning';
+}
+
+/** Primeira frase da IA: quem é, por que está ligando (formulário/pedido) e aviso de gravação (lei de CT). */
+export function buildCallFirstMessage(name: string, reason: CallReason = 'callback', origin = '', service = ''): string {
+  const first = (name || '').trim().split(/\s+/)[0] || '';
+  const hi = first ? `Hi ${first}` : 'Hi';
+  const what = serviceWords(service);
+  const source = describeLeadSource(origin);
+  const why =
+    reason === 'callback'
+      ? `you asked us to give you a call about the ${what} quote`
+      : source === 'your request'
+        ? `you asked us about a ${what} quote`
+        : `you filled out ${source} asking about a ${what} quote`;
+  return `${hi}, this is the Dany Clean Pro assistant. I'm calling because ${why}, and I'd like to understand a little better what you need. Just so you know, this call may be recorded. Is now a good time?`;
+}
+
+/** Regras da ligação de SAÍDA, somadas ao prompt do assistente só nesta ligação. */
+export function buildOutboundCallRules(reason: CallReason, source: string, summary: string): string {
+  return [
+    'OUTBOUND CALL (this overrides any instruction that assumes the customer called you):',
+    `- You are calling the customer. ${reason === 'callback' ? 'She asked us to call her back.' : `She filled out ${source} asking for a cleaning quote.`} Never ask why she called.`,
+    '- Start from what we already know (details below). Confirm it briefly and ask only for what is missing: bedrooms, bathrooms, condition of the home, pets, preferred day.',
+    '- Use the customer name only in the greeting and at most once more in the whole call. Do not repeat "thank you" after every answer; vary short acknowledgments (got it, perfect, that helps) and often just continue.',
+    '- Tone: polite, warm and confident, like an experienced professional. Short sentences, one question at a time, let her talk.',
+    '- Objections: answer in one or two natural sentences, then move forward with one question. Price: explain what is included and the value (supplies, trained team, insured, attention to detail); only mention promotions listed below, never invent discounts. "I need to think": ask what would help her decide and offer to text the details. "Not now": respect it, offer to text the quote and ask for a better time. Never push more than once on the same point.',
+    '- Deep cleaning: politely ask her to text at least 3 photos (kitchen, one bathroom and the living room) to the number we texted from, so the price is fair.',
+    '- If dates are listed below, offer two of them. Do not promise any date that is not listed; say Dany will confirm the exact time by text.',
+    '- Never say you are a person. If asked, say you are the Dany Clean Pro virtual assistant.',
+    summary ? `WHAT WE KNOW:\n${summary}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+interface VapiModel {
+  messages?: { role: string; content: string }[];
+  [key: string]: unknown;
+}
+
+/** Busca o modelo do assistente para somar as regras de saída ao prompt dele (sem mudar nada na Vapi). */
+async function loadAssistantModel(apiKey: string, assistantId: string): Promise<VapiModel | null> {
+  try {
+    const r = await fetch(`https://api.vapi.ai/assistant/${encodeURIComponent(assistantId)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!r.ok) return null;
+    const data = (await r.json()) as { model?: VapiModel };
+    return data.model && typeof data.model === 'object' ? data.model : null;
+  } catch {
+    return null;
+  }
+}
+
+export function withOutboundRules(model: VapiModel, rules: string): VapiModel {
+  const messages = Array.isArray(model.messages) ? [...model.messages] : [];
+  const i = messages.findIndex((m) => m && m.role === 'system');
+  if (i >= 0) messages[i] = { ...messages[i], content: `${messages[i].content}\n\n${rules}` };
+  else messages.unshift({ role: 'system', content: rules });
+  return { ...model, messages };
+}
+
+export async function placeVapiCall(input: {
+  phone: string;
+  name: string;
+  summary: string;
+  reason?: CallReason;
+  origin?: string;
+  service?: string;
+}): Promise<{ callId: string }> {
   const stored = await read();
   if (!stored) throw new Error('Falta colar a chave da Vapi no cartão do atendimento.');
   if (!/^\+1\d{10}$/.test(input.phone)) throw new Error('Número da cliente inválido para ligação.');
-  const response = await fetch(CALL_ENDPOINT, {
+  const reason = input.reason || 'callback';
+  const apiKey = decrypt(stored.encryptedApiKey);
+  const rules = buildOutboundCallRules(reason, describeLeadSource(input.origin || ''), input.summary.slice(0, 1500));
+  const model = await loadAssistantModel(apiKey, stored.assistantId);
+  const call = (withModel: boolean) => fetch(CALL_ENDPOINT, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${decrypt(stored.encryptedApiKey)}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       assistantId: stored.assistantId,
       phoneNumberId: stored.phoneNumberId,
       customer: { number: input.phone, ...(input.name ? { name: input.name.slice(0, 40) } : {}) },
       assistantOverrides: {
-        firstMessage: buildCallFirstMessage(input.name),
+        firstMessage: buildCallFirstMessage(input.name, reason, input.origin || '', input.service || ''),
+        ...(withModel && model ? { model: withOutboundRules(model, rules) } : {}),
         variableValues: {
           customerName: input.name || '',
-          callReason: 'The customer asked us to call her back about a cleaning quote.',
+          callReason: reason === 'callback' ? 'The customer asked us to call her back about a cleaning quote.' : 'The customer filled out our form asking for a cleaning quote.',
           conversationSummary: input.summary.slice(0, 1500),
         },
       },
     }),
   });
+  let response = await call(true);
+  // Se a Vapi recusar o prompt somado, liga mesmo assim só com a abertura nova.
+  if (model && response.status === 400) response = await call(false);
   const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string | string[] };
   if (!response.ok || !data.id) {
     const msg = Array.isArray(data.message) ? data.message.join('; ') : data.message;

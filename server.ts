@@ -3241,16 +3241,28 @@ async function autopilotPlaceCall(item: AutopilotItem): Promise<{ callId: string
   if (isTestPhone(item.phone)) throw new Error('Lead de TESTE: número fictício, não liga.');
   const ctx = await getAutopilotContext();
   const lead = ctx.leads[item.phone];
+  const b = (lead?.body || {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const slots = Array.isArray(b.verifiedSlotsEn) ? (b.verifiedSlotsEn as unknown[]).map(String).slice(0, 3) : [];
   const summary = [
-    lead?.body?.serviceType ? `Service: ${String(lead.body.serviceType)}` : '',
-    lead?.body?.houseLabel ? `Home: ${String(lead.body.houseLabel)}` : '',
-    lead?.body?.city ? `City: ${String(lead.body.city)}` : '',
-    typeof lead?.body?.finalPricePrimary === 'number' ? `Quoted first cleaning: $${lead.body.finalPricePrimary}` : '',
+    str(b.serviceType) ? `Service: ${str(b.serviceType)}` : '',
+    str(b.houseLabel) ? `Home: ${str(b.houseLabel)}` : '',
+    str(b.city) ? `City: ${str(b.city)}` : '',
+    typeof b.finalPricePrimary === 'number' ? `Quoted first cleaning: $${b.finalPricePrimary}` : '',
+    slots.length ? `Open dates to offer: ${slots.join('; ')}` : '',
+    str(b.notes) ? `Notes from the form: ${str(b.notes).slice(0, 300)}` : '',
     item.clientText ? `Her last message: ${item.clientText}` : '',
   ]
     .filter(Boolean)
     .join('\n');
-  return placeVapiCall({ phone: item.phone, name: item.leadName || lead?.leadName || '', summary });
+  return placeVapiCall({
+    phone: item.phone,
+    name: item.leadName || lead?.leadName || '',
+    summary,
+    reason: item.kind === 'call_request' ? 'callback' : 'form',
+    origin: str(b.origin),
+    service: str(b.serviceType),
+  });
 }
 
 /** Envia pelo canal certo: SMS (+1...) ou Messenger (fb:<psid>). */
@@ -3810,6 +3822,33 @@ app.post('/api/vapi/key', requireApiAuth, async (req: AuthenticatedRequest, res)
     return res.json({ ok: true, ...(await getVapiStatus()) });
   } catch (err) {
     return res.status(400).json({ error: err instanceof Error ? err.message : 'Não consegui salvar a chave.' });
+  }
+});
+
+// Ligação de TESTE da IA para o número que a Dany/Wagner digitar (cliente fictícia "Michael", lead do Facebook).
+app.post('/api/vapi/test-call', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  if (body.humanConfirmed !== true) return res.status(400).json({ error: 'Confirme a ligação de teste.' });
+  const phone = normalizeUsPhone(typeof body.phone === 'string' ? body.phone : '');
+  if (!phone) return res.status(400).json({ error: 'Digite um número dos EUA com 10 dígitos.' });
+  const day = autopilotDay(new Date());
+  const sendWindow = windowFromSettings((await autopilotStore.read(day)).settings);
+  if (!isWithinSendingWindow(new Date(), sendWindow)) {
+    return res.status(409).json({ error: `Fora do horário (${describeWindow(sendWindow)}). Teste dentro do horário.` });
+  }
+  try {
+    const { callId } = await placeVapiCall({
+      phone,
+      name: 'Michael',
+      reason: 'form',
+      origin: 'Facebook',
+      service: 'Deep clean',
+      summary: 'TEST CALL with a fictional customer.\nService: Deep clean\nHome: 3 bedrooms, 2 bathrooms\nCity: Waterbury\nOpen dates to offer: Thursday morning; Friday afternoon',
+    });
+    console.log(`Ligação de teste da IA pedida por ${req.authenticatedUser?.email || 'usuário'} para ***${phone.slice(-4)}`);
+    return res.json({ ok: true, callId });
+  } catch (err) {
+    return res.status(400).json({ error: err instanceof Error ? err.message : 'Não consegui ligar.' });
   }
 });
 

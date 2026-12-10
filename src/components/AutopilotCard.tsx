@@ -138,6 +138,25 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const [vapi, setVapi] = useState<{ configured: boolean; hasKey: boolean } | null>(null);
   const [vapiKeyDraft, setVapiKeyDraft] = useState('');
   const [vapiMsg, setVapiMsg] = useState<string | null>(null);
+  const [testPhone, setTestPhone] = useState('');
+  const [testConfirm, setTestConfirm] = useState(false);
+  const testCall = async () => {
+    setVapiMsg(null);
+    try {
+      const r = await apiFetch('/api/vapi/test-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: testPhone, humanConfirmed: true }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(d.error || 'Não consegui ligar.');
+      setVapiMsg('Ligação de teste feita: atenda e faça de conta que é o Michael, lead do Facebook pedindo deep clean.');
+    } catch (err) {
+      setVapiMsg(err instanceof Error ? err.message : 'Não consegui ligar.');
+    } finally {
+      setTestConfirm(false);
+    }
+  };
   useEffect(() => {
     if (!enabled) return;
     apiFetch('/api/vapi/status')
@@ -515,6 +534,25 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 <span className="text-emerald-800">chave da Vapi salva</span>
                 <button type="button" onClick={() => saveVapiKey(true)} className="text-xs text-slate-500 underline">
                   Remover chave
+                </button>
+                <input
+                  id="autopilotTestCallPhone"
+                  inputMode="tel"
+                  value={testPhone}
+                  onChange={(e) => {
+                    setTestPhone(e.target.value);
+                    setTestConfirm(false);
+                  }}
+                  placeholder="Seu número para teste"
+                  className="w-40 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => (testConfirm ? void testCall() : setTestConfirm(true))}
+                  disabled={testPhone.replace(/\D/g, '').length < 10}
+                  className="rounded-lg bg-fuchsia-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {testConfirm ? 'Confirmar ligação de teste' : 'Testar ligação no meu número'}
                 </button>
               </>
             ) : (
