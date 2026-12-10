@@ -59,6 +59,9 @@ export function buildAutopilotContextPayload(
         minimumPrice: prices.minimumPrice,
         channel: 'sms',
       }) as Record<string, unknown>;
+      // E-mail do lead: o servidor manda e-mail sozinho quando o SMS não chega.
+      const leadEmail = (lead.email || '').trim().toLowerCase();
+      if (/^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(leadEmail)) body.leadEmail = leadEmail;
       entries.push({ phone, leadId: lead.id, leadName: lead.clientName || '', body });
     } catch {
       // Lead com dado quebrado: fica de fora (o motor trata como contato sem orçamento).

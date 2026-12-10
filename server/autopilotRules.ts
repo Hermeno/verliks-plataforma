@@ -172,6 +172,18 @@ export function describeWindow(w: SendingWindow): string {
   return `${w.startHour}h às ${w.endHour}h, ${w.days.includes(0) ? 'todos os dias' : 'segunda a sábado'}`;
 }
 
+/** Último SMS nosso não chegou (falhou/não entregue), a cliente não respondeu depois e foi há até 48 h. */
+export function smsFailedWithoutReply(messages: AutoMessage[], now: Date): AutoMessage | null {
+  const sorted = [...messages].sort((a, b) => a.at.localeCompare(b.at));
+  const lastOut = [...sorted].reverse().find((m) => m.direction === 'out');
+  if (!lastOut) return null;
+  if (!(FAILED_STATUSES.has(lastOut.status) || lastOut.errorCode !== null)) return null;
+  if (sorted.some((m) => m.direction === 'in' && m.at > lastOut.at)) return null;
+  const t = Date.parse(lastOut.at);
+  if (!Number.isFinite(t) || now.getTime() - t > 48 * 60 * 60_000) return null;
+  return lastOut.body.trim() ? lastOut : null;
+}
+
 /** Janela para responder quem escreveu por último (fora do horário de envio). */
 export const REPLY_GRACE_MS = 2 * 60 * 60_000;
 

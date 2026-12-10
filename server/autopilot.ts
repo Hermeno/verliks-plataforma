@@ -15,6 +15,7 @@ import {
   isWithinSendingWindow,
   windowFromSettings,
   clientWroteRecently,
+  smsFailedWithoutReply,
   sendBlockReason,
   type AutoDecision,
   type AutoThread,
@@ -25,6 +26,7 @@ import {
   type AutopilotStore,
 } from './autopilotStore.ts';
 import { supersedeContactedFirsts } from './autopilotFirst.ts';
+import { emailFooterProblem } from './emailRules.ts';
 
 export const DEFAULT_AUTO_SEND_DELAY_MS = 2 * 60_000;
 
@@ -38,6 +40,9 @@ export const MAX_DRAFTS_PER_TICK = 6;
 export const MESSENGER_REPLY_WINDOW_MS = 23 * 60 * 60_000;
 /** "Enviando" travado há mais que isso vira "precisa da Dany". */
 const STUCK_SENDING_MS = 10 * 60_000;
+const MAX_FAIL_EMAILS_PER_TICK = 5;
+/** Se o e-mail falhou (Gmail desconectado...), tenta de novo só depois de 6 h. */
+const FAIL_EMAIL_RETRY_MS = 6 * 60 * 60_000;
 
 export interface DraftResult {
   replyEn: string;
@@ -59,6 +64,10 @@ export interface AutopilotDeps {
   alertOwners: (text: string) => Promise<void>;
   /** Ligação da IA quando a cliente pede (opcional). */
   placeCall?: (item: AutopilotItem) => Promise<{ callId: string }>;
+  /** E-mail do lead pelo telefone ('' se não tem). */
+  emailFor?: (phone: string, state: AutopilotState) => Promise<string>;
+  /** Envia e-mail pelo Gmail da empresa (rodapé já incluso). */
+  sendEmail?: (to: string, smsText: string, footer: string) => Promise<{ id: string }>;
   now?: () => Date;
   dayOf: (date: Date) => string;
 }
@@ -72,6 +81,7 @@ export interface TickResult {
   autoSent: number;
   autoBlocked: number;
   errors: number;
+  emailsSent?: number;
 }
 
 function newId(phone: string, sid: string): string {
@@ -414,6 +424,69 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     }
   }
 
+  // ---------- 2b) SMS não chegou: manda o mesmo texto por e-mail (uma vez por lead) ----------
+  if (settings.autoEmailOnSmsFail && deps.sendEmail && deps.emailFor && !emailFooterProblem(settings.emailFooterAddress)) {
+    const fresh = await deps.store.read(day);
+    let sentNow = 0;
+    for (const thread of threads) {
+      if (sentNow >= MAX_FAIL_EMAILS_PER_TICK) break;
+      if (thread.phone.startsWith('fb:') || thread.optedOut || fresh.stopped[thread.phone]) continue;
+      const failed = smsFailedWithoutReply(thread.messages, now);
+      if (!failed) continue;
+      const mark = fresh.emailedOnFail[thread.phone] || '';
+      if (mark && !mark.startsWith('falhou:')) continue;
+      if (mark.startsWith('falhou:') && now.getTime() - Date.parse(mark.slice(7)) < FAIL_EMAIL_RETRY_MS) continue;
+      const email = await deps.emailFor(thread.phone, fresh).catch(() => '');
+      if (!email || fresh.emailStopped[email]) continue;
+      const { result: claimed } = await deps.store.update(day, (s) => {
+        const m = s.emailedOnFail[thread.phone] || '';
+        if (m && !m.startsWith('falhou:')) return false;
+        s.emailedOnFail[thread.phone] = now.toISOString();
+        return true;
+      });
+      if (!claimed) continue;
+      try {
+        const sent = await deps.sendEmail(email, failed.body, settings.emailFooterAddress);
+        sentNow += 1;
+        const iso = new Date().toISOString();
+        const leadName = thread.name || (await deps.leadNameFor(thread.phone).catch(() => ''));
+        await deps.store.update(day, (s) => {
+          const id = `email-${newId(thread.phone, failed.sid)}`;
+          s.items[id] = {
+            id,
+            phone: thread.phone,
+            kind: 'failed',
+            status: 'sent',
+            reasons: ['SMS não chegou: o mesmo texto foi por e-mail'],
+            clientText: '',
+            clientTextPt: '',
+            basedOnSid: failed.sid,
+            followUpStep: null,
+            draftEn: failed.body,
+            draftPt: '',
+            leadName,
+            email,
+            emailSentAt: iso,
+            sendAfter: null,
+            autoBlockedReason: '',
+            sentBy: 'automático (e-mail)',
+            sentSid: sent.id,
+            error: '',
+            createdAt: iso,
+            updatedAt: iso,
+          };
+        });
+      } catch (err) {
+        result.errors += 1;
+        await deps.store.update(day, (s) => {
+          s.emailedOnFail[thread.phone] = `falhou:${now.toISOString()}`;
+        });
+        console.error('Atendimento: e-mail após SMS falho não saiu:', err instanceof Error ? err.message : err);
+      }
+    }
+    result.emailsSent = sentNow;
+  }
+
   // ---------- 3) limpeza e resumo ----------
   await deps.store.update(day, (s) => {
     for (const it of Object.values(s.items)) {
@@ -424,7 +497,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
       }
     }
     s.lastTickAt = now.toISOString();
-    s.lastTickSummary = `${result.drafts} rascunho(s), ${result.handoffs} para a Dany, ${result.autoSent} enviado(s) sozinho(s)`;
+    s.lastTickSummary = `${result.drafts} rascunho(s), ${result.handoffs} para a Dany, ${result.autoSent} enviado(s) sozinho(s)${result.emailsSent ? `, ${result.emailsSent} e-mail(s) por SMS que não chegou` : ''}`;
   });
 
   return result;

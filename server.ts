@@ -68,6 +68,7 @@ import {
   connectGmailWithCode,
   disconnectGmail,
   getGmailStatus,
+  isValidEmail,
   GmailReconnectNeededError,
   sendGmail,
 } from './server/gmailSender.ts';
@@ -3362,6 +3363,22 @@ function buildAutopilotDeps(): AutopilotDeps {
     draftFollowUp: autopilotDraftFollowUp,
     sendSms: sendAutopilotMessage,
     placeCall: (item) => autopilotPlaceCall(item),
+    emailFor: async (phone, state) => {
+      const ctx = await getAutopilotContext();
+      const fromCtx = ctx.leads[phone]?.body?.leadEmail;
+      if (typeof fromCtx === 'string' && isValidEmail(fromCtx)) return fromCtx.toLowerCase();
+      const fromItem = Object.values(state.items).find((i) => i.phone === phone && i.email && isValidEmail(i.email));
+      return fromItem?.email ? fromItem.email.toLowerCase() : '';
+    },
+    sendEmail: async (to, smsText, footer) => {
+      const status = await getGmailStatus();
+      if (!status.connected) throw new Error('Gmail não conectado.');
+      const blocked = blockingSendIssue(smsText);
+      if (blocked) throw new Error(blocked);
+      const sent = await sendGmail({ to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
+      console.log(`Atendimento: e-mail automático (SMS não chegou) enviado (${sent.id})`);
+      return { id: sent.id };
+    },
     alertOwners: async (text) => {
       const phones = getLeadAlertConfig(normalizeUsPhone).phones;
       for (const phone of phones) await sendOwnerAlertSms(phone, text);

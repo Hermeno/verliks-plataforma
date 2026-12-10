@@ -30,6 +30,8 @@ export interface AutopilotSettings {
   sendOnSunday: boolean;
   /** Quando a cliente pede ligação, a IA (Vapi) liga sozinha (só no modo automático e no horário). */
   autoCallOnRequest: boolean;
+  /** SMS não chegou e o lead tem e-mail: manda o mesmo texto por e-mail sozinho. */
+  autoEmailOnSmsFail: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   windowEndHour: 20,
   sendOnSunday: false,
   autoCallOnRequest: false,
+  autoEmailOnSmsFail: true,
   dailyCap: 150,
   perContactCap: 2,
   updatedAt: null,
@@ -111,6 +114,8 @@ export interface AutopilotState {
   emailStopped: Record<string, string>;
   /** Leads que já ganharam o item da 1ª mensagem (id do lead -> ISO). */
   firstDone: Record<string, string>;
+  /** E-mail automático porque o SMS não chegou (telefone -> ISO, ou "falhou:ISO"). */
+  emailedOnFail: Record<string, string>;
   items: Record<string, AutopilotItem>;
   stats: AutopilotStats;
   lastTickAt: string | null;
@@ -146,6 +151,7 @@ export function emptyState(day: string): AutopilotState {
     stopped: {},
     emailStopped: {},
     firstDone: {},
+    emailedOnFail: {},
     items: {},
     stats: emptyStats(day),
     lastTickAt: null,
@@ -183,6 +189,7 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     sendOnSunday: typeof r.sendOnSunday === 'boolean' ? r.sendOnSunday : base.sendOnSunday,
     messengerEnabled: typeof r.messengerEnabled === 'boolean' ? r.messengerEnabled : base.messengerEnabled,
     autoCallOnRequest: typeof r.autoCallOnRequest === 'boolean' ? r.autoCallOnRequest : base.autoCallOnRequest,
+    autoEmailOnSmsFail: typeof r.autoEmailOnSmsFail === 'boolean' ? r.autoEmailOnSmsFail : base.autoEmailOnSmsFail,
     dailyCap: num(r.dailyCap, base.dailyCap, 1, 300),
     perContactCap: num(r.perContactCap, base.perContactCap, 1, 3),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt,
@@ -199,6 +206,7 @@ export function normalizeState(raw: unknown, day: string): AutopilotState {
   state.stopped = asStringMap(r.stopped);
   state.firstDone = asStringMap(r.firstDone);
   state.emailStopped = asStringMap(r.emailStopped);
+  state.emailedOnFail = asStringMap(r.emailedOnFail);
   const items = asRecord(r.items);
   for (const [id, item] of Object.entries(items)) {
     const it = asRecord(item);

@@ -31,6 +31,7 @@ interface AutopilotSettings {
   windowEndHour: number;
   sendOnSunday: boolean;
   autoCallOnRequest: boolean;
+  autoEmailOnSmsFail?: boolean;
   dailyCap: number;
   perContactCap: number;
   updatedAt: string | null;
@@ -578,6 +579,19 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             )}
           </div>
           {vapiMsg && <p className="text-xs text-slate-600">{vapiMsg}</p>}
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              id="autopilotEmailOnFail"
+              checked={settings.autoEmailOnSmsFail !== false}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ autoEmailOnSmsFail: e.target.checked })}
+            />
+            SMS não chegou e o lead tem e-mail: manda o mesmo texto por e-mail sozinho (1 vez por lead)
+            {!(gmail.status?.connected && settings.emailFooterAddress) && (
+              <span className="text-xs text-amber-700">· precisa do Gmail conectado e do endereço do rodapé</span>
+            )}
+          </label>
           {vapi?.hasKey && settings.smsMode === 'auto_delay' && (
             <label className="flex items-center gap-2 cursor-pointer">
               <input

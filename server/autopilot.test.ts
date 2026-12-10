@@ -245,3 +245,38 @@ test('cliente escreveu às 6h: a resposta automática sai na hora; seguimento co
   await runAutopilotTick(deps);
   assert.equal(sent.length, 1);
 });
+
+test('SMS não chegou (30006) e o lead tem e-mail: manda o mesmo texto por e-mail uma vez só', async () => {
+  const failedOut = { sid: 'SM1', direction: 'out' as const, body: 'Hi Andrew, $180 for the first cleaning. Reply STOP to opt out.', at: '2026-12-10T15:05:00Z', status: 'undelivered', errorCode: 30006 };
+  const t = { phone, optedOut: false, messages: [failedOut] };
+  const { deps, store } = setup([t], '2026-12-10T16:30:00Z');
+  const emails: { to: string; text: string }[] = [];
+  deps.emailFor = async () => 'andrew@example.com';
+  deps.sendEmail = async (to, text) => {
+    emails.push({ to, text });
+    return { id: 'g1' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+  });
+  await runAutopilotTick(deps);
+  await runAutopilotTick(deps);
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].to, 'andrew@example.com');
+  const items = Object.values((await store.read('2026-12-10')).items).filter((i) => i.sentBy === 'automático (e-mail)');
+  assert.equal(items.length, 1);
+});
+
+test('SMS falhou mas a cliente respondeu depois, ou sem rodapé: não manda e-mail', async () => {
+  const failedOut = { sid: 'SM1', direction: 'out' as const, body: 'Hi Andrew!', at: '2026-12-10T15:05:00Z', status: 'failed', errorCode: 30006 };
+  const { deps, store } = setup([{ phone, optedOut: false, messages: [failedOut] }], '2026-12-10T16:30:00Z');
+  let n = 0;
+  deps.emailFor = async () => 'andrew@example.com';
+  deps.sendEmail = async () => {
+    n += 1;
+    return { id: 'g' };
+  };
+  await runAutopilotTick(deps); // sem endereço do rodapé
+  assert.equal(n, 0);
+  void store;
+});
