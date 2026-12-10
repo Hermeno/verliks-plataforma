@@ -7,11 +7,16 @@ import {
   browserPopupRedirectResolver,
   browserSessionPersistence,
   connectAuthEmulator,
+  createUserWithEmailAndPassword,
   getAuth,
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  updateProfile,
 } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
@@ -56,6 +61,8 @@ function createResilientAuth(): Auth {
 }
 
 export const auth = createResilientAuth();
+// E-mails de confirmação e de nova senha saem em português.
+auth.languageCode = 'pt-BR';
 
 if (USE_EMULATOR) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
@@ -82,19 +89,55 @@ export function isAuthorizedFirebaseUser(user: User | null): boolean {
   );
 }
 
+async function keepAuthorizedOnly(user: User): Promise<User> {
+  if (isAuthorizedFirebaseUser(user)) return user;
+  clearGoogleCalendarAccessToken();
+  await auth.signOut().catch(() => undefined);
+  throw new Error(
+    `A conta ${user?.email || 'conta desconhecida'} não está autorizada a acessar o Dany Clean Pro.`
+  );
+}
+
 export async function signInPrimaryWithGoogle(): Promise<User> {
   const provider = createPrimaryGoogleProvider();
   const result = await signInWithPopup(auth, provider);
-  const user = result.user;
-  const signedInEmail = user?.email || 'conta desconhecida';
-  if (!isAuthorizedFirebaseUser(user)) {
-    clearGoogleCalendarAccessToken();
+  return keepAuthorizedOnly(result.user);
+}
+
+export async function signInPrimaryWithEmail(
+  email: string,
+  password: string
+): Promise<User> {
+  const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
+  if (!user.emailVerified) {
+    // Sem e-mail confirmado ninguém entra; reenvia o link para a pessoa não ficar presa.
+    await sendEmailVerification(user).catch(() => undefined);
     await auth.signOut().catch(() => undefined);
     throw new Error(
-      `A conta ${signedInEmail} não está autorizada a acessar o Dany Clean Pro.`
+      `Confirme seu e-mail antes de entrar: abra o link que enviamos para ${user.email} (veja também o spam).`
     );
   }
-  return user;
+  return keepAuthorizedOnly(user);
+}
+
+/** Cria a conta, manda o link de confirmação e sai: só entra depois de confirmar. */
+export async function signUpPrimaryWithEmail(
+  name: string,
+  email: string,
+  password: string
+): Promise<string> {
+  const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  try {
+    await updateProfile(user, { displayName: name.trim() });
+    await sendEmailVerification(user);
+  } finally {
+    await auth.signOut().catch(() => undefined);
+  }
+  return user.email || email.trim();
+}
+
+export function sendPrimaryPasswordReset(email: string): Promise<void> {
+  return sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function signOutPrimarySession(): Promise<void> {
