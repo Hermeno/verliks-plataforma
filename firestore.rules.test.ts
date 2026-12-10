@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const PROJECT_ID = 'gen-lang-client-0389558667';
 const WORKSPACE_ID = 'dany_clean_pro';
@@ -136,6 +136,64 @@ async function runTests() {
     );
     await assertSucceeds(
       getDoc(doc(businessDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_1732610000000_ab12c'))
+    );
+
+    // Atualização válida (caminho que o app usa): Dany muda a etapa e o histórico
+    const historyEntries = Array.from({ length: 40 }, (_, i) => ({
+      at: `2026-12-0${(i % 9) + 1}T10:00:00.000Z`,
+      direction: i % 2 === 0 ? 'out' : 'in',
+      text: `Mensagem ${i} `.repeat(10),
+    }));
+    await assertSucceeds(
+      setDoc(
+        doc(businessDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_1732610000000_ab12c'),
+        validLeadPayload({
+          recordVersion: 2,
+          updatedByEmail: 'danycleanenpro@gmail.com',
+          stage: 'Agendado',
+          status: 'Fechou',
+          followUpStep: 'hibernar',
+          interactionHistory: historyEntries,
+          mapsInsight: { durationText: '25 min', distanceText: '12 mi' },
+          lastGeneratedMessage: { text: 'Hi!', createdAt: '2026-12-01T10:00:00.000Z' },
+          concession: { kind: 'desconto', percent: 10 },
+        })
+      )
+    );
+
+    console.log('OK: atualização válida');
+    // Lote de 10 leads (o app grava em lotes de até 10)
+    const batch = writeBatch(ownerDb);
+    for (let i = 0; i < 10; i++) {
+      const id = `lead_batch_${i}`;
+      batch.set(
+        doc(ownerDb, 'workspaces', WORKSPACE_ID, 'leads', id),
+        validLeadPayload({ id, interactionHistory: historyEntries })
+      );
+    }
+    await assertSucceeds(batch.commit());
+
+    console.log('OK: lote');
+    // Conta fora da lista não grava lead
+    await assertFails(
+      setDoc(
+        doc(attackerDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_attacker'),
+        validLeadPayload({ id: 'lead_attacker', updatedByEmail: 'attacker@gmail.com' })
+      )
+    );
+
+    // Campo obrigatório faltando
+    const { clientName: _omit, ...missingName } = validLeadPayload({ id: 'lead_missing' });
+    await assertFails(
+      setDoc(doc(ownerDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_missing'), missingName)
+    );
+
+    // Etapa inválida
+    await assertFails(
+      setDoc(
+        doc(ownerDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_bad_stage'),
+        validLeadPayload({ id: 'lead_bad_stage', stage: 'Novo; drop' })
+      )
     );
 
     // Dirty Dozen 1: Unauthenticated read
