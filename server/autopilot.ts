@@ -14,6 +14,7 @@ import {
   decideForThread,
   isWithinSendingWindow,
   windowFromSettings,
+  clientWroteRecently,
   sendBlockReason,
   type AutoDecision,
   type AutoThread,
@@ -357,6 +358,8 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
         threadChanged: item.kind === 'first' ? Boolean(thread && thread.messages.length > 0) : !thread || latestSid !== item.basedOnSid,
         optedOut: Boolean(fresh.stopped[item.phone]) || Boolean(thread?.optedOut),
         takenOver: isTakenOver(fresh, item.phone, now),
+        // Resposta a quem escreveu primeiro (até 2 h) sai em qualquer horário; 1ª mensagem e seguimento não.
+        replyToRecentClient: item.kind === 'reply' && Boolean(thread && clientWroteRecently(thread.messages, now)),
       });
       if (block) {
         result.autoBlocked += 1;

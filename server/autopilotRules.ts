@@ -172,6 +172,17 @@ export function describeWindow(w: SendingWindow): string {
   return `${w.startHour}h às ${w.endHour}h, ${w.days.includes(0) ? 'todos os dias' : 'segunda a sábado'}`;
 }
 
+/** Janela para responder quem escreveu por último (fora do horário de envio). */
+export const REPLY_GRACE_MS = 2 * 60 * 60_000;
+
+/** A cliente mandou a última mensagem da conversa há até 2 h? */
+export function clientWroteRecently(messages: { direction: 'in' | 'out'; at: string }[], now: Date): boolean {
+  const last = [...messages].sort((a, b) => a.at.localeCompare(b.at)).pop();
+  if (!last || last.direction !== 'in') return false;
+  const t = Date.parse(last.at);
+  return Number.isFinite(t) && now.getTime() - t <= REPLY_GRACE_MS && now.getTime() >= t - 60_000;
+}
+
 /** Próximo momento dentro do horário de envio (de 15 em 15 min, até 8 dias). */
 export function nextWindowOpening(now: Date, window: SendingWindow = DEFAULT_WINDOW): Date {
   const step = 15 * 60_000;
@@ -295,6 +306,8 @@ export interface SendGuardInput {
   threadChanged: boolean;
   optedOut: boolean;
   takenOver: boolean;
+  /** Resposta a quem escreveu há pouco (até 2 h): não é mensagem iniciada por nós, sai fora do horário. */
+  replyToRecentClient?: boolean;
 }
 
 function normalizeForCompare(text: string): string {
@@ -307,7 +320,7 @@ export function sendBlockReason(input: SendGuardInput): string {
   if (input.optedOut) return 'A cliente pediu STOP.';
   if (input.takenOver) return 'A Dany assumiu esta conversa.';
   if (input.threadChanged) return 'A conversa mudou depois do rascunho.';
-  if (!isWithinSendingWindow(input.now, input.window)) return `Fora do horário (${describeWindow(input.window || DEFAULT_WINDOW)}).`;
+  if (!input.replyToRecentClient && !isWithinSendingWindow(input.now, input.window)) return `Fora do horário (${describeWindow(input.window || DEFAULT_WINDOW)}).`;
   if (input.sentTodayTotal >= input.dailyCap) return `Limite do dia atingido (${input.dailyCap}).`;
   if (input.sentTodayToContact >= input.perContactCap) return `Já foram ${input.perContactCap} mensagens automáticas hoje para ela.`;
   const text = normalizeForCompare(input.text);

@@ -609,7 +609,9 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
           const contact = isMessenger ? 'Messenger' : item.phone ? formatUsPhone(item.phone) : item.email || '';
           const who = item.leadName ? `${item.leadName} · ${contact}` : contact;
           const emailReady = Boolean(gmail.status?.connected && settings?.emailFooterAddress);
-          const smsBlockedByHour = Boolean(state && !state.withinWindow);
+          // Resposta a quem escreveu há pouco (até 2 h) sai na hora, mesmo fora do horário (o servidor confere).
+          const recentReply = item.kind === 'reply' && Date.now() - Date.parse(item.createdAt) < 2 * 60 * 60_000;
+          const smsBlockedByHour = Boolean(state && !state.withinWindow) && !recentReply;
           const canEmail = isDraft && item.kind === 'first' && Boolean(item.email) && !item.emailSentAt;
           return (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 space-y-2 shadow-sm">

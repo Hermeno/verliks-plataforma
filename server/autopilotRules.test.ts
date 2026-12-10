@@ -168,3 +168,11 @@ test('nextWindowOpening: próxima abertura do horário', async () => {
   const w = windowFromSettings({ windowStartHour: 10, windowEndHour: 18, sendOnSunday: true });
   assert.equal(nextWindowOpening(new Date('2026-12-13T02:00:00Z'), w).toISOString(), '2026-12-13T15:00:00.000Z');
 });
+
+test('clientWroteRecently: só quando a última mensagem é dela e tem até 2 h', async () => {
+  const { clientWroteRecently } = await import('./autopilotRules.ts');
+  const now = new Date('2026-12-10T11:00:00Z');
+  assert.equal(clientWroteRecently([{ direction: 'out', at: '2026-12-10T09:00:00Z' }, { direction: 'in', at: '2026-12-10T10:00:00Z' }], now), true);
+  assert.equal(clientWroteRecently([{ direction: 'in', at: '2026-12-10T08:30:00Z' }], now), false);
+  assert.equal(clientWroteRecently([{ direction: 'in', at: '2026-12-10T10:00:00Z' }, { direction: 'out', at: '2026-12-10T10:30:00Z' }], now), false);
+});

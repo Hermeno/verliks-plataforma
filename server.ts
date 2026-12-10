@@ -78,6 +78,7 @@ import {
   describeWindow,
   nextWindowOpening,
   isStopMessage,
+  clientWroteRecently,
   type AutoDecision,
   type AutoThread,
 } from './server/autopilotRules.ts';
@@ -3471,7 +3472,21 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
       // Lei de CT: mensagem de venda só das 9h às 20h (seg a sáb), também com o clique da Dany.
       const sendWindow = windowFromSettings((await autopilotStore.read(day)).settings);
       const text = typeof body.text === 'string' ? body.text.trim() : '';
+      // Resposta a quem escreveu há até 2 h sai em qualquer horário (conversa iniciada pela cliente).
+      let replyNow = false;
       if (!isWithinSendingWindow(now, sendWindow)) {
+        const current = (await autopilotStore.read(day)).items[id];
+        if (current && current.kind === 'reply') {
+          if (current.phone.startsWith('fb:')) replyNow = true;
+          else {
+            const cfgTw = getTwilioConfig();
+            const fromClient = await listTwilioMessages({ From: current.phone, To: cfgTw.phoneNumber }, 20).catch(() => []);
+            const toClient = await listTwilioMessages({ From: cfgTw.phoneNumber, To: current.phone }, 20).catch(() => []);
+            replyNow = clientWroteRecently([...fromClient, ...toClient].map(toSmsMessageDto), now);
+          }
+        }
+      }
+      if (!replyNow && !isWithinSendingWindow(now, sendWindow)) {
         // Fora do horário: a Dany já confirmou; agenda para sair sozinho quando abrir o horário.
         if (!text) return res.status(400).json({ error: 'A mensagem está vazia.' });
         const blockedText = blockingSendIssue(text);

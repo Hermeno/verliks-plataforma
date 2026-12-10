@@ -233,3 +233,15 @@ test('agendado na aba Conversas para número sem conversa (1ª mensagem): sai à
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, phone);
 });
+
+test('cliente escreveu às 6h: a resposta automática sai na hora; seguimento continua esperando as 9h', async () => {
+  const t = { phone, optedOut: false, messages: [out('SM1', 'Hi Ann, $180.', '2026-12-09T20:00:00Z'), inn('SM2', 'Do you bring supplies?', '2026-12-10T11:00:00Z')] };
+  const { deps, store, sent, setClock } = setup([t], '2026-12-10T11:01:00Z'); // 6h01 em CT
+  await store.update('2026-12-10', (s) => {
+    s.settings.smsMode = 'auto_delay';
+  });
+  await runAutopilotTick(deps);
+  setClock('2026-12-10T11:04:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+});
