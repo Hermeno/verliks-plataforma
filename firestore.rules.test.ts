@@ -394,6 +394,31 @@ async function runTests() {
     await assertFails(setDoc(jobRef(attackerDb), validJob('attacker@gmail.com', paid)));
     console.log('OK: financeiro');
 
+    // Pagamento de Helper
+    const hpRef = (dbx: any, id = 'hp_1') => doc(dbx, 'workspaces', WORKSPACE_ID, 'helperPayments', id);
+    const validHp = (email: string, overrides: Record<string, unknown> = {}) => ({
+      workspaceId: WORKSPACE_ID, schemaVersion: 1, updatedByEmail: email, serverUpdatedAt: serverTimestamp(),
+      id: 'hp_1', helperId: null, helperName: 'TESTE Helper', workDateKey: '2026-12-10',
+      houses: ['TESTE Ana'], jobIds: ['fj_evt123'], amount: 120, tipAmount: 10, paymentMethod: 'zelle',
+      paidDateKey: '2026-12-10', notes: '', receiptNumber: 'R-20261210-01', status: 'pago', isTest: true,
+      createdByEmail: email, createdAt: '2026-12-10T18:00:00.000Z', updatedAt: '2026-12-10T18:00:00.000Z',
+      ...overrides,
+    });
+    await assertSucceeds(setDoc(hpRef(businessDb), validHp('danycleanenpro@gmail.com')));
+    await assertSucceeds(getDoc(hpRef(ownerDb)));
+    await assertSucceeds(setDoc(hpRef(ownerDb), validHp('wagnergoisoficial@gmail.com', { status: 'removido' })));
+    await assertFails(getDoc(hpRef(attackerDb)));
+    await assertFails(getDoc(hpRef(unauthDb)));
+    await assertFails(setDoc(hpRef(attackerDb), validHp('attacker@gmail.com')));
+    await assertFails(setDoc(hpRef(ownerDb), validHp('danycleanenpro@gmail.com')));
+    await assertFails(setDoc(hpRef(ownerDb), validHp('wagnergoisoficial@gmail.com', { amount: -1 })));
+    await assertFails(setDoc(hpRef(ownerDb), validHp('wagnergoisoficial@gmail.com', { paymentMethod: 'pix' })));
+    await assertFails(setDoc(hpRef(ownerDb), validHp('wagnergoisoficial@gmail.com', { helperName: '' })));
+    await assertFails(setDoc(hpRef(ownerDb), validHp('wagnergoisoficial@gmail.com', { extra: 1 })));
+    await assertFails(setDoc(hpRef(ownerDb, 'hp_2'), validHp('wagnergoisoficial@gmail.com')));
+    await assertFails(deleteDoc(hpRef(ownerDb)));
+    console.log('OK: pagamento de helper');
+
     assert.ok(true, 'All Firestore security rule assertions passed');
     console.log('Firestore rules emulator tests: ALL PASSED');
   } finally {

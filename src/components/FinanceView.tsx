@@ -13,7 +13,10 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
-import type { LeadQuoteRecord } from '../types/pricing';
+import type { LeadQuoteRecord, PotentialHelperRecord } from '../types/pricing';
+import type { HelperPayment } from '../utils/helperPayments';
+import { helperTotals } from '../utils/helperPayments';
+import { HelperPaymentsSection } from './HelperPaymentsSection';
 import type { GoogleCalendarEvent } from '../utils/googleCalendarApi';
 import {
   DayHouse,
@@ -42,6 +45,9 @@ interface FinanceViewProps {
   history: LeadQuoteRecord[];
   userEmail: string | null;
   onOpenAgenda: () => void;
+  helpers?: PotentialHelperRecord[];
+  helperPayments?: HelperPayment[];
+  onUpsertHelperPayment?: (p: HelperPayment) => void;
 }
 
 function dayLabel(dateKey: string, todayKey: string): string {
@@ -77,6 +83,9 @@ export function FinanceView({
   history,
   userEmail,
   onOpenAgenda,
+  helpers = [],
+  helperPayments = [],
+  onUpsertHelperPayment,
 }: FinanceViewProps) {
   const todayKey = todayFinanceKey();
   const [dateKey, setDateKey] = useState(todayKey);
@@ -366,8 +375,18 @@ export function FinanceView({
       {/* Semana e mês */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         {[
-          { label: 'Entrou na semana', sub: `De ${shortDate(summary.weekFrom)} até hoje (seg a dom)`, data: summary.week },
-          { label: 'Entrou no mês', sub: `De ${shortDate(summary.monthFrom)} até hoje`, data: summary.month },
+          {
+            label: 'Entrou na semana',
+            sub: `De ${shortDate(summary.weekFrom)} até hoje (seg a dom)`,
+            data: summary.week,
+            helpersPaid: helperTotals(helperPayments, summary.weekFrom, todayKey).total,
+          },
+          {
+            label: 'Entrou no mês',
+            sub: `De ${shortDate(summary.monthFrom)} até hoje`,
+            data: summary.month,
+            helpersPaid: helperTotals(helperPayments, summary.monthFrom, todayKey).total,
+          },
         ].map((p) => (
           <div
             key={p.label}
@@ -399,6 +418,12 @@ export function FinanceView({
                 {p.data.byMethod
                   .map((m) => `${paymentMethodLabel(m.method) || 'Sem forma'} ${formatDollars(m.amount)}`)
                   .join(' · ')}
+              </p>
+            )}
+            {p.helpersPaid > 0 && (
+              <p className="mt-2 text-xs">
+                <span className="text-white/70">Pago a Helpers </span>
+                <span className="font-semibold tabular-nums text-rose-300">−{formatDollars(p.helpersPaid)}</span>
               </p>
             )}
           </div>
@@ -659,6 +684,20 @@ export function FinanceView({
           "Entrou" soma o dinheiro recebido (serviço + gorjeta) no dia em que entrou. Casa limpa sem pagamento fica em "Falta receber".
         </p>
       </section>
+
+      {onUpsertHelperPayment && (
+        <HelperPaymentsSection
+          payments={helperPayments}
+          onUpsert={onUpsertHelperPayment}
+          helpers={helpers}
+          dayHouses={houses.filter((h) => h.done && h.job).map((h) => ({ id: h.job!.id, name: h.clientName }))}
+          dateKey={dateKey}
+          todayKey={todayKey}
+          weekFrom={summary.weekFrom}
+          monthFrom={summary.monthFrom}
+          userEmail={userEmail}
+        />
+      )}
     </div>
   );
 }

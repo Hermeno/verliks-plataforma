@@ -5,6 +5,7 @@ import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } fr
 import { auth, db, isAuthorizedFirebaseUser } from './firebaseClient';
 import { WORKSPACE_ID, ensureWorkspaceRoot } from './firestoreSync';
 import { FinanceJob, sanitizeFinanceJob } from './financeJobs';
+import { HelperPayment, sanitizeHelperPayment } from './helperPayments';
 
 const COLLECTION = 'financeJobs';
 export const FINANCE_SCHEMA_VERSION = 2;
@@ -66,6 +67,57 @@ export function subscribeFinanceJobs(
         .filter((j): j is FinanceJob => j !== null);
       onJobs(jobs);
     },
+    (error) => onError(error instanceof Error ? error : new Error(String(error)))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pagamentos de Helpers (etapa 3)
+
+const HELPER_PAYMENTS = 'helperPayments';
+
+export async function upsertHelperPaymentToFirestore(p: HelperPayment): Promise<void> {
+  const email = currentEmail();
+  await ensureWorkspaceRoot(email);
+  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, HELPER_PAYMENTS, p.id), {
+    workspaceId: WORKSPACE_ID,
+    schemaVersion: 1,
+    updatedByEmail: email,
+    serverUpdatedAt: serverTimestamp(),
+    id: p.id,
+    helperId: p.helperId,
+    helperName: p.helperName,
+    workDateKey: p.workDateKey,
+    houses: p.houses,
+    jobIds: p.jobIds,
+    amount: p.amount,
+    tipAmount: p.tipAmount,
+    paymentMethod: p.paymentMethod,
+    paidDateKey: p.paidDateKey,
+    notes: p.notes,
+    receiptNumber: p.receiptNumber,
+    status: p.status,
+    isTest: p.isTest,
+    createdByEmail: p.createdByEmail,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  });
+}
+
+export function subscribeHelperPayments(
+  onItems: (items: HelperPayment[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const q = query(
+    collection(db, 'workspaces', WORKSPACE_ID, HELPER_PAYMENTS),
+    where('workspaceId', '==', WORKSPACE_ID)
+  );
+  return onSnapshot(
+    q,
+    (snap) =>
+      onItems(
+        snap.docs.map((d) => sanitizeHelperPayment(d.data())).filter((p): p is HelperPayment => p !== null)
+      ),
     (error) => onError(error instanceof Error ? error : new Error(String(error)))
   );
 }

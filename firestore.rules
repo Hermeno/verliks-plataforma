@@ -441,6 +441,48 @@ service cloud.firestore {
         isNonEmptyString(data.updatedAt, 64);
     }
 
+    // Pagamento de Helper (etapa 3 do financeiro).
+    function isValidHelperPayment(data, workspaceId, paymentId) {
+      return data.keys().hasOnly([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'helperId', 'helperName', 'workDateKey', 'houses', 'jobIds',
+          'amount', 'tipAmount', 'paymentMethod', 'paidDateKey', 'notes',
+          'receiptNumber', 'status', 'isTest', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'helperName', 'workDateKey', 'amount', 'tipAmount', 'paymentMethod',
+          'paidDateKey', 'receiptNumber', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        data.schemaVersion is int &&
+        data.schemaVersion >= 1 &&
+        data.serverUpdatedAt == request.time &&
+        data.updatedByEmail is string &&
+        data.updatedByEmail == request.auth.token.email.lower() &&
+        data.id == paymentId &&
+        isOptionalString(data.get('helperId', null), 128) &&
+        isNonEmptyString(data.helperName, 200) &&
+        data.workDateKey is string &&
+        data.workDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        (data.get('houses', []) is list && data.get('houses', []).size() <= 20) &&
+        (data.get('jobIds', []) is list && data.get('jobIds', []).size() <= 20) &&
+        isNonNegNumber(data.amount) &&
+        data.amount <= 100000 &&
+        isNonNegNumber(data.tipAmount) &&
+        data.tipAmount <= 100000 &&
+        data.paymentMethod in ['dinheiro', 'zelle', 'venmo', 'cashapp', 'cartao', 'cheque', 'outro'] &&
+        data.paidDateKey is string &&
+        data.paidDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isOptionalString(data.get('notes', null), 1000) &&
+        isNonEmptyString(data.receiptNumber, 40) &&
+        data.status in ['pago', 'removido'] &&
+        (data.get('isTest', false) is bool) &&
+        isOptionalString(data.get('createdByEmail', null), 160) &&
+        isNonEmptyString(data.createdAt, 64) &&
+        isNonEmptyString(data.updatedAt, 64);
+    }
+
     function isValidSyncMeta(data, workspaceId) {
       return data.keys().hasAll([
           'workspaceId',
@@ -635,6 +677,18 @@ service cloud.firestore {
           isValidFinanceJob(incoming(), workspaceId, jobId) &&
           workspaceExists(workspaceId);
         // Nada é apagado: casa tirada fica com status "removida".
+        allow delete: if false;
+      }
+
+      match /helperPayments/{paymentId} {
+        allow get, list: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId);
+        allow create, update: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId) &&
+          isValidId(paymentId) &&
+          isValidHelperPayment(incoming(), workspaceId, paymentId) &&
+          workspaceExists(workspaceId);
+        // Nada é apagado: pagamento tirado fica com status "removido".
         allow delete: if false;
       }
 
