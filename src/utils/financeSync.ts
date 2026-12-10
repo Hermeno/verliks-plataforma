@@ -1,0 +1,65 @@
+// Nuvem (Firestore) do financeiro das casas. Só as contas autorizadas
+// (mesmas das regras do Firestore) leem e gravam. Nada é apagado: casa
+// tirada da lista fica com status "removida".
+import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { auth, db, isAuthorizedFirebaseUser } from './firebaseClient';
+import { WORKSPACE_ID, ensureWorkspaceRoot } from './firestoreSync';
+import { FinanceJob, sanitizeFinanceJob } from './financeJobs';
+
+const COLLECTION = 'financeJobs';
+export const FINANCE_SCHEMA_VERSION = 1;
+
+function currentEmail(): string {
+  const user = auth.currentUser;
+  if (!user || !isAuthorizedFirebaseUser(user) || !user.email) {
+    throw new Error('Entre com a conta Google autorizada para salvar na nuvem.');
+  }
+  return user.email.toLowerCase();
+}
+
+export async function upsertFinanceJobToFirestore(job: FinanceJob): Promise<void> {
+  const email = currentEmail();
+  await ensureWorkspaceRoot(email);
+  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, COLLECTION, job.id), {
+    workspaceId: WORKSPACE_ID,
+    schemaVersion: FINANCE_SCHEMA_VERSION,
+    updatedByEmail: email,
+    serverUpdatedAt: serverTimestamp(),
+    id: job.id,
+    dateKey: job.dateKey,
+    clientName: job.clientName,
+    city: job.city,
+    amount: job.amount,
+    status: job.status,
+    source: job.source,
+    calendarEventId: job.calendarEventId,
+    leadId: job.leadId,
+    timeLabel: job.timeLabel,
+    doneAt: job.doneAt,
+    doneByEmail: job.doneByEmail,
+    notes: job.notes,
+    isTest: job.isTest,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+  });
+}
+
+export function subscribeFinanceJobs(
+  onJobs: (jobs: FinanceJob[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const q = query(
+    collection(db, 'workspaces', WORKSPACE_ID, COLLECTION),
+    where('workspaceId', '==', WORKSPACE_ID)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const jobs = snap.docs
+        .map((d) => sanitizeFinanceJob(d.data()))
+        .filter((j): j is FinanceJob => j !== null);
+      onJobs(jobs);
+    },
+    (error) => onError(error instanceof Error ? error : new Error(String(error)))
+  );
+}

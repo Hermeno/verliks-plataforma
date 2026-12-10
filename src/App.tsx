@@ -9,6 +9,7 @@ import {
 import {
   AlertTriangle,
   BarChart3,
+  Wallet,
   Bell,
   Moon,
   Sun,
@@ -98,6 +99,8 @@ import {
 } from './utils/negotiationEngine';
 import { apiFetch, setOnUnauthorizedHandler } from './utils/apiClient';
 import { useTema } from './hooks/useTema';
+import { useFinanceJobs } from './hooks/useFinanceJobs';
+import { FinanceView } from './components/FinanceView';
 import {
   buildBackupPayload,
   isBackupOverdue,
@@ -180,6 +183,7 @@ type ActiveTab =
   | 'negociacao'
   | 'agenda'
   | 'painel'
+  | 'financeiro'
   | 'conversas'
   | 'configuracoes';
 
@@ -196,6 +200,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculadora');
   const { tema, alternarTema } = useTema();
+  const finance = useFinanceJobs(authStatus.authenticated);
   // Aba que a Negociação abre: 'ajudantes' quando vem do botão da Agenda.
   const [negotiationStartTab, setNegotiationStartTab] =
     useState<NegotiationSubTab>('hoje');
@@ -1830,6 +1835,10 @@ export default function App() {
       title: 'Conversas',
       subtitle: 'SMS e Messenger das clientes, resposta sugerida pelo Claude e envio só com o seu clique.',
     },
+    financeiro: {
+      title: 'Financeiro',
+      subtitle: 'Casas do dia, baixa de casa limpa e quanto entrou no dia, na semana e no mês.',
+    },
     painel: {
       title: 'Painel e Histórico',
       subtitle: 'Desempenho comercial, conversões e lista completa de leads.',
@@ -1885,6 +1894,13 @@ export default function App() {
       onSelect: () => runWithSettingsGuard(() => setActiveTab('conversas')),
     },
     {
+      id: 'financeiro',
+      label: 'Financeiro',
+      mobileLabel: 'Caixa',
+      icon: Wallet,
+      onSelect: () => runWithSettingsGuard(() => setActiveTab('financeiro')),
+    },
+    {
       id: 'painel',
       label: 'Painel e Histórico',
       mobileLabel: 'Painel',
@@ -1905,7 +1921,7 @@ export default function App() {
   // Grupos do menu lateral (só organização visual).
   const navGroups: Array<{ label: string; ids: ActiveTab[] }> = [
     { label: 'Vendas', ids: ['calculadora', 'negociacao', 'conversas'] },
-    { label: 'Operação', ids: ['agenda', 'painel'] },
+    { label: 'Operação', ids: ['agenda', 'financeiro', 'painel'] },
     { label: 'Sistema', ids: ['configuracoes'] },
   ];
   const unreadTotal = smsInbox.totalUnread + messengerInbox.totalUnread;
@@ -2600,6 +2616,24 @@ export default function App() {
           </ErrorBoundary>
         )}
 
+        {activeTab === 'financeiro' && (
+          <ErrorBoundary
+            scopeLabel="o Financeiro"
+            onResetScope={() => setActiveTab('calculadora')}
+          >
+            <FinanceView
+              jobs={finance.jobs}
+              onUpsertJob={finance.upsertJob}
+              cloud={finance.cloud}
+              calendarConnected={Boolean(calendarToken)}
+              events={calendarEvents}
+              history={history}
+              userEmail={authStatus.userEmail}
+              onOpenAgenda={() => setActiveTab('agenda')}
+            />
+          </ErrorBoundary>
+        )}
+
         {activeTab === 'painel' && (
           <ErrorBoundary
             scopeLabel="o Painel e Histórico"
@@ -2640,7 +2674,7 @@ export default function App() {
           aria-label="Navegação móvel"
           className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-6 h-[68px] max-w-xl mx-auto px-1">
+          <div className="grid grid-cols-7 h-[68px] max-w-2xl mx-auto px-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -2657,7 +2691,7 @@ export default function App() {
                   }`}
                 >
                   <span
-                    className={`relative inline-flex items-center justify-center w-12 h-7 rounded-full transition-colors ${
+                    className={`relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors ${
                       isActive ? 'bg-[#DDF0F3]' : ''
                     }`}
                   >

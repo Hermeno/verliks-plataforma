@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const PROJECT_ID = 'gen-lang-client-0389558667';
 const WORKSPACE_ID = 'dany_clean_pro';
@@ -344,6 +344,47 @@ async function runTests() {
         basePricing
       )
     );
+
+    // Financeiro das casas
+    const jobId = 'fj_evt123';
+    const jobRef = (dbx: any, id = jobId) => doc(dbx, 'workspaces', WORKSPACE_ID, 'financeJobs', id);
+    const validJob = (email: string, overrides: Record<string, unknown> = {}) => ({
+      workspaceId: WORKSPACE_ID,
+      schemaVersion: 1,
+      updatedByEmail: email,
+      serverUpdatedAt: serverTimestamp(),
+      id: jobId,
+      dateKey: '2026-12-10',
+      clientName: 'TESTE Cliente',
+      city: 'Stamford',
+      amount: 190,
+      status: 'limpa',
+      source: 'agenda',
+      calendarEventId: 'evt123',
+      leadId: null,
+      timeLabel: '09:00',
+      doneAt: '2026-12-10T15:00:00.000Z',
+      doneByEmail: email,
+      notes: '',
+      isTest: true,
+      createdAt: '2026-12-10T15:00:00.000Z',
+      updatedAt: '2026-12-10T15:00:00.000Z',
+      ...overrides,
+    });
+    await assertSucceeds(setDoc(jobRef(businessDb), validJob('danycleanenpro@gmail.com')));
+    await assertSucceeds(getDoc(jobRef(ownerDb)));
+    await assertSucceeds(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { status: 'pendente', doneAt: null })));
+    await assertFails(getDoc(jobRef(attackerDb)));
+    await assertFails(getDoc(jobRef(unauthDb)));
+    await assertFails(getDoc(jobRef(unverifiedSpoofDb)));
+    await assertFails(setDoc(jobRef(attackerDb), validJob('attacker@gmail.com')));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('danycleanenpro@gmail.com')));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { amount: -5 })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { status: 'pago' })));
+    await assertFails(setDoc(jobRef(ownerDb), validJob('wagnergoisoficial@gmail.com', { extra: 'x' })));
+    await assertFails(setDoc(jobRef(ownerDb, 'fj_outro'), validJob('wagnergoisoficial@gmail.com')));
+    await assertFails(deleteDoc(jobRef(ownerDb)));
+    console.log('OK: financeiro');
 
     assert.ok(true, 'All Firestore security rule assertions passed');
     console.log('Firestore rules emulator tests: ALL PASSED');

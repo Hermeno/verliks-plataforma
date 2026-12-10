@@ -389,6 +389,46 @@ service cloud.firestore {
         isOptionalString(data.sourceLeadId, 128);
     }
 
+    // Financeiro das casas (etapa 1): uma casa por documento.
+    function isValidFinanceJob(data, workspaceId, jobId) {
+      return data.keys().hasOnly([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'dateKey', 'clientName', 'city', 'amount', 'status', 'source',
+          'calendarEventId', 'leadId', 'timeLabel', 'doneAt', 'doneByEmail',
+          'notes', 'isTest', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'dateKey', 'clientName', 'amount', 'status', 'source',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        data.schemaVersion is int &&
+        data.schemaVersion >= 1 &&
+        data.serverUpdatedAt == request.time &&
+        data.updatedByEmail is string &&
+        data.updatedByEmail == request.auth.token.email.lower() &&
+        data.id == jobId &&
+        data.dateKey is string &&
+        data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isBoundedString(data.clientName, 200) &&
+        isOptionalString(data.get('city', null), 120) &&
+        (data.amount is int || data.amount is float) &&
+        data.amount >= 0 &&
+        data.amount <= 100000 &&
+        data.status in ['pendente', 'limpa', 'removida'] &&
+        data.source in ['agenda', 'manual'] &&
+        isOptionalString(data.get('calendarEventId', null), 256) &&
+        isOptionalString(data.get('leadId', null), 128) &&
+        isOptionalString(data.get('timeLabel', null), 20) &&
+        isOptionalString(data.get('doneAt', null), 64) &&
+        isOptionalString(data.get('doneByEmail', null), 160) &&
+        isOptionalString(data.get('notes', null), 1000) &&
+        (data.get('isTest', false) is bool) &&
+        isNonEmptyString(data.createdAt, 64) &&
+        isNonEmptyString(data.updatedAt, 64);
+    }
+
     function isValidSyncMeta(data, workspaceId) {
       return data.keys().hasAll([
           'workspaceId',
@@ -572,6 +612,18 @@ service cloud.firestore {
           isValidWorkspaceId(workspaceId) &&
           isValidId(helperId) &&
           workspaceExists(workspaceId);
+      }
+
+      match /financeJobs/{jobId} {
+        allow get, list: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId);
+        allow create, update: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId) &&
+          isValidId(jobId) &&
+          isValidFinanceJob(incoming(), workspaceId, jobId) &&
+          workspaceExists(workspaceId);
+        // Nada é apagado: casa tirada fica com status "removida".
+        allow delete: if false;
       }
 
       match /meta/{metaId} {
