@@ -99,7 +99,7 @@ import {
 } from './utils/negotiationEngine';
 import { apiFetch, setOnUnauthorizedHandler } from './utils/apiClient';
 import { useTema } from './hooks/useTema';
-import { useFinanceJobs, useHelperPayments } from './hooks/useFinanceJobs';
+import { useCashEntries, useFinanceJobs, useHelperPayments } from './hooks/useFinanceJobs';
 import { FinanceView } from './components/FinanceView';
 import {
   buildBackupPayload,
@@ -202,6 +202,7 @@ export default function App() {
   const { tema, alternarTema } = useTema();
   const finance = useFinanceJobs(authStatus.authenticated);
   const helperPay = useHelperPayments(authStatus.authenticated);
+  const cashBook = useCashEntries(authStatus.authenticated);
   // Aba que a Negociação abre: 'ajudantes' quando vem do botão da Agenda.
   const [negotiationStartTab, setNegotiationStartTab] =
     useState<NegotiationSubTab>('hoje');
@@ -2634,6 +2635,8 @@ export default function App() {
               helpers={helpers}
               helperPayments={helperPay.payments}
               onUpsertHelperPayment={helperPay.upsertPayment}
+              cashEntries={cashBook.entries}
+              onUpsertCashEntry={cashBook.upsertEntry}
             />
           </ErrorBoundary>
         )}

@@ -4,6 +4,9 @@ import { useCloudRecords } from './useCloudRecords';
 import { HELPER_PAYMENTS_STORAGE_KEY, HelperPayment, sanitizeHelperPayment } from '../utils/helperPayments';
 import { subscribeHelperPayments, upsertHelperPaymentToFirestore } from '../utils/financeSync';
 
+import { CASH_ENTRIES_STORAGE_KEY, CashEntry, sanitizeCashEntry } from '../utils/cashEntries';
+import { subscribeCashEntries, upsertCashEntryToFirestore } from '../utils/financeSync';
+
 export type { FinanceCloudState } from './useCloudRecords';
 
 /** Casas do financeiro (etapas 1 e 2). */
@@ -30,4 +33,17 @@ export function useHelperPayments(enabled: boolean) {
     label: 'Pagamento de Helper',
   });
   return { payments: items, upsertPayment: upsert, cloud };
+}
+
+/** Lançamentos avulsos: despesas e entradas extras (etapa 4). */
+export function useCashEntries(enabled: boolean) {
+  const { items, upsert, cloud } = useCloudRecords<CashEntry>(enabled, {
+    storageKey: CASH_ENTRIES_STORAGE_KEY,
+    pendingKey: 'dcp_lancamentos_pendentes_v1',
+    sanitize: sanitizeCashEntry,
+    subscribe: subscribeCashEntries,
+    upsert: upsertCashEntryToFirestore,
+    label: 'Lançamento',
+  });
+  return { entries: items, upsertEntry: upsert, cloud };
 }

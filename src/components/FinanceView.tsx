@@ -17,6 +17,8 @@ import type { LeadQuoteRecord, PotentialHelperRecord } from '../types/pricing';
 import type { HelperPayment } from '../utils/helperPayments';
 import { helperTotals } from '../utils/helperPayments';
 import { HelperPaymentsSection } from './HelperPaymentsSection';
+import { CashFlowSection } from './CashFlowSection';
+import type { CashEntry } from '../utils/cashEntries';
 import type { GoogleCalendarEvent } from '../utils/googleCalendarApi';
 import {
   DayHouse,
@@ -48,6 +50,8 @@ interface FinanceViewProps {
   helpers?: PotentialHelperRecord[];
   helperPayments?: HelperPayment[];
   onUpsertHelperPayment?: (p: HelperPayment) => void;
+  cashEntries?: CashEntry[];
+  onUpsertCashEntry?: (e: CashEntry) => void;
 }
 
 function dayLabel(dateKey: string, todayKey: string): string {
@@ -86,6 +90,8 @@ export function FinanceView({
   helpers = [],
   helperPayments = [],
   onUpsertHelperPayment,
+  cashEntries = [],
+  onUpsertCashEntry,
 }: FinanceViewProps) {
   const todayKey = todayFinanceKey();
   const [dateKey, setDateKey] = useState(todayKey);
@@ -691,6 +697,20 @@ export function FinanceView({
           onUpsert={onUpsertHelperPayment}
           helpers={helpers}
           dayHouses={houses.filter((h) => h.done && h.job).map((h) => ({ id: h.job!.id, name: h.clientName }))}
+          dateKey={dateKey}
+          todayKey={todayKey}
+          weekFrom={summary.weekFrom}
+          monthFrom={summary.monthFrom}
+          userEmail={userEmail}
+        />
+      )}
+
+      {onUpsertCashEntry && (
+        <CashFlowSection
+          jobs={jobs}
+          helperPayments={helperPayments}
+          entries={cashEntries}
+          onUpsert={onUpsertCashEntry}
           dateKey={dateKey}
           todayKey={todayKey}
           weekFrom={summary.weekFrom}

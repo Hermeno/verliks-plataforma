@@ -419,6 +419,33 @@ async function runTests() {
     await assertFails(deleteDoc(hpRef(ownerDb)));
     console.log('OK: pagamento de helper');
 
+    // Lançamentos avulsos (despesas e entradas extras)
+    const cxRef = (dbx: any, id = 'cx_1') => doc(dbx, 'workspaces', WORKSPACE_ID, 'cashEntries', id);
+    const validCx = (email: string, overrides: Record<string, unknown> = {}) => ({
+      workspaceId: WORKSPACE_ID, schemaVersion: 1, updatedByEmail: email, serverUpdatedAt: serverTimestamp(),
+      id: 'cx_1', kind: 'saida', dateKey: '2026-12-10', description: 'TESTE produtos', category: 'produtos',
+      amount: 45.5, paymentMethod: 'cartao', notes: '', status: 'ativo', isTest: true,
+      createdByEmail: email, createdAt: '2026-12-10T18:00:00.000Z', updatedAt: '2026-12-10T18:00:00.000Z',
+      ...overrides,
+    });
+    await assertSucceeds(setDoc(cxRef(businessDb), validCx('danycleanenpro@gmail.com')));
+    await assertSucceeds(getDoc(cxRef(ownerDb)));
+    await assertSucceeds(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { status: 'removido' })));
+    await assertSucceeds(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { kind: 'entrada', category: 'servico_extra', paymentMethod: null })));
+    await assertFails(getDoc(cxRef(attackerDb)));
+    await assertFails(getDoc(cxRef(unauthDb)));
+    await assertFails(setDoc(cxRef(attackerDb), validCx('attacker@gmail.com')));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('danycleanenpro@gmail.com')));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { amount: -1 })));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { kind: 'emprestimo' })));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { category: 'cassino' })));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { paymentMethod: 'pix' })));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { description: '' })));
+    await assertFails(setDoc(cxRef(ownerDb), validCx('wagnergoisoficial@gmail.com', { extra: 1 })));
+    await assertFails(setDoc(cxRef(ownerDb, 'cx_2'), validCx('wagnergoisoficial@gmail.com')));
+    await assertFails(deleteDoc(cxRef(ownerDb)));
+    console.log('OK: lançamentos');
+
     assert.ok(true, 'All Firestore security rule assertions passed');
     console.log('Firestore rules emulator tests: ALL PASSED');
   } finally {

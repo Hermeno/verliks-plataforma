@@ -6,6 +6,7 @@ import { auth, db, isAuthorizedFirebaseUser } from './firebaseClient';
 import { WORKSPACE_ID, ensureWorkspaceRoot } from './firestoreSync';
 import { FinanceJob, sanitizeFinanceJob } from './financeJobs';
 import { HelperPayment, sanitizeHelperPayment } from './helperPayments';
+import { CashEntry, sanitizeCashEntry } from './cashEntries';
 
 const COLLECTION = 'financeJobs';
 export const FINANCE_SCHEMA_VERSION = 2;
@@ -118,6 +119,51 @@ export function subscribeHelperPayments(
       onItems(
         snap.docs.map((d) => sanitizeHelperPayment(d.data())).filter((p): p is HelperPayment => p !== null)
       ),
+    (error) => onError(error instanceof Error ? error : new Error(String(error)))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lançamentos avulsos: despesas e entradas extras (etapa 4)
+
+const CASH_ENTRIES = 'cashEntries';
+
+export async function upsertCashEntryToFirestore(e: CashEntry): Promise<void> {
+  const email = currentEmail();
+  await ensureWorkspaceRoot(email);
+  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, CASH_ENTRIES, e.id), {
+    workspaceId: WORKSPACE_ID,
+    schemaVersion: 1,
+    updatedByEmail: email,
+    serverUpdatedAt: serverTimestamp(),
+    id: e.id,
+    kind: e.kind,
+    dateKey: e.dateKey,
+    description: e.description,
+    category: e.category,
+    amount: e.amount,
+    paymentMethod: e.paymentMethod,
+    notes: e.notes,
+    status: e.status,
+    isTest: e.isTest,
+    createdByEmail: e.createdByEmail,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+  });
+}
+
+export function subscribeCashEntries(
+  onItems: (items: CashEntry[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const q = query(
+    collection(db, 'workspaces', WORKSPACE_ID, CASH_ENTRIES),
+    where('workspaceId', '==', WORKSPACE_ID)
+  );
+  return onSnapshot(
+    q,
+    (snap) =>
+      onItems(snap.docs.map((d) => sanitizeCashEntry(d.data())).filter((e): e is CashEntry => e !== null)),
     (error) => onError(error instanceof Error ? error : new Error(String(error)))
   );
 }

@@ -442,6 +442,40 @@ service cloud.firestore {
     }
 
     // Pagamento de Helper (etapa 3 do financeiro).
+    function isValidCashEntry(data, workspaceId, entryId) {
+      return data.keys().hasOnly([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'kind', 'dateKey', 'description', 'category', 'amount',
+          'paymentMethod', 'notes', 'status', 'isTest', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
+          'id', 'kind', 'dateKey', 'description', 'category', 'amount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        data.schemaVersion is int &&
+        data.schemaVersion >= 1 &&
+        data.serverUpdatedAt == request.time &&
+        data.updatedByEmail is string &&
+        data.updatedByEmail == request.auth.token.email.lower() &&
+        data.id == entryId &&
+        data.kind in ['saida', 'entrada'] &&
+        data.dateKey is string &&
+        data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isNonEmptyString(data.description, 200) &&
+        data.category in ['produtos', 'gasolina', 'equipamento', 'anuncios', 'comida', 'estacionamento', 'servico_extra', 'outro'] &&
+        isNonNegNumber(data.amount) &&
+        data.amount <= 100000 &&
+        (data.get('paymentMethod', null) == null ||
+          data.get('paymentMethod', null) in ['dinheiro', 'zelle', 'venmo', 'cashapp', 'cartao', 'cheque', 'outro']) &&
+        isOptionalString(data.get('notes', null), 1000) &&
+        data.status in ['ativo', 'removido'] &&
+        (data.get('isTest', false) is bool) &&
+        isOptionalString(data.get('createdByEmail', null), 160) &&
+        isNonEmptyString(data.createdAt, 64) &&
+        isNonEmptyString(data.updatedAt, 64);
+    }
+
     function isValidHelperPayment(data, workspaceId, paymentId) {
       return data.keys().hasOnly([
           'workspaceId', 'schemaVersion', 'updatedByEmail', 'serverUpdatedAt',
@@ -677,6 +711,18 @@ service cloud.firestore {
           isValidFinanceJob(incoming(), workspaceId, jobId) &&
           workspaceExists(workspaceId);
         // Nada é apagado: casa tirada fica com status "removida".
+        allow delete: if false;
+      }
+
+      match /cashEntries/{entryId} {
+        allow get, list: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId);
+        allow create, update: if isAuthorizedUser() &&
+          isValidWorkspaceId(workspaceId) &&
+          isValidId(entryId) &&
+          isValidCashEntry(incoming(), workspaceId, entryId) &&
+          workspaceExists(workspaceId);
+        // Nada é apagado: lançamento tirado fica com status "removido".
         allow delete: if false;
       }
 
