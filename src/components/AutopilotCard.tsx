@@ -125,6 +125,8 @@ function timeLabel(iso: string | null): string {
 interface AutopilotCardProps {
   enabled: boolean;
   onOpenSmsConversation: (phone: string) => void;
+  /** Só informa (para o número no menu): quantas esperam você e se está pausado. */
+  onSummary?: (summary: { openCount: number; paused: boolean }) => void;
 }
 
 /**
@@ -132,7 +134,7 @@ interface AutopilotCardProps {
  * seguimentos; aqui a Dany confere e envia com 1 clique, passa para ela mesma
  * ("Eu assumo") ou descarta. "Pausar tudo" para o motor na hora.
  */
-export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation }) => {
+export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation, onSummary }) => {
   const [state, setState] = useState<AutopilotStateDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -236,6 +238,16 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [enabled, state, runTick]);
+
+  useEffect(() => {
+    if (!state || !onSummary) return;
+    onSummary({
+      openCount: (state.items || []).filter(
+        (i) => i.status === 'draft' || i.status === 'needs_dany' || i.status === 'sending'
+      ).length,
+      paused: Boolean(state.settings?.paused),
+    });
+  }, [state, onSummary]);
 
   const saveSettings = async (patch: Partial<AutopilotSettings>) => {
     setBusy('settings');

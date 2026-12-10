@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Bot,
 } from 'lucide-react';
 import {
   INITIAL_LEAD_STATE,
@@ -187,6 +188,7 @@ type ActiveTab =
   | 'painel'
   | 'financeiro'
   | 'conversas'
+  | 'atendimento'
   | 'configuracoes';
 
 export default function App() {
@@ -510,6 +512,8 @@ export default function App() {
       setActiveTab('conversas');
     });
   };
+  // Resumo do cartão Atendimento automático (só para o número discreto no menu).
+  const [autopilotSummary, setAutopilotSummary] = useState<{ openCount: number; paused: boolean } | null>(null);
   const handleOpenAutopilotConversation = (phone: string) => {
     runWithSettingsGuard(() => {
       if (phone.startsWith('fb:')) {
@@ -1849,6 +1853,10 @@ export default function App() {
       title: 'Painel e Histórico',
       subtitle: 'Desempenho comercial, conversões e lista completa de leads.',
     },
+    atendimento: {
+      title: 'Atendimento automático',
+      subtitle: 'Modo automático, horário, e-mail, Messenger, ligação da IA e respostas esperando você.',
+    },
     configuracoes: {
       title: 'Configurações',
       subtitle: 'Tabela de preços, extras, cidades atendidas e backup.',
@@ -1914,6 +1922,15 @@ export default function App() {
       onSelect: () => runWithSettingsGuard(() => setActiveTab('painel')),
     },
     {
+      id: 'atendimento',
+      label: 'Automático',
+      mobileLabel: 'Auto',
+      icon: Bot,
+      badgeCount: autopilotSummary?.openCount,
+      statusLabel: autopilotSummary?.paused ? 'Pausado' : undefined,
+      onSelect: () => runWithSettingsGuard(() => setActiveTab('atendimento')),
+    },
+    {
       id: 'configuracoes',
       label: 'Configurações',
       mobileLabel: 'Ajustes',
@@ -1928,7 +1945,7 @@ export default function App() {
   const navGroups: Array<{ label: string; ids: ActiveTab[] }> = [
     { label: 'Vendas', ids: ['calculadora', 'negociacao', 'conversas'] },
     { label: 'Operação', ids: ['agenda', 'financeiro', 'painel'] },
-    { label: 'Sistema', ids: ['configuracoes'] },
+    { label: 'Sistema', ids: ['atendimento', 'configuracoes'] },
   ];
   const unreadTotal = smsInbox.totalUnread + messengerInbox.totalUnread;
   const todayRaw = new Date().toLocaleDateString('pt-BR', {
@@ -2050,8 +2067,8 @@ export default function App() {
                           </span>
                         )}
                         {item.statusLabel && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 shrink-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${item.statusLabel === 'Pausado' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${item.statusLabel === 'Pausado' ? 'bg-amber-400' : 'bg-emerald-400'}`} />
                             {item.statusLabel}
                           </span>
                         )}
@@ -2248,13 +2265,6 @@ export default function App() {
               <PlatformStats items={platformStats} />
             </div>
             <div className="calc-easy space-y-6 sm:space-y-7">
-            <CalcCard tone="petroleo">
-            <AutopilotCard
-              enabled={authStatus.authenticated}
-              onOpenSmsConversation={handleOpenAutopilotConversation}
-            />
-            </CalcCard>
-
             <CalcCard tone="verde">
             <FollowUpsTodayCard
               leads={history}
@@ -2523,6 +2533,26 @@ export default function App() {
           </ErrorBoundary>
         )}
 
+        {/* Atendimento automático: só aparece pelo item do menu. Continua montado
+            (escondido) na Calculadora para manter a mesma rodada de 2 min de antes. */}
+        {(activeTab === 'atendimento' || activeTab === 'calculadora') && (
+          <div className={activeTab === 'atendimento' ? '' : 'hidden'}>
+            <ErrorBoundary
+              scopeLabel="o Atendimento automático"
+              onResetScope={() => setActiveTab('calculadora')}
+            >
+              <div className="calc-easy">
+                <CalcCard tone="petroleo">
+                  <AutopilotCard
+                    enabled={authStatus.authenticated}
+                    onOpenSmsConversation={handleOpenAutopilotConversation}
+                    onSummary={setAutopilotSummary}
+                  />
+                </CalcCard>
+              </div>
+            </ErrorBoundary>
+          </div>
+        )}
         {activeTab === 'negociacao' && (
           <ErrorBoundary
             scopeLabel="o módulo de Negociação"
@@ -2700,7 +2730,7 @@ export default function App() {
           aria-label="Navegação móvel"
           className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-7 h-[68px] max-w-2xl mx-auto px-0.5">
+          <div className="grid grid-cols-8 h-[68px] max-w-2xl mx-auto px-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
