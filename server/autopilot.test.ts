@@ -1,4 +1,4 @@
-// Rodar: node --test server/autopilot.test.ts
+// Rodar: node --test server/autopilot.test.ts (inclui e-mail quando o SMS não chega)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runAutopilotTick, type AutopilotDeps } from './autopilot.ts';
