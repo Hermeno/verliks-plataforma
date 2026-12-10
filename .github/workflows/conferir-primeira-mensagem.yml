@@ -1,0 +1,18 @@
+# Confere se server/generated/firstQuote.js (a 1ª mensagem que o servidor monta
+# com o app fechado) está igual ao código da calculadora em src/.
+# Se falhar: rode `npm run build:first-quote` e faça commit do arquivo gerado.
+name: Conferir 1ª mensagem do servidor
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: node --test server/firstQuoteServer.test.ts server/autopilotFirst.test.ts server/autopilot.test.ts

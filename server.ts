@@ -63,6 +63,8 @@ import {
 import { createPromotionsStore } from './server/promotionsStore.ts';
 import { runAutopilotTick, type AutopilotDeps, type DraftResult } from './server/autopilot.ts';
 import { applyFirstOffers, sanitizeFirstOffers, withOptOutNotice } from './server/autopilotFirst.ts';
+import { prepareServerFirstMessages } from './server/firstQuoteServer.ts';
+import { buildServerFirstOffers, upgradeServerConfig } from './server/generated/firstQuote.js';
 import { buildEmailFromSms, emailFooterProblem, FIRST_EMAIL_SUBJECT } from './server/emailRules.ts';
 import { getVapiStatus, placeVapiCall, removeVapiKey, saveVapiKey } from './server/vapiCaller.ts';
 import {
@@ -3788,43 +3790,177 @@ app.post('/api/autopilot/context', requireApiAuth, async (req, res) => {
   }
 });
 
-// Lead novo -> item "1ª mensagem" no cartão (o app monta o texto com os preços e
-// promoções das Configurações). Só prepara; o envio é sempre com o clique da Dany.
-app.post('/api/autopilot/new-leads', requireApiAuth, async (req, res) => {
+// Lead novo -> item "1ª mensagem" no cartão. Vem do app (que monta o texto com
+// os preços e promoções das Configurações) OU do próprio servidor, com o app
+// fechado (server/firstQuoteServer.ts, mesmo código da calculadora). O envio é
+// da rodada do atendimento automático, com as travas de sempre.
+async function applyFirstOfferList(raw: unknown): Promise<{ created: number; createdLeadIds: string[]; skipped: string | Record<string, string> }> {
   const ownerPhones = new Set(getLeadAlertConfig(normalizeUsPhone).phones);
   const offers = sanitizeFirstOffers(
-    (req.body || {}).leads,
+    raw,
     (v) => normalizeUsPhone(v),
     (phone) => isTestPhone(phone) || ownerPhones.has(phone)
   );
-  if (offers.length === 0) return res.json({ ok: true, created: 0 });
+  if (offers.length === 0) return { created: 0, createdLeadIds: [], skipped: {} };
   const now = new Date();
   const day = autopilotDay(now);
+  // Guarda o e-mail de todo lead com telefone (para o e-mail automático quando o SMS não chega).
+  const withBoth = offers.filter((o) => o.phone && o.email);
+  if (withBoth.length > 0) {
+    await autopilotStore.update(day, (s) => {
+      for (const o of withBoth) rememberLeadEmail(s, o.phone, o.email);
+    });
+  }
+  const current = await autopilotStore.read(day);
+  if (current.settings.smsMode === 'off' || current.settings.paused) {
+    return { created: 0, createdLeadIds: [], skipped: 'motor desligado ou pausado' };
+  }
+  const pending = offers.filter((o) => !current.firstDone[o.leadId]);
+  if (pending.length === 0) return { created: 0, createdLeadIds: [], skipped: {} };
+  // Qualquer SMS já trocado com o número (de qualquer data) = não é 1ª mensagem.
+  const threads = await loadSmsThreads(true);
+  const contacted = new Set(threads.filter((t) => t.messages.length > 0).map((t) => t.phone));
+  const { result } = await autopilotStore.update(day, (s) => {
+    const before = new Set(Object.keys(s.firstDone));
+    const r = applyFirstOffers(s, pending, contacted, now);
+    return { ...r, createdLeadIds: Object.keys(s.firstDone).filter((id) => !before.has(id)) };
+  });
+  if (result.created > 0) console.log(`Atendimento automático: ${result.created} 1ª(s) mensagem(ns) de lead novo prontas`);
+  return { created: result.created, createdLeadIds: result.createdLeadIds, skipped: result.skipped };
+}
+
+app.post('/api/autopilot/new-leads', requireApiAuth, async (req, res) => {
   try {
-    // Guarda o e-mail de todo lead com telefone (para o e-mail automático quando o SMS não chega).
-    const withBoth = offers.filter((o) => o.phone && o.email);
-    if (withBoth.length > 0) {
-      await autopilotStore.update(day, (s) => {
-        for (const o of withBoth) rememberLeadEmail(s, o.phone, o.email);
-      });
-    }
-    const current = await autopilotStore.read(day);
-    if (current.settings.smsMode === 'off' || current.settings.paused) {
-      return res.json({ ok: true, created: 0, skipped: 'motor desligado ou pausado' });
-    }
-    const pending = offers.filter((o) => !current.firstDone[o.leadId]);
-    if (pending.length === 0) return res.json({ ok: true, created: 0 });
-    // Qualquer SMS já trocado com o número (de qualquer data) = não é 1ª mensagem.
-    const threads = await loadSmsThreads(true);
-    const contacted = new Set(threads.filter((t) => t.messages.length > 0).map((t) => t.phone));
-    const { result } = await autopilotStore.update(day, (s) => applyFirstOffers(s, pending, contacted, now));
-    if (result.created > 0) console.log(`Atendimento automático: ${result.created} 1ª(s) mensagem(ns) de lead novo prontas para aprovar`);
-    return res.json({ ok: true, ...result });
+    const { created, skipped } = await applyFirstOfferList((req.body || {}).leads);
+    return res.json(typeof skipped === 'string' ? { ok: true, created, skipped } : { ok: true, created, skipped });
   } catch (err) {
     console.error('Atendimento automático: erro ao preparar 1ª mensagem:', err);
     return res.status(500).json({ error: 'Não consegui preparar a 1ª mensagem.' });
   }
 });
+
+// ---------- 1ª mensagem montada pelo SERVIDOR (app fechado) ----------
+// Cópia das Configurações da calculadora: o app manda quando abre/muda.
+// Firestore serverOnly/quoteConfig (o navegador não lê nem grava direto).
+let quoteConfigCache: { at: number; config: unknown | null; updatedAt: string | null } | null = null;
+
+async function loadQuoteConfig(): Promise<{ config: unknown | null; updatedAt: string | null }> {
+  if (quoteConfigCache && Date.now() - quoteConfigCache.at < 60_000) return quoteConfigCache;
+  const db = getServerFirestore();
+  let config: unknown | null = quoteConfigCache?.config ?? null;
+  let updatedAt: string | null = quoteConfigCache?.updatedAt ?? null;
+  if (db) {
+    try {
+      const doc = await db.collection('serverOnly').doc('quoteConfig').get();
+      if (doc.exists) {
+        const data = (doc.data() || {}) as Record<string, unknown>;
+        config = typeof data.json === 'string' ? JSON.parse(data.json) : null;
+        updatedAt = typeof data.updatedAt === 'string' ? data.updatedAt : null;
+      }
+    } catch (err) {
+      console.warn('1ª mensagem (servidor): não li as Configurações:', err instanceof Error ? err.message : err);
+    }
+  }
+  quoteConfigCache = { at: Date.now(), config, updatedAt };
+  return quoteConfigCache;
+}
+
+app.post('/api/autopilot/quote-config', requireApiAuth, async (req: AuthenticatedRequest, res) => {
+  const config = upgradeServerConfig((req.body || {}).config);
+  if (!config) return res.status(400).json({ error: 'Configurações inválidas.' });
+  const json = JSON.stringify(config);
+  if (json.length > 400_000) return res.status(413).json({ error: 'Configurações grandes demais.' });
+  const updatedAt = new Date().toISOString();
+  const db = getServerFirestore();
+  try {
+    if (db) {
+      await db.collection('serverOnly').doc('quoteConfig').set({
+        json,
+        updatedAt,
+        updatedBy: req.authenticatedUser?.email || null,
+      });
+    }
+    quoteConfigCache = { at: Date.now(), config, updatedAt };
+    return res.json({ ok: true, updatedAt });
+  } catch (err) {
+    console.error('1ª mensagem (servidor): erro ao salvar Configurações:', err);
+    return res.status(500).json({ error: 'Não consegui guardar as Configurações.' });
+  }
+});
+
+app.get('/api/autopilot/quote-config', requireApiAuth, async (_req, res) => {
+  const { config, updatedAt } = await loadQuoteConfig();
+  return res.json({ ok: true, saved: Boolean(config), updatedAt });
+});
+
+// Agenda Google (vaga para propor) lida pelo servidor, guardada 5 min.
+let quoteCalendarCache: { at: number; events: unknown[] | null } | null = null;
+
+async function loadQuoteCalendarEvents(): Promise<unknown[] | null> {
+  if (quoteCalendarCache && Date.now() - quoteCalendarCache.at < 5 * 60_000) return quoteCalendarCache.events;
+  let events: unknown[] | null = null;
+  try {
+    const token = await getCalendarAccessToken();
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const params = new URLSearchParams({
+      singleEvents: 'true',
+      orderBy: 'startTime',
+      timeMin: start.toISOString(),
+      timeMax: new Date(start.getTime() + 45 * 86_400_000).toISOString(),
+      maxResults: '250',
+    });
+    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`, {
+      headers: { Authorization: `Bearer ${token.accessToken}` },
+    });
+    if (r.ok) {
+      const data = (await r.json()) as { items?: Array<{ status?: string }> };
+      events = (data.items || []).filter((e) => e.status !== 'cancelled');
+    } else {
+      console.warn(`1ª mensagem (servidor): agenda respondeu ${r.status}; vai só com os dias fixos.`);
+    }
+  } catch (err) {
+    console.warn('1ª mensagem (servidor): agenda fora; vai só com os dias fixos.', err instanceof Error ? err.message : err);
+  }
+  quoteCalendarCache = { at: Date.now(), events };
+  return events;
+}
+
+let lastQuoteConfigWarnAt = 0;
+
+async function prepareFirstMessagesOnServer(leads: FacebookLeadDto[]) {
+  return prepareServerFirstMessages(leads, {
+    buildOffers: async (fresh) => {
+      const { config } = await loadQuoteConfig();
+      if (!config) {
+        if (Date.now() - lastQuoteConfigWarnAt > 60 * 60_000) {
+          lastQuoteConfigWarnAt = Date.now();
+          console.warn('1ª mensagem (servidor): abra a calculadora uma vez para mandar as Configurações.');
+        }
+        return { offers: [], problem: 'configurações da calculadora ainda não chegaram ao servidor' };
+      }
+      const [{ promotions }, events] = await Promise.all([promotionsStore.load(), loadQuoteCalendarEvents()]);
+      const out = buildServerFirstOffers({ leads: fresh, config, promotions, calendarEvents: events, now: Date.now() });
+      return { offers: out.offers, problem: out.problem };
+    },
+    respondedLeadIds: async () => {
+      const map = await leadResponseStore.load();
+      return new Set(Object.entries(map).filter(([, e]) => e?.respondedAt).map(([id]) => id));
+    },
+    applyOffers: async (offers) => {
+      const r = await applyFirstOfferList(offers);
+      return { createdLeadIds: r.createdLeadIds, skipped: typeof r.skipped === 'string' ? r.skipped : '' };
+    },
+    alertOwners: async (text) => {
+      const twilioCfg = getTwilioConfig();
+      const phones = getLeadAlertConfig(normalizeUsPhone).phones.filter((p) => p !== twilioCfg.phoneNumber);
+      for (const phone of phones) await sendOwnerAlertSms(phone, text);
+    },
+    isTestLead: (l) => l.id.startsWith('teste-') || isTestPhone(normalizeUsPhone(l.phone)),
+    now: () => Date.now(),
+    log: (msg) => console.log(msg),
+  });
+}
 
 app.post('/api/lead-alerts/check', async (req, res) => {
   const alertCfg = getLeadAlertConfig(normalizeUsPhone);
@@ -3861,6 +3997,11 @@ app.post('/api/lead-alerts/check', async (req, res) => {
         const site = await loadSiteLeads({ days: 1 }).catch(() => ({ leads: [] as FacebookLeadDto[] }));
         const all = [...leads, ...site.leads];
         await registerLeadArrivals(all);
+        // App fechado: o servidor já deixa a 1ª mensagem pronta (a rodada do
+        // atendimento automático envia, com as travas de horário).
+        await prepareFirstMessagesOnServer(all).catch((err) =>
+          console.error('1ª mensagem (servidor): erro:', err instanceof Error ? err.message : err)
+        );
         return all;
       },
     });

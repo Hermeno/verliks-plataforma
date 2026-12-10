@@ -36,7 +36,7 @@ import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './uti
 import { FollowUpsTodayCard } from './components/FollowUpsTodayCard';
 import { AutopilotCard } from './components/AutopilotCard';
 import { useAutopilotContextSync } from './utils/autopilotContext';
-import { useAutopilotNewLeadsSync } from './utils/autopilotNewLeads';
+import { useAutopilotNewLeadsSync, useQuoteConfigSync } from './utils/autopilotNewLeads';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
 import {
@@ -935,6 +935,7 @@ export default function App() {
   );
   useAutopilotContextSync(authStatus.authenticated, history, config, autopilotCalendar);
   useAutopilotNewLeadsSync(authStatus.authenticated, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
+  useQuoteConfigSync(authStatus.authenticated, config);
 
   // "Recados para o Claude": Manhã e Tarde de cada dia (Não pode / Pode /
   // Pode até N casas), guardados na agenda Google.

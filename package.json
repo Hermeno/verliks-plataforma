@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:rules": "firebase emulators:exec --only firestore \"npx tsx firestore.rules.test.ts\""
+    "test:rules": "firebase emulators:exec --only firestore \"npx tsx firestore.rules.test.ts\"",
+    "build:first-quote": "node scripts/build-first-quote.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
