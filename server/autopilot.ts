@@ -15,6 +15,7 @@ import {
   isWithinSendingWindow,
   nextWindowOpening,
   windowFromSettings,
+  windowForKind,
   clientWroteRecently,
   smsFailedWithoutReply,
   sendBlockReason,
@@ -352,7 +353,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     }
     const fresh = await deps.store.read(day);
     const since = fresh.autoFirstSince || now.toISOString();
-    const win = windowFromSettings(settings);
+    const win = windowForKind('first', settings);
     const inWindow = isWithinSendingWindow(now, win);
     const firsts = Object.values(fresh.items).filter((i) => i.kind === 'first' && i.status === 'draft' && i.createdAt >= since);
     let emailsNow = 0;
@@ -435,7 +436,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
       const latestSid = thread ? [...thread.messages].sort((a, b) => a.at.localeCompare(b.at)).pop()?.sid : '';
       const block = sendBlockReason({
         now,
-        window: windowFromSettings(fresh.settings),
+        window: windowForKind(item.kind, fresh.settings),
         paused: fresh.settings.paused || (!item.scheduledBy && fresh.settings.smsMode !== 'auto_delay'),
         sentTodayToContact: fresh.stats.perContact[item.phone] || 0,
         sentTodayTotal: fresh.stats.autoSent,
@@ -452,7 +453,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
       });
       if (block) {
         result.autoBlocked += 1;
-        const outOfHours = !isWithinSendingWindow(now, windowFromSettings(fresh.settings));
+        const outOfHours = !isWithinSendingWindow(now, windowForKind(item.kind, fresh.settings));
         await deps.store.update(day, (s) => {
           const it = s.items[item.id];
           if (!it || it.status !== 'draft') return;

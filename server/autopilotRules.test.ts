@@ -176,3 +176,12 @@ test('clientWroteRecently: só quando a última mensagem é dela e tem até 2 h'
   assert.equal(clientWroteRecently([{ direction: 'in', at: '2026-12-10T08:30:00Z' }], now), false);
   assert.equal(clientWroteRecently([{ direction: 'in', at: '2026-12-10T10:00:00Z' }, { direction: 'out', at: '2026-12-10T10:30:00Z' }], now), false);
 });
+
+test('Janela da 1ª resposta: 7h no mínimo, seguimento nunca antes das 9h', async () => {
+  const { firstMessageWindow, windowForKind } = await import('./autopilotRules.ts');
+  assert.equal(firstMessageWindow({ firstStartHour: 5 }).startHour, 7);
+  assert.equal(firstMessageWindow({ firstStartHour: 7 }).startHour, 7);
+  assert.equal(firstMessageWindow({}).startHour, 9);
+  assert.equal(windowForKind('followup', { firstStartHour: 7 }).startHour, 9);
+  assert.equal(windowForKind('first', { firstStartHour: 8, windowEndHour: 20 }).endHour, 20);
+});

@@ -161,6 +161,30 @@ export function localHourAndDay(date: Date, timeZone: string): { hour: number; m
 export const LEGAL_START_HOUR = 9;
 export const LEGAL_END_HOUR = 20;
 
+/**
+ * 1ª mensagem de RESPOSTA ao pedido de orçamento (a cliente preencheu o formulário):
+ * o dono pode abrir mais cedo, até 7h (decisão do Wagner, 2026-12-10). CT 42-284 exclui
+ * resposta a pedido do consumidor; o piso federal (TCPA) é 8h. Seguimentos e promoções: 9h.
+ */
+export const FIRST_REPLY_MIN_HOUR = 7;
+
+export function firstMessageWindow(s: {
+  firstStartHour?: number;
+  windowStartHour?: number;
+  windowEndHour?: number;
+  sendOnSunday?: boolean;
+}): SendingWindow {
+  const base = windowFromSettings(s);
+  const wanted = Math.round(Number(s.firstStartHour) || base.startHour);
+  const start = Math.min(Math.max(wanted, FIRST_REPLY_MIN_HOUR), base.endHour - 1);
+  return { ...base, startHour: start };
+}
+
+/** Janela certa para o tipo de mensagem: 1ª resposta ao formulário pode abrir mais cedo. */
+export function windowForKind(kind: string, s: Parameters<typeof firstMessageWindow>[0]): SendingWindow {
+  return kind === 'first' ? firstMessageWindow(s) : windowFromSettings(s);
+}
+
 /** Janela das Configurações do cartão, sempre dentro do limite da lei. */
 export function windowFromSettings(s: { windowStartHour?: number; windowEndHour?: number; sendOnSunday?: boolean }): SendingWindow {
   const start = Math.min(Math.max(Math.round(Number(s.windowStartHour) || LEGAL_START_HOUR), LEGAL_START_HOUR), LEGAL_END_HOUR - 1);

@@ -77,6 +77,7 @@ import {
   buildConversationTurns,
   isWithinSendingWindow,
   windowFromSettings,
+  windowForKind,
   describeWindow,
   nextWindowOpening,
   isStopMessage,
@@ -3476,6 +3477,7 @@ app.get('/api/autopilot/state', requireApiAuth, async (_req, res) => {
       stoppedCount: Object.keys(state.stopped).length,
       takeover: state.takeover,
       withinWindow: isWithinSendingWindow(now, windowFromSettings(state.settings)),
+      withinFirstWindow: isWithinSendingWindow(now, windowForKind('first', state.settings)),
       windowLabel: describeWindow(windowFromSettings(state.settings)),
       problem: autopilotCanRun(),
       contextUpdatedAt: ctx.updatedAt,
@@ -3522,7 +3524,9 @@ app.post('/api/autopilot/items/:id', requireApiAuth, async (req: AuthenticatedRe
         return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa.' });
       }
       // Lei de CT: mensagem de venda só das 9h às 20h (seg a sáb), também com o clique da Dany.
-      const sendWindow = windowFromSettings((await autopilotStore.read(day)).settings);
+      const stateNow = await autopilotStore.read(day);
+      // 1ª resposta ao formulário pode abrir mais cedo (hora escolhida no cartão); o resto segue 9h.
+      const sendWindow = windowForKind(stateNow.items[id]?.kind || '', stateNow.settings);
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       // Resposta a quem escreveu há até 2 h sai em qualquer horário (conversa iniciada pela cliente).
       let replyNow = false;

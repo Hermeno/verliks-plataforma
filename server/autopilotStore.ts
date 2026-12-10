@@ -26,6 +26,8 @@ export interface AutopilotSettings {
   messengerEnabled: boolean;
   /** Horário de envio (CT): de 9h a 20h é o máximo da lei; pode ser mais curto. */
   windowStartHour: number;
+  /** Hora em que a 1ª resposta ao formulário pode sair (7 a 12; padrão 9). */
+  firstStartHour: number;
   windowEndHour: number;
   sendOnSunday: boolean;
   /** Quando a cliente pede ligação, a IA (Vapi) liga sozinha (só no modo automático e no horário). */
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
   emailFooterAddress: '',
   messengerEnabled: false,
   windowStartHour: 9,
+  firstStartHour: 9,
   windowEndHour: 20,
   sendOnSunday: false,
   autoCallOnRequest: false,
@@ -82,6 +85,9 @@ export interface AutopilotItem {
   email?: string;
   /** Quando o e-mail saiu (ISO). */
   emailSentAt?: string;
+  /** Prova do pedido: quando o lead preencheu o formulário (ISO) e de onde veio. */
+  leadCreatedAt?: string;
+  leadSource?: string;
   /** Ligação da IA (Vapi): id e quando. */
   /** A Dany clicou fora do horário: sai sozinho quando abrir o horário (quem confirmou). */
   scheduledBy?: string;
@@ -233,6 +239,7 @@ export function sanitizeSettings(raw: unknown, base: AutopilotSettings = DEFAULT
     emailFooterAddress:
       typeof r.emailFooterAddress === 'string' ? r.emailFooterAddress.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) : base.emailFooterAddress,
     windowStartHour: num(r.windowStartHour, base.windowStartHour, 9, 19),
+    firstStartHour: num(r.firstStartHour, base.firstStartHour ?? 9, 7, 12),
     windowEndHour: num(r.windowEndHour, base.windowEndHour, 10, 20),
     sendOnSunday: typeof r.sendOnSunday === 'boolean' ? r.sendOnSunday : base.sendOnSunday,
     messengerEnabled: typeof r.messengerEnabled === 'boolean' ? r.messengerEnabled : base.messengerEnabled,

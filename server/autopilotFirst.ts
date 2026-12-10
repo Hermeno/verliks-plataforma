@@ -29,6 +29,8 @@ export interface FirstMessageOffer {
   textPt: string;
   /** Aviso para a Dany (ex.: "o formulário não trouxe quartos/banheiros"). */
   warning: string;
+  /** De onde veio o pedido (ex.: 'Facebook · formulário "Quote"'). */
+  source: string;
 }
 
 /** 1ª mensagem para um número sempre termina com o aviso de STOP. */
@@ -76,6 +78,7 @@ export function sanitizeFirstOffers(
       textEn: withOptOutNotice(textEn),
       textPt: str(e.textPt, 1500),
       warning: str(e.warning, 200),
+      source: str(e.source, 160) || 'formulário',
     });
   }
   return out;
@@ -154,6 +157,8 @@ export function applyFirstOffers(
       draftPt: offer.textPt,
       leadName: offer.leadName,
       email: offer.email,
+      leadCreatedAt: offer.createdAt,
+      leadSource: offer.source || 'formulário',
       // 1ª mensagem NUNCA sai sozinha: sempre o clique da Dany.
       sendAfter: null,
       autoBlockedReason: '',

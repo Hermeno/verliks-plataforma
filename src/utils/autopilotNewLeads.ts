@@ -29,6 +29,8 @@ export interface NewLeadOffer {
   textEn: string;
   textPt: string;
   warning: string;
+  /** Prova do pedido de orçamento: origem e formulário. */
+  source: string;
 }
 
 function originFor(lead: FacebookLead): LeadOrigin {
@@ -79,6 +81,14 @@ export function buildNewLeadOffers(
         textEn: buildFirstSmsDraft(quote.english, true),
         textPt: quote.portuguese,
         warning: quote.missingHouseSize ? 'o formulário não trouxe quartos/banheiros, confira o preço' : '',
+        source: [
+          lead.originLabel || originFor(lead),
+          lead.formName ? `formulário "${lead.formName}"` : '',
+          lead.adName ? `anúncio "${lead.adName}"` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 160),
       });
     } catch {
       // Lead com dado quebrado: fica para a Dany abrir pela lista de leads.

@@ -416,3 +416,21 @@ test('Lead novo: SMS automático desligado = só e-mail; lead antigo e quem pedi
   assert.equal(s.items['first-c'].status, 'draft');
   assert.equal(s.items['first-c'].scheduledBy, undefined);
 });
+
+test('1ª resposta ao formulário com início às 7h: sai às 7h; seguimento continua 9h', async () => {
+  // 6h50 em CT (11:50 UTC), quinta-feira.
+  const { deps, store, sent, setClock } = setup([], '2026-12-10T11:50:00Z');
+  await store.update('2026-12-10', (s) => {
+    s.settings.autoFirstSms = true;
+    s.settings.autoFirstEmail = false;
+    s.settings.firstStartHour = 7;
+    s.autoFirstSince = '2026-12-10T07:00:00Z';
+    s.items['first-d'] = firstItem('first-d', phone, '', '2026-12-10T11:45:00Z');
+  });
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 0);
+  assert.equal((await store.read('2026-12-10')).items['first-d'].sendAfter, '2026-12-10T12:00:00.000Z');
+  setClock('2026-12-10T12:01:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(sent.length, 1);
+});

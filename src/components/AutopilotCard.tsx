@@ -28,6 +28,7 @@ interface AutopilotSettings {
   emailFooterAddress: string;
   messengerEnabled: boolean;
   windowStartHour: number;
+  firstStartHour?: number;
   windowEndHour: number;
   sendOnSunday: boolean;
   autoCallOnRequest: boolean;
@@ -54,6 +55,8 @@ interface AutopilotItem {
   leadName: string;
   email?: string;
   emailSentAt?: string;
+  leadCreatedAt?: string;
+  leadSource?: string;
   callId?: string;
   callAt?: string;
   sendAfter: string | null;
@@ -72,6 +75,7 @@ interface AutopilotStateDto {
   lastTickAt: string | null;
   lastTickSummary: string;
   withinWindow: boolean;
+  withinFirstWindow?: boolean;
   windowLabel?: string;
   problem: string;
   contextUpdatedAt: string | null;
@@ -417,7 +421,28 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 </option>
               ))}
             </select>
-            <span className="text-xs text-slate-500">(1ª mensagem, seguimento e ligação; lei de CT: 9h às 20h no máximo. Resposta a quem escreveu sai a qualquer hora.)</span>
+            <span className="text-xs text-slate-500">(seguimento, promoção e ligação; lei de CT: 9h às 20h no máximo. Resposta a quem escreveu sai a qualquer hora.)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-slate-700">1ª resposta a quem pediu orçamento no formulário, a partir das:</span>
+            <select
+              id="autopilotFirstStart"
+              value={settings.firstStartHour ?? 9}
+              disabled={busy === 'settings'}
+              onChange={(e) => saveSettings({ firstStartHour: Number(e.target.value) })}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {[7, 8, 9, 10].map((h) => (
+                <option key={h} value={h}>
+                  {h}h
+                </option>
+              ))}
+            </select>
+            {(settings.firstStartHour ?? 9) < 9 && (
+              <span className="text-xs text-amber-700">
+                Antes das 9h é decisão do dono: a regra de CT é 9h e o mínimo federal é 8h. Vale só para a 1ª resposta ao pedido; seguimentos continuam a partir das 9h.
+              </span>
+            )}
           </label>
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
@@ -650,7 +675,8 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
           const emailReady = Boolean(gmail.status?.connected && settings?.emailFooterAddress);
           // Resposta a quem escreveu há pouco (até 2 h) sai na hora, mesmo fora do horário (o servidor confere).
           const recentReply = item.kind === 'reply' && Date.now() - Date.parse(item.createdAt) < 2 * 60 * 60_000;
-          const smsBlockedByHour = Boolean(state && !state.withinWindow) && !recentReply;
+          const openNow = item.kind === 'first' ? state?.withinFirstWindow ?? state?.withinWindow : state?.withinWindow;
+          const smsBlockedByHour = Boolean(state && !openNow) && !recentReply;
           const canEmail = isDraft && item.kind === 'first' && Boolean(item.email) && !item.emailSentAt;
           return (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 space-y-2 shadow-sm">
@@ -662,6 +688,11 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 <span className="text-xs text-slate-500">{timeLabel(item.createdAt)}</span>
               </div>
               {item.reasons.length > 0 && <p className="text-sm text-slate-700">Motivo: {item.reasons.join('; ')}.</p>}
+              {item.kind === 'first' && item.leadCreatedAt && (
+                <p className="text-xs text-slate-500">
+                  Pediu orçamento: {item.leadSource || 'formulário'}, {new Date(item.leadCreatedAt).toLocaleString('pt-BR', { timeZone: 'America/New_York', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (horário de CT)
+                </p>
+              )}
               {item.clientText && (
                 <div className="text-sm bg-slate-50 rounded-lg p-2">
                   <p className="text-slate-800">“{item.clientText}”</p>
@@ -740,7 +771,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                     >
                       <Send className="w-4 h-4" />{' '}
                       {smsBlockedByHour
-                        ? `${item.scheduledBy ? 'Reagendar' : 'Agendar'} para as ${settings?.windowStartHour ?? 9}h`
+                        ? `${item.scheduledBy ? 'Reagendar' : 'Agendar'} para as ${item.kind === 'first' ? settings?.firstStartHour ?? 9 : settings?.windowStartHour ?? 9}h`
                         : 'Enviar'}
                     </button>
                   ))}
