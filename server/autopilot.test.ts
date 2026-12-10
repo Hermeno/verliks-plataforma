@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runAutopilotTick, type AutopilotDeps } from './autopilot.ts';
-import { createAutopilotStore } from './autopilotStore.ts';
+import { createAutopilotStore, emptyState, knownEmailFor, rememberLeadEmail } from './autopilotStore.ts';
 import type { AutoThread } from './autopilotRules.ts';
 
 function setup(threads: AutoThread[], at: string) {
@@ -258,6 +258,7 @@ test('SMS não chegou (30006) e o lead tem e-mail: manda o mesmo texto por e-mai
   };
   await store.update('2026-12-10', (s) => {
     s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+    s.emailOnFailSince = '2026-12-10T15:00:00Z';
   });
   await runAutopilotTick(deps);
   await runAutopilotTick(deps);
@@ -279,4 +280,59 @@ test('SMS falhou mas a cliente respondeu depois, ou sem rodapé: não manda e-ma
   await runAutopilotTick(deps); // sem endereço do rodapé
   assert.equal(n, 0);
   void store;
+});
+
+test('SMS que falhou ANTES desta versão ligar (já tratado na mão): não manda e-mail de novo', async () => {
+  const failedOut = { sid: 'SM1', direction: 'out' as const, body: 'Hi Andrew!', at: '2026-12-10T15:05:00Z', status: 'undelivered', errorCode: 30006 };
+  const { deps, store, setClock } = setup([{ phone, optedOut: false, messages: [failedOut] }], '2026-12-10T18:00:00Z');
+  let n = 0;
+  deps.emailFor = async () => 'andrew@example.com';
+  deps.sendEmail = async () => {
+    n += 1;
+    return { id: 'g' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+  });
+  await runAutopilotTick(deps);
+  setClock('2026-12-10T18:10:00Z');
+  await runAutopilotTick(deps);
+  assert.equal(n, 0);
+  assert.equal((await store.read('2026-12-10')).emailOnFailSince, '2026-12-10T18:00:00.000Z');
+});
+
+test('Já foi e-mail pelo botão do cartão depois da falha: o automático não repete', async () => {
+  const failedOut = { sid: 'SM1', direction: 'out' as const, body: 'Hi Andrew!', at: '2026-12-10T15:05:00Z', status: 'undelivered', errorCode: 30006 };
+  const { deps, store } = setup([{ phone, optedOut: false, messages: [failedOut] }], '2026-12-10T16:30:00Z');
+  let n = 0;
+  deps.emailFor = async () => 'andrew@example.com';
+  deps.sendEmail = async () => {
+    n += 1;
+    return { id: 'g' };
+  };
+  await store.update('2026-12-10', (s) => {
+    s.settings.emailFooterAddress = '16 Greenbow, Waterbury, CT 06708';
+    s.emailOnFailSince = '2026-12-10T15:00:00Z';
+    s.items['first-1'] = {
+      id: 'first-1', phone: '2035550111', kind: 'first', status: 'sent', reasons: [], clientText: '', clientTextPt: '', basedOnSid: '',
+      followUpStep: null, draftEn: 'x', draftPt: '', leadName: 'Andrew', email: 'andrew@example.com', emailSentAt: '2026-12-10T16:16:00Z',
+      sendAfter: null, autoBlockedReason: '', sentBy: 'Dany', sentSid: '', error: '', createdAt: '2026-12-10T15:00:00Z', updatedAt: '2026-12-10T16:16:00Z',
+    };
+  });
+  await runAutopilotTick(deps);
+  assert.equal(n, 0);
+});
+
+test('E-mail do lead: acha pelo mapa guardado e pelos itens, em qualquer formato do número', () => {
+  const s = emptyState('2026-12-10');
+  assert.equal(knownEmailFor(s, '+12032268523'), '');
+  s.items['first-x'] = {
+    id: 'first-x', phone: '(203) 226-8523', kind: 'first', status: 'sent', reasons: [], clientText: '', clientTextPt: '', basedOnSid: '',
+    followUpStep: null, draftEn: 'x', draftPt: '', leadName: 'Andrew', email: 'ALewis@Example.com', sendAfter: null, autoBlockedReason: '',
+    sentBy: 'Dany', sentSid: '', error: '', createdAt: '2026-12-10T15:00:00Z', updatedAt: '2026-12-10T15:00:00Z',
+  };
+  assert.equal(knownEmailFor(s, '+12032268523'), 'alewis@example.com');
+  assert.equal(rememberLeadEmail(s, '+1 203 226 8523', 'new@example.com'), true);
+  assert.equal(knownEmailFor(s, '2032268523'), 'new@example.com');
+  assert.equal(rememberLeadEmail(s, '+12032268523', 'not-an-email'), false);
 });

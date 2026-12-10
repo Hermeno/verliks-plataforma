@@ -21,6 +21,7 @@ import {
   type AutoThread,
 } from './autopilotRules.ts';
 import {
+  phoneKey,
   type AutopilotItem,
   type AutopilotState,
   type AutopilotStore,
@@ -426,13 +427,22 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
 
   // ---------- 2b) SMS não chegou: manda o mesmo texto por e-mail (uma vez por lead) ----------
   if (settings.autoEmailOnSmsFail && deps.sendEmail && deps.emailFor && !emailFooterProblem(settings.emailFooterAddress)) {
+    // Primeira rodada desta versão: marca "a partir de agora". SMS que falhou antes já foi tratado na mão.
+    if (!state.emailOnFailSince) {
+      await deps.store.update(day, (s) => {
+        if (!s.emailOnFailSince) s.emailOnFailSince = now.toISOString();
+      });
+    }
     const fresh = await deps.store.read(day);
+    const since = Date.parse(fresh.emailOnFailSince || now.toISOString());
     let sentNow = 0;
     for (const thread of threads) {
       if (sentNow >= MAX_FAIL_EMAILS_PER_TICK) break;
       if (thread.phone.startsWith('fb:') || thread.optedOut || fresh.stopped[thread.phone]) continue;
       const failed = smsFailedWithoutReply(thread.messages, now);
-      if (!failed) continue;
+      if (!failed || Date.parse(failed.at) < since) continue;
+      // Já foi e-mail para esse número por outro caminho (botão "Enviar e-mail" do cartão).
+      if (Object.values(fresh.items).some((i) => i.emailSentAt && phoneKey(i.phone) === phoneKey(thread.phone) && i.emailSentAt >= failed.at)) continue;
       const mark = fresh.emailedOnFail[thread.phone] || '';
       if (mark && !mark.startsWith('falhou:')) continue;
       if (mark.startsWith('falhou:') && now.getTime() - Date.parse(mark.slice(7)) < FAIL_EMAIL_RETRY_MS) continue;

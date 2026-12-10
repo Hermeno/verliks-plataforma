@@ -116,6 +116,10 @@ export interface AutopilotState {
   firstDone: Record<string, string>;
   /** E-mail automático porque o SMS não chegou (telefone -> ISO, ou "falhou:ISO"). */
   emailedOnFail: Record<string, string>;
+  /** E-mail de cada lead pelo telefone (+1...), guardado a cada sincronização (sobrevive à limpeza dos itens). */
+  leadEmails: Record<string, string>;
+  /** E-mail automático só vale para SMS que falhou depois disso (ISO). Antes: já tratado na mão. */
+  emailOnFailSince: string | null;
   items: Record<string, AutopilotItem>;
   stats: AutopilotStats;
   lastTickAt: string | null;
@@ -138,6 +142,39 @@ export interface AutopilotContext {
 
 export const MAX_ITEMS = 150;
 export const MAX_CONTEXT_LEADS = 300;
+export const MAX_LEAD_EMAILS = 500;
+
+/** Últimos 10 dígitos (EUA): "+1 (203) 226-8523" e "2032268523" viram o mesmo. */
+export function phoneKey(phone: string): string {
+  const d = (phone || '').replace(/\D/g, '');
+  return d.length >= 10 ? d.slice(-10) : '';
+}
+
+/** Guarda telefone -> e-mail (o mais novo fica por último; corta os mais velhos). */
+export function rememberLeadEmail(state: AutopilotState, phone: string, email: string): boolean {
+  const key = phoneKey(phone);
+  const clean = (email || '').trim().toLowerCase();
+  if (!key || !/^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(clean)) return false;
+  if (state.leadEmails[key] === clean) return false;
+  delete state.leadEmails[key];
+  state.leadEmails[key] = clean;
+  const keys = Object.keys(state.leadEmails);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_LEAD_EMAILS))) delete state.leadEmails[k];
+  return true;
+}
+
+/** E-mail conhecido para o telefone: mapa guardado, depois qualquer item (de qualquer status) do mesmo número. */
+export function knownEmailFor(state: AutopilotState, phone: string): string {
+  const key = phoneKey(phone);
+  if (!key) return '';
+  const valid = (e: unknown) => typeof e === 'string' && /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(e.trim());
+  const fromMap = state.leadEmails[key];
+  if (valid(fromMap)) return fromMap.trim().toLowerCase();
+  const items = Object.values(state.items)
+    .filter((i) => phoneKey(i.phone) === key && valid(i.email))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  return items[0] ? (items[0].email || '').trim().toLowerCase() : '';
+}
 
 export function emptyStats(day: string): AutopilotStats {
   return { day, autoSent: 0, perContact: {}, drafted: 0, handoffs: 0, callRequests: 0, stops: 0 };
@@ -152,6 +189,8 @@ export function emptyState(day: string): AutopilotState {
     emailStopped: {},
     firstDone: {},
     emailedOnFail: {},
+    leadEmails: {},
+    emailOnFailSince: null,
     items: {},
     stats: emptyStats(day),
     lastTickAt: null,
@@ -207,6 +246,8 @@ export function normalizeState(raw: unknown, day: string): AutopilotState {
   state.firstDone = asStringMap(r.firstDone);
   state.emailStopped = asStringMap(r.emailStopped);
   state.emailedOnFail = asStringMap(r.emailedOnFail);
+  state.leadEmails = asStringMap(r.leadEmails);
+  state.emailOnFailSince = typeof r.emailOnFailSince === 'string' && !Number.isNaN(Date.parse(r.emailOnFailSince)) ? r.emailOnFailSince : null;
   const items = asRecord(r.items);
   for (const [id, item] of Object.entries(items)) {
     const it = asRecord(item);

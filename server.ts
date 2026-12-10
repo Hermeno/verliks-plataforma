@@ -88,6 +88,8 @@ import {
   createAutopilotStore,
   sanitizeSettings as sanitizeAutopilotSettings,
   MAX_CONTEXT_LEADS,
+  knownEmailFor,
+  rememberLeadEmail,
   type AutopilotContext,
   type LeadContextEntry,
   type AutopilotItem,
@@ -3378,8 +3380,15 @@ function buildAutopilotDeps(): AutopilotDeps {
       const ctx = await getAutopilotContext();
       const fromCtx = ctx.leads[phone]?.body?.leadEmail;
       if (typeof fromCtx === 'string' && isValidEmail(fromCtx)) return fromCtx.toLowerCase();
-      const fromItem = Object.values(state.items).find((i) => i.phone === phone && i.email && isValidEmail(i.email));
-      return fromItem?.email ? fromItem.email.toLowerCase() : '';
+      const known = knownEmailFor(state, phone);
+      if (known && isValidEmail(known)) return known;
+      // Contexto do app por qualquer formato do número (últimos 10 dígitos).
+      const digits = phone.replace(/\D/g, '').slice(-10);
+      for (const [p, entry] of Object.entries(ctx.leads)) {
+        const e = entry?.body?.leadEmail;
+        if (p.replace(/\D/g, '').slice(-10) === digits && typeof e === 'string' && isValidEmail(e)) return e.toLowerCase();
+      }
+      return '';
     },
     sendEmail: async (to, smsText, footer) => {
       const status = await getGmailStatus();
@@ -3772,6 +3781,13 @@ app.post('/api/autopilot/new-leads', requireApiAuth, async (req, res) => {
   const now = new Date();
   const day = autopilotDay(now);
   try {
+    // Guarda o e-mail de todo lead com telefone (para o e-mail automático quando o SMS não chega).
+    const withBoth = offers.filter((o) => o.phone && o.email);
+    if (withBoth.length > 0) {
+      await autopilotStore.update(day, (s) => {
+        for (const o of withBoth) rememberLeadEmail(s, o.phone, o.email);
+      });
+    }
     const current = await autopilotStore.read(day);
     if (current.settings.smsMode === 'off' || current.settings.paused) {
       return res.json({ ok: true, created: 0, skipped: 'motor desligado ou pausado' });
