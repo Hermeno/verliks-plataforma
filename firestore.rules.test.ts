@@ -162,6 +162,36 @@ async function runTests() {
     );
 
     console.log('OK: atualização válida');
+
+    // Conta do Herminio: lê e grava como as outras da lista; sem e-mail confirmado, não.
+    const herminioDb = testEnv
+      .authenticatedContext('uid-herminio', {
+        email: 'hmacamo@estudantes.unisced.edu.mz',
+        email_verified: true,
+      })
+      .firestore();
+    await assertSucceeds(
+      getDoc(doc(herminioDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_1732610000000_ab12c'))
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(herminioDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_herminio_1'),
+        validLeadPayload({
+          id: 'lead_herminio_1',
+          updatedByEmail: 'hmacamo@estudantes.unisced.edu.mz',
+        })
+      )
+    );
+    const herminioUnverifiedDb = testEnv
+      .authenticatedContext('uid-herminio-2', {
+        email: 'hmacamo@estudantes.unisced.edu.mz',
+        email_verified: false,
+      })
+      .firestore();
+    await assertFails(
+      getDoc(doc(herminioUnverifiedDb, 'workspaces', WORKSPACE_ID, 'leads', 'lead_1732610000000_ab12c'))
+    );
+    console.log('OK: conta do Herminio');
     // Lote de 10 leads (o app grava em lotes de até 10)
     const batch = writeBatch(ownerDb);
     for (let i = 0; i < 10; i++) {

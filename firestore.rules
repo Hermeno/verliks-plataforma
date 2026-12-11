@@ -27,7 +27,8 @@ service cloud.firestore {
         request.auth.token.email.size() <= 160 &&
         request.auth.token.email.lower() in [
           'wagnergoisoficial@gmail.com',
-          'danycleanenpro@gmail.com'
+          'danycleanenpro@gmail.com',
+          'hmacamo@estudantes.unisced.edu.mz'
         ];
     }
 

@@ -30,6 +30,7 @@ import { clearGoogleCalendarAccessToken } from './calendarTokenStore';
 export const AUTHORIZED_USER_EMAILS = [
   'wagnergoisoficial@gmail.com',
   'danycleanenpro@gmail.com',
+  'hmacamo@estudantes.unisced.edu.mz',
 ] as const;
 
 export const firebaseApp =

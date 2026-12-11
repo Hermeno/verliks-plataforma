@@ -178,6 +178,7 @@ initCalendarOAuth(firebaseAdminApp, {
 const DEFAULT_ALLOWED_EMAILS = [
   'wagnergoisoficial@gmail.com',
   'danycleanenpro@gmail.com',
+  'hmacamo@estudantes.unisced.edu.mz',
 ];
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -193,9 +194,8 @@ if (process.env.ALLOWED_USER_EMAILS && configuredEnvEmails.length === 0) {
   );
 }
 
-const ALLOWED_EMAIL_SET = new Set(
-  configuredEnvEmails.length > 0 ? configuredEnvEmails : DEFAULT_ALLOWED_EMAILS
-);
+// A variável só acrescenta contas: a lista do código vale sempre (é a mesma do app e das regras).
+const ALLOWED_EMAIL_SET = new Set([...DEFAULT_ALLOWED_EMAILS, ...configuredEnvEmails]);
 
 interface AuthenticatedRequest extends Request {
   authenticatedUser?: {
