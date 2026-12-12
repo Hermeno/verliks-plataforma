@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Loader2, ScanSearch, Sparkles } from 'lucide-react';
 import { CONDITION_LABELS } from '../data/defaultPricing';
 import { AiPhotoAnalysis, HouseCondition, UploadedPhoto } from '../types/pricing';
 
@@ -11,6 +11,8 @@ interface PhotoAnalysisLayerProps {
   isVisitaAvulsa: boolean;
   onAnalyze: () => void;
   onApplyEstado: (estado: HouseCondition) => void;
+  /** Dentro do cartão "Lead avulso": sem borda própria. */
+  embedded?: boolean;
 }
 
 export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
@@ -21,14 +23,29 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
   isVisitaAvulsa,
   onAnalyze,
   onApplyEstado,
+  embedded = false,
 }) => {
   const isLowConfidence = analysis !== null && analysis.confianca < 60;
 
   return (
-    <section className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+    <section
+      className={
+        embedded
+          ? 'space-y-4 border-t border-slate-100 pt-5'
+          : 'bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5'
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2
+            className={`flex items-center gap-2 font-semibold ${
+              embedded ? 'text-sm text-slate-800' : 'text-base text-slate-900'
+            }`}
+          >
+            <ScanSearch
+              className="w-[18px] h-[18px] text-slate-400 shrink-0"
+              aria-hidden="true"
+            />
             Fotos da casa (IA)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -41,16 +58,16 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
           type="button"
           onClick={onAnalyze}
           disabled={photos.length === 0 || isAnalyzing}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#0B6273] text-white text-sm font-medium hover:bg-[#084E5C] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
         >
           {isAnalyzing ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               <span>Analisando fotos...</span>
             </>
           ) : (
             <>
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
               <span>Analisar fotos com IA</span>
             </>
           )}
@@ -58,8 +75,9 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl border border-red-200 bg-red-50 text-xs font-medium text-red-800">
-          {error}
+        <div className="flex items-start gap-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
@@ -74,14 +92,14 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
       {analysis && (
         <div className="space-y-4">
           {isLowConfidence && (
-            <div className="flex items-center gap-2.5 p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-medium text-amber-700">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Fotos insuficientes, confirme com a cliente.</span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-xl bg-slate-50/40">
-            <div className="p-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
               <span className="block text-xs text-slate-500 mb-1">
                 Estado identificado
               </span>
@@ -90,20 +108,20 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
               </span>
             </div>
 
-            <div className="p-3.5">
+            <div>
               <span className="block text-xs text-slate-500 mb-1">
                 Confiança da análise
               </span>
               <span
                 className={`text-sm font-semibold font-mono tabular-nums ${
-                  isLowConfidence ? 'text-amber-700' : 'text-[#0B6273]'
+                  isLowConfidence ? 'text-amber-700' : 'text-slate-900'
                 }`}
               >
                 {analysis.confianca}%
               </span>
             </div>
 
-            <div className="p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="block text-xs text-slate-500 mb-0.5">
                   Ação manual
@@ -116,7 +134,7 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
                 <button
                   type="button"
                   onClick={() => onApplyEstado(analysis.estado)}
-                  className="h-9 px-3 rounded-lg border border-[#0B6273] text-xs font-medium text-[#0B6273] bg-white hover:bg-[#EAF4F6] transition-colors whitespace-nowrap shrink-0"
+                  className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   Aplicar
                 </button>
@@ -134,7 +152,7 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
           </div>
 
           {analysis.alertas.length > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+            <div className="space-y-1.5">
               <h3 className="text-xs font-semibold text-slate-700">
                 Alertas operacionais
               </h3>
@@ -142,9 +160,9 @@ export const PhotoAnalysisLayer: React.FC<PhotoAnalysisLayerProps> = ({
                 {analysis.alertas.map((alerta, index) => (
                   <li
                     key={`${alerta}-${index}`}
-                    className="flex items-start gap-2 text-xs text-slate-700"
+                    className="flex items-start gap-2 text-xs text-amber-700"
                   >
-                    <span className="text-[#0B6273] font-bold">·</span>
+                    <span className="font-bold">·</span>
                     <span>{alerta}</span>
                   </li>
                 ))}

@@ -413,14 +413,6 @@ export function getLeadConversationStatus(
   };
 }
 
-export const CONVERSATION_TONE_CLASSES: Record<ConversationTone, string> = {
-  green: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  blue: 'bg-sky-50 text-sky-800 border-sky-200',
-  amber: 'bg-orange-50 text-orange-800 border-orange-200',
-  red: 'bg-red-50 text-red-700 border-red-200',
-  slate: 'bg-slate-50 text-slate-700 border-slate-200',
-};
-
 /** Aviso fixo mostrado junto do estado: SMS não mostra "visto". */
 export const SMS_READ_RECEIPT_NOTE =
   'SMS não mostra se a pessoa leu. O máximo é "Entregue" (chegou no celular) e "Respondeu".';

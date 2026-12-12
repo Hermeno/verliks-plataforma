@@ -1022,24 +1022,27 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
         )}
       </section>
 
-      {/* Mapa, rota e contexto da região (Google Maps + resumo do Claude) */}
-      <LeadMapsPanel
-        mapsApiKey={mapsApiKey}
-        baseLocation={config.serviceBaseLocation}
-        maxRadiusMiles={config.serviceMaxRadiusMiles}
-        leadAddress={lead.streetAddress}
-        leadCity={lead.city}
-        leadZip={lead.zipCode}
-        serviceType={lead.serviceType}
-        insight={lead.mapsInsight ?? null}
-        onInsightLoaded={(nextInsight: MapsRouteInsight) =>
-          onUpdateLead({
-            ...lead,
-            mapsInsight: nextInsight,
-          })
-        }
-        compact
-      />
+      {/* Mapa, rota e contexto da região (Google Maps + resumo do Claude).
+       * O painel não tem moldura própria: a caixa vem daqui, igual às outras secções. */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+        <LeadMapsPanel
+          mapsApiKey={mapsApiKey}
+          baseLocation={config.serviceBaseLocation}
+          maxRadiusMiles={config.serviceMaxRadiusMiles}
+          leadAddress={lead.streetAddress}
+          leadCity={lead.city}
+          leadZip={lead.zipCode}
+          serviceType={lead.serviceType}
+          insight={lead.mapsInsight ?? null}
+          onInsightLoaded={(nextInsight: MapsRouteInsight) =>
+            onUpdateLead({
+              ...lead,
+              mapsInsight: nextInsight,
+            })
+          }
+          compact
+        />
+      </section>
 
       {/* Calendário de Follow-up Automático */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">

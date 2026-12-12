@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarClock, Clock, MessageCircle, Send, X } from 'lucide-react';
+import { Clock, MessageCircle, Send, X } from 'lucide-react';
 import { LeadQuoteRecord } from '../types/pricing';
 import {
   addDaysToDateString,
@@ -125,14 +125,14 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
   const visible = showAll ? due : due.slice(0, MAX_VISIBLE);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+    <section className="p-5 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-            <CalendarClock className="w-5 h-5 text-[#0B6273]" />
+          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Send className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
             Mandar hoje
             {readyCount > 0 && (
-              <span className="text-sm font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800">
+              <span className="font-normal text-slate-500 tabular-nums">
                 {readyCount}
               </span>
             )}
@@ -146,25 +146,26 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
       </div>
 
       {outsideHours && due.length > 0 && (
-        <p className="text-sm px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+        <p className="flex items-start gap-2 text-sm text-amber-700">
+          <Clock className="w-4 h-4 mt-1 shrink-0" aria-hidden="true" />
           Agora é fora do horário em Connecticut. Mande entre 8h e 21h de lá.
         </p>
       )}
 
       {replies.length > 0 && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
-          <p className="text-sm font-bold text-emerald-900 flex items-center gap-1.5">
-            <MessageCircle className="w-4 h-4" />
+        <div className="space-y-2">
+          <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+            <MessageCircle className="w-4 h-4 text-slate-400" aria-hidden="true" />
             Responderam: responder primeiro ({replies.length})
           </p>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
             {replies.map((lead) => {
               const st = statuses[lead.id];
               const firstName = lead.clientName.trim().split(/\s+/)[0] || 'Sem nome';
               return (
                 <li
                   key={lead.id}
-                  className="bg-white border border-emerald-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between"
+                  className="py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <p className="font-semibold text-slate-900 truncate">
@@ -178,15 +179,15 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenConversation(st)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800"
+                        className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-[#0B6273] hover:bg-slate-50"
                       >
-                        <MessageCircle className="w-4 h-4" /> Ver conversa
+                        <MessageCircle className="w-4 h-4" aria-hidden="true" /> Ver conversa
                       </button>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => onOpenLead(lead.id)}
-                      className="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                      className="h-10 px-2 text-sm font-medium text-slate-600 hover:text-slate-900"
                     >
                       Abrir lead
                     </button>
@@ -201,7 +202,7 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
       {due.length === 0 ? (
         <p className="text-sm text-slate-500">Nenhum seguimento para hoje.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
           {visible.map((lead) => {
             const late = lead.nextFollowUpDate! < today;
             const st = statuses[lead.id];
@@ -210,7 +211,7 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
             return (
               <li
                 key={lead.id}
-                className="border border-slate-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between"
+                className="py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between"
               >
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 truncate">
@@ -218,11 +219,11 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
                     {lead.city ? <span className="font-normal text-slate-500"> · {lead.city}</span> : null}
                   </p>
                   <p className="text-sm text-slate-600 flex items-center gap-1.5 flex-wrap">
-                    <span className="font-medium text-[#0B6273]">{followUpDayLabel(lead.followUpStep)}</span>
+                    <span className="text-slate-500">{followUpDayLabel(lead.followUpStep)}</span>
                     {lead.finalPricePrimary ? <span>· ${lead.finalPricePrimary}</span> : null}
                     {late && (
-                      <span className="inline-flex items-center gap-1 text-orange-700">
-                        <Clock className="w-3.5 h-3.5" /> atrasado desde {formatDateBr(lead.nextFollowUpDate)}
+                      <span className="inline-flex items-center gap-1 text-amber-700">
+                        <Clock className="w-4 h-4" aria-hidden="true" /> atrasado desde {formatDateBr(lead.nextFollowUpDate)}
                       </span>
                     )}
                   </p>
@@ -238,17 +239,17 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
                     onClick={() => onOpenLead(lead.id)}
                     className={
                       holdBack
-                        ? 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50'
-                        : 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#094f5c]'
+                        ? 'inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50'
+                        : 'inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-[#0B6273] text-sm font-semibold hover:bg-slate-50'
                     }
                   >
-                    <Send className="w-4 h-4" />{' '}
+                    <Send className="w-4 h-4" aria-hidden="true" />{' '}
                     {st?.action === 'corrigir' ? 'Abrir e conferir número' : st?.action === 'esperar' ? 'Abrir mesmo assim' : 'Escrever e enviar'}
                   </button>
                   <button
                     type="button"
                     onClick={() => postpone(lead)}
-                    className="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                    className="h-10 px-2 text-sm font-medium text-slate-600 hover:text-slate-900"
                   >
                     Amanhã
                   </button>
@@ -257,7 +258,7 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
                       <button
                         type="button"
                         onClick={() => stop(lead)}
-                        className="px-3 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700"
+                        className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-red-700 hover:bg-slate-50"
                       >
                         Parar (perdido)
                       </button>
@@ -265,16 +266,16 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
                         type="button"
                         onClick={() => setConfirmStopId(null)}
                         aria-label="Cancelar"
-                        className="px-2 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+                        className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setConfirmStopId(lead.id)}
-                      className="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                      className="h-10 px-2 text-sm font-medium text-slate-600 hover:text-slate-900"
                     >
                       Parar
                     </button>
@@ -290,7 +291,7 @@ export const FollowUpsTodayCard: React.FC<FollowUpsTodayCardProps> = ({
         <button
           type="button"
           onClick={() => setShowAll((v) => !v)}
-          className="text-sm font-medium text-[#0B6273] hover:underline"
+          className="h-9 text-sm font-medium text-[#0B6273] hover:underline"
         >
           {showAll ? 'Mostrar menos' : `Ver todos (${due.length})`}
         </button>

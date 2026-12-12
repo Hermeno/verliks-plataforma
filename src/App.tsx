@@ -25,6 +25,11 @@ import {
   Settings,
   Sparkles,
   Bot,
+  Inbox,
+  Send,
+  Menu,
+  X,
+  UserRound,
 } from 'lucide-react';
 import {
   INITIAL_LEAD_STATE,
@@ -40,11 +45,6 @@ import { useAutopilotContextSync } from './utils/autopilotContext';
 import { useAutopilotNewLeadsSync, useQuoteConfigSync } from './utils/autopilotNewLeads';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import CalcCard from './components/CalcCard';
-import {
-  PlatformStats,
-  platformStatIcons,
-  type PlatformStatItem,
-} from './components/PlatformStats';
 import { LeadInputLayer } from './components/LeadInputLayer';
 import { LeadMessageParserBox } from './components/LeadMessageParserBox';
 import { MessageAndHistoryLayer } from './components/MessageAndHistoryLayer';
@@ -183,6 +183,8 @@ import {
 
 type ActiveTab =
   | 'calculadora'
+  | 'leadsNovos'
+  | 'mandarHoje'
   | 'negociacao'
   | 'agenda'
   | 'painel'
@@ -203,6 +205,8 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculadora');
+  // Celular: menu completo (as abas que não cabem na barra de baixo).
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { tema, alternarTema } = useTema();
   const finance = useFinanceJobs(authStatus.authenticated);
   const helperPay = useHelperPayments(authStatus.authenticated);
@@ -1348,6 +1352,8 @@ export default function App() {
     setLeadPasteText(text);
     setOpenFacebookLeadId(lead.id);
     facebookLeads.mark(lead.id, 'aberto');
+    // A lista fica na aba Leads novos; o orçamento abre na Calculadora.
+    setActiveTab('calculadora');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1833,6 +1839,14 @@ export default function App() {
       title: 'Calculadora de Orçamento',
       subtitle: 'Monte a proposta com tabela oficial e copie pronta em inglês.',
     },
+    leadsNovos: {
+      title: 'Leads novos',
+      subtitle: 'Leads do Facebook e do site esperando resposta. "Fazer orçamento" abre a Calculadora já preenchida.',
+    },
+    mandarHoje: {
+      title: 'Mandar hoje',
+      subtitle: 'Quem recebeu orçamento e não respondeu: a mensagem do dia já vem pronta.',
+    },
     negociacao: {
       title: 'Negociação e Leads',
       subtitle: 'Follow-ups do dia, conversas e Copiloto comercial.',
@@ -1855,7 +1869,7 @@ export default function App() {
     },
     atendimento: {
       title: 'Atendimento automático',
-      subtitle: 'Modo automático, horário, e-mail, Messenger, ligação da IA e respostas esperando você.',
+      subtitle: 'Modo automático, recados para o Claude, horário, e-mail, Messenger, ligação da IA e respostas esperando você.',
     },
     configuracoes: {
       title: 'Configurações',
@@ -1880,11 +1894,26 @@ export default function App() {
       onSelect: () => runWithSettingsGuard(() => setActiveTab('calculadora')),
     },
     {
+      id: 'leadsNovos',
+      label: 'Leads novos',
+      mobileLabel: 'Novos',
+      icon: Inbox,
+      badgeCount: facebookLeads.pending.length,
+      onSelect: () => runWithSettingsGuard(() => setActiveTab('leadsNovos')),
+    },
+    {
+      id: 'mandarHoje',
+      label: 'Mandar hoje',
+      mobileLabel: 'Hoje',
+      icon: Send,
+      badgeCount: dueTodayCount,
+      onSelect: () => runWithSettingsGuard(() => setActiveTab('mandarHoje')),
+    },
+    {
       id: 'negociacao',
       label: 'Negociação',
       mobileLabel: 'Leads',
       icon: MessageSquare,
-      badgeCount: dueTodayCount,
       onSelect: () =>
         runWithSettingsGuard(() => {
           setSelectedNegotiationLeadId(null);
@@ -1943,7 +1972,7 @@ export default function App() {
 
   // Grupos do menu lateral (só organização visual).
   const navGroups: Array<{ label: string; ids: ActiveTab[] }> = [
-    { label: 'Vendas', ids: ['calculadora', 'negociacao', 'conversas'] },
+    { label: 'Vendas', ids: ['calculadora', 'leadsNovos', 'mandarHoje', 'negociacao', 'conversas'] },
     { label: 'Operação', ids: ['agenda', 'financeiro', 'painel'] },
     { label: 'Sistema', ids: ['atendimento', 'configuracoes'] },
   ];
@@ -1954,164 +1983,139 @@ export default function App() {
     month: 'long',
   });
   const todayLabel = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
-  const monthPrefix = new Date().toISOString().slice(0, 7);
-  const quotesThisMonth = history.filter((r) =>
-    String(r.createdAt || '').startsWith(monthPrefix)
+  // Barra de baixo do celular: as abas do dia a dia; o resto fica no Menu.
+  const mobileBarIds: ActiveTab[] = ['calculadora', 'leadsNovos', 'mandarHoje', 'conversas'];
+  const menuItems = navItems.filter((n) => !mobileBarIds.includes(n.id));
+  const menuBadge = menuItems.reduce((sum, n) => sum + (n.badgeCount ?? 0), 0);
+
+  // Conteúdo do menu lateral: o mesmo no computador e no Menu do celular.
+  const renderSidebar = (onNavigate?: () => void) => (
+    <>
+      <div className="h-[72px] px-5 flex items-center border-b border-white/10">
+        <button
+          type="button"
+          onClick={() => {
+            runWithSettingsGuard(() => setActiveTab('calculadora'));
+            onNavigate?.();
+          }}
+          className="flex items-center gap-2.5 text-left min-w-0"
+        >
+          <Sparkles className="w-5 h-5 text-slate-300 shrink-0" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block font-display font-bold text-[15px] tracking-tight text-white truncate whitespace-nowrap">
+              Dany Clean Pro
+            </span>
+            <span className="block text-[11px] text-slate-400 font-medium tracking-wide">
+              Painel de gestão
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <nav
+        aria-label="Navegação principal"
+        className="flex-1 px-3 py-5 overflow-y-auto space-y-6"
+      >
+        {navGroups.map((group) => (
+          <div key={group.label}>
+            <div className="px-3 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+              {group.label}
+            </div>
+            <div className="space-y-0.5">
+              {group.ids.map((id) => {
+                const item = navItems.find((n) => n.id === id);
+                if (!item) return null;
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      item.onSelect();
+                      onNavigate?.();
+                    }}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 h-10 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-white/[0.09] text-white'
+                        : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon
+                        className={`w-[18px] h-[18px] shrink-0 ${
+                          isActive ? 'text-white' : 'text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                      <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#14889C] text-white text-[11px] font-mono tabular-nums font-semibold flex items-center justify-center shrink-0">
+                        {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                      </span>
+                    )}
+                    {item.statusLabel && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 shrink-0">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            item.statusLabel === 'Pausado' ? 'bg-amber-400' : 'bg-emerald-400'
+                          }`}
+                        />
+                        {item.statusLabel}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Rodapé do menu com conta conectada e ação real de sair */}
+      <div className="px-3 py-3 border-t border-white/10">
+        <div className="flex items-center justify-between gap-2.5 px-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-white/10 text-white font-display font-semibold text-sm flex items-center justify-center shrink-0">
+              {userInitial}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-white truncate">
+                {authStatus.userEmail || 'Equipe autorizada'}
+              </div>
+              <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Conta ativa
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOutPrimarySession()}
+            title="Sair da conta"
+            aria-label="Sair da conta"
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </>
   );
-  const platformStats: PlatformStatItem[] = [
-    {
-      label: 'Leads novos',
-      value: facebookLeads.pending.length,
-      hint: 'Esperando sua resposta',
-      icon: platformStatIcons.Inbox,
-      tone: 'laranja',
-    },
-    {
-      label: 'Mandar hoje',
-      value: dueTodayCount,
-      hint: 'Seguimentos do dia',
-      icon: platformStatIcons.Send,
-      tone: 'verde',
-      onClick: () =>
-        runWithSettingsGuard(() => {
-          setSelectedNegotiationLeadId(null);
-          setActiveTab('negociacao');
-        }),
-    },
-    {
-      label: 'Orçamentos no mês',
-      value: quotesThisMonth.length,
-      hint: 'Salvos neste mês',
-      icon: platformStatIcons.FileText,
-      tone: 'petroleo',
-      onClick: () => runWithSettingsGuard(() => setActiveTab('painel')),
-    },
-    {
-      label: 'Fechados no mês',
-      value: quotesThisMonth.filter((r) => r.status === 'Fechou').length,
-      hint: 'Clientes que fecharam',
-      icon: platformStatIcons.CheckCircle2,
-      tone: 'indigo',
-      onClick: () => runWithSettingsGuard(() => setActiveTab('painel')),
-    },
-  ];
 
   return (
     <OptionalMapsProvider mapsApiKey={mapsApiKey}>
-      <div className="min-h-screen flex bg-[#F3F6F7] text-slate-900 overflow-x-hidden">
+      <div className="min-h-screen flex bg-[#F3F6F7] text-slate-900 overflow-x-clip">
         {/* Menu lateral da plataforma (computador) */}
         <aside className="hidden lg:flex lg:flex-col lg:w-[264px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#0C232B] text-slate-100 border-r border-black/20">
-          <div className="h-[72px] px-5 flex items-center gap-3 border-b border-white/10">
-            <button
-              type="button"
-              onClick={() =>
-                runWithSettingsGuard(() => setActiveTab('calculadora'))
-              }
-              className="flex items-center gap-3 text-left min-w-0"
-            >
-              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#14889C] to-[#0B6273] ring-1 ring-white/20 shadow-[0_4px_14px_rgba(11,98,115,0.45)] flex items-center justify-center shrink-0">
-                <Sparkles className="w-5 h-5 text-white" />
-              </span>
-              <span className="min-w-0">
-                <span className="block font-display font-bold text-[15px] tracking-tight text-white truncate whitespace-nowrap">
-                  Dany Clean Pro
-                </span>
-                <span className="block text-[11px] text-[#7FCFDC] font-medium tracking-wide">
-                  Painel de gestão
-                </span>
-              </span>
-            </button>
-          </div>
-
-          <nav
-            aria-label="Navegação principal"
-            className="flex-1 px-3 py-5 overflow-y-auto space-y-6"
-          >
-            {navGroups.map((group) => (
-              <div key={group.label}>
-                <div className="px-3.5 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  {group.label}
-                </div>
-                <div className="space-y-1">
-                  {group.ids.map((id) => {
-                    const item = navItems.find((n) => n.id === id);
-                    if (!item) return null;
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={item.onSelect}
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                          isActive
-                            ? 'bg-white/[0.09] text-white'
-                            : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
-                        }`}
-                      >
-                        {isActive && (
-                          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#5CC2D4]" />
-                        )}
-                        <span className="flex items-center gap-3 min-w-0">
-                          <Icon
-                            className={`w-[18px] h-[18px] shrink-0 ${
-                              isActive ? 'text-[#5CC2D4]' : 'text-slate-400'
-                            }`}
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                          <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#14889C] text-white text-[11px] font-mono tabular-nums font-semibold flex items-center justify-center shrink-0">
-                            {item.badgeCount > 99 ? '99+' : item.badgeCount}
-                          </span>
-                        )}
-                        {item.statusLabel && (
-                          <span className={`inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${item.statusLabel === 'Pausado' ? 'text-amber-300' : 'text-emerald-300'}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${item.statusLabel === 'Pausado' ? 'bg-amber-400' : 'bg-emerald-400'}`} />
-                            {item.statusLabel}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          {/* Rodapé do menu com conta conectada e ação real de sair */}
-          <div className="p-3">
-            <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/[0.05] ring-1 ring-white/10">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5CC2D4] to-[#0B6273] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
-                  {userInitial}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white truncate">
-                    {authStatus.userEmail || 'Equipe autorizada'}
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    Conta ativa
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void signOutPrimarySession()}
-                title="Sair da conta"
-                aria-label="Sair da conta"
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+          {renderSidebar()}
         </aside>
 
         {/* Área principal da plataforma */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        {/* Com o Menu do celular aberto, a página por trás não recebe foco nem toque. */}
+        <div className="flex-1 min-w-0 flex flex-col" inert={mobileMenuOpen}>
           {/* Barra superior */}
           <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
             <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 h-[60px] sm:h-[72px] flex items-center justify-between gap-4">
@@ -2121,10 +2125,10 @@ export default function App() {
                   onClick={() =>
                     runWithSettingsGuard(() => setActiveTab('calculadora'))
                   }
-                  className="lg:hidden w-9 h-9 rounded-xl bg-gradient-to-br from-[#14889C] to-[#0B6273] text-white flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(11,98,115,0.35)]"
+                  className="lg:hidden -ml-2 w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center shrink-0"
                   aria-label="Ir para Calculadora"
                 >
-                  <Sparkles className="w-[18px] h-[18px]" />
+                  <Sparkles className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
                   <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
@@ -2145,9 +2149,9 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                <span className="hidden xl:inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <span className="hidden xl:inline-flex items-center gap-1.5 mr-2 text-xs font-medium text-slate-500">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                   {todayLabel}
                 </span>
                 <button
@@ -2155,7 +2159,7 @@ export default function App() {
                   onClick={alternarTema}
                   title={tema === 'escuro' ? 'Mudar para tela clara' : 'Mudar para tela escura'}
                   aria-label={tema === 'escuro' ? 'Mudar para tela clara' : 'Mudar para tela escura'}
-                  className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
+                  className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0"
                 >
                   {tema === 'escuro' ? (
                     <Sun className="w-[18px] h-[18px]" />
@@ -2170,11 +2174,11 @@ export default function App() {
                   }
                   title="Conversas não lidas"
                   aria-label="Conversas não lidas"
-                  className="relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0"
+                  className="relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0"
                 >
                   <Bell className="w-[18px] h-[18px]" />
                   {unreadTotal > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-orange-500 ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
+                    <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0B6273] ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
                       {unreadTotal > 99 ? '99+' : unreadTotal}
                     </span>
                   )}
@@ -2182,7 +2186,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleNewQuote}
-                  className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 sm:px-4 rounded-xl bg-[#0B6273] text-white text-xs sm:text-sm font-semibold hover:bg-[#084E5C] shadow-[0_2px_8px_rgba(11,98,115,0.3)] transition-colors whitespace-nowrap shrink-0"
+                  className="ml-1 inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 sm:px-4 rounded-lg bg-[#0B6273] text-white text-xs sm:text-sm font-semibold hover:bg-[#084E5C] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   <span className="hidden min-[400px]:inline">Novo orçamento</span>
@@ -2193,7 +2197,7 @@ export default function App() {
                   onClick={() => void signOutPrimarySession()}
                   title="Sair da conta"
                   aria-label="Sair da conta"
-                  className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-[#5CC2D4] to-[#0B6273] text-white font-display font-bold text-sm shrink-0"
+                  className="lg:hidden ml-1 inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-100 text-slate-700 font-display font-semibold text-sm shrink-0"
                 >
                   {userInitial}
                 </button>
@@ -2261,80 +2265,23 @@ export default function App() {
             scopeLabel="a Calculadora"
             onResetScope={() => setActiveTab('calculadora')}
           >
-            <div className="mb-6 sm:mb-7">
-              <PlatformStats items={platformStats} />
-            </div>
-            <div className="calc-easy space-y-6 sm:space-y-7">
-            <CalcCard tone="verde">
-            <FollowUpsTodayCard
-              leads={history}
-              onOpenLead={handleOpenFollowUp}
-              onUpdateLead={handleUpdateNegotiationLead}
-              statuses={leadConversationStatuses}
-              onOpenConversation={handleOpenConversation}
-            />
-            </CalcCard>
-
-            <CalcCard tone="laranja">
-            <FacebookLeadsCard
-              state={facebookLeads}
-              onOpenLead={handleOpenFacebookLead}
-              openLeadId={openFacebookLeadId}
-              responses={leadResponses}
-            />
-            </CalcCard>
-
-            <CalcCard tone="roxo">
-            <SmartScheduleSuggestions
-              leadCity={input.city}
-              leadZip={input.zipCode}
-              leadStreetAddress={input.streetAddress}
-              cityFixedDays={config.cityFixedDays}
-              defaultDay1={input.dayOption1 || config.defaultDayOption1}
-              defaultDay2={input.dayOption2 || config.defaultDayOption2}
-              calendarIntegration={calendarIntegration}
-              homeStartAddress={config.homeStartAddress}
-              proposalDateKeys={calculatorProposalDates.map((d) => d.dateKey)}
-              ownerBlockedKeys={claudeOwnerDays.blocked}
-              ownerAllowedKeys={claudeOwnerDays.allowed}
-              footerHint='Os dias marcados "Na mensagem" já vão na proposta para a cliente. Nada é marcado na agenda sozinho: quando a cliente confirmar, salve o lead e clique em "Agendar limpeza" na aba Leads.'
-            />
-            </CalcCard>
-
-            <CalcCard tone="azul">
-            <ClaudeOrdersPanel
-              calendarConnected={calendarIntegration.connected}
-              controls={claudeDayControls}
-              events={claudeEvents}
-              busyDateKey={claudeDayBusy}
-              error={claudeDayError}
-              onSetPeriod={(key, period, choice) =>
-                void handleSetClaudePeriod(key, period, choice)
-              }
-              recado={claudeRecado}
-              onSaveRecado={handleSaveClaudeRecado}
-            />
-            </CalcCard>
-
             <div
               id="maisDetalhes"
-              className="grid grid-cols-1 xl:grid-cols-12 gap-7 sm:gap-8 items-start"
+              className="calc-easy grid grid-cols-1 xl:grid-cols-12 gap-6 items-start"
             >
-              {/* Coluna esquerda: entrada de dados e análise de fotos */}
-              <div className="xl:col-span-7 space-y-7 sm:space-y-8 min-w-0">
-                <CalcCard tone="rosa">
-                <section
-                  id="leadAvulsoCard"
-                  className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5"
-                >
+              {/* Coluna esquerda: o lead (mensagem, dados da casa, fotos) */}
+              <div className="xl:col-span-7 min-w-0">
+                <CalcCard>
+                <section id="leadAvulsoCard" className="p-5 sm:p-6 space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
-                      <h2 className="text-base font-semibold text-slate-900">
+                      <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                        <UserRound className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
                         {openFacebookLeadId
                           ? 'Lead aberto da lista'
                           : 'Lead avulso'}
                       </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-1">
                         {openFacebookLeadId
                           ? 'Lead do Facebook ou do site. Confira os dados abaixo.'
                           : 'Lead que chegou por outro caminho: anúncio do Facebook, grupo do Facebook, WhatsApp, SMS. Cole a mensagem, clique em Preencher, marque de onde veio e confira tudo aqui.'}
@@ -2357,7 +2304,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleNewQuote}
-                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#0B6273] hover:text-[#0B6273]"
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         <span>Novo lead avulso</span>
                       </button>
@@ -2415,38 +2362,8 @@ export default function App() {
                   }}
                 />
 
-                  {/* Atalho: começar a conversa por SMS com o número da empresa */}
-                  <div
-                    className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-                      quotePhoneE164
-                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                        : 'border-amber-200 bg-amber-50/80 text-amber-900'
-                    }`}
-                  >
-                    <span>
-                      {quotePhoneE164
-                        ? `SMS pelo número da empresa: telefone ${input.phone} pronto. Confira a mensagem e use "Enviar pelo chat (número da empresa)".`
-                        : 'Para começar a conversa por SMS, preencha um telefone dos EUA válido (10 dígitos).'}
-                    </span>
-                    {quotePhoneE164 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document
-                            .getElementById('orcamento-rapido')
-                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }
-                        className="inline-flex items-center justify-center h-9 px-3.5 rounded-xl bg-[#0C232B] text-white text-xs font-semibold hover:bg-[#123844] whitespace-nowrap shrink-0"
-                      >
-                        Ir para a mensagem
-                      </button>
-                    )}
-                  </div>
-                </section>
-                </CalcCard>
-
-                <CalcCard tone="amarelo">
                 <PhotoAnalysisLayer
+                  embedded
                   photos={photos}
                   analysis={analysis}
                   isAnalyzing={isAnalyzing}
@@ -2457,12 +2374,39 @@ export default function App() {
                     setInput((prev) => ({ ...prev, houseCondition: estado }))
                   }
                 />
+
+                  {/* Atalho: começar a conversa por SMS com o número da empresa */}
+                  <div className="border-t border-slate-100 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+                    <span className="flex items-start gap-2">
+                      <MessageSquareText className="w-4 h-4 mt-px shrink-0 text-slate-400" aria-hidden="true" />
+                      <span>
+                        {quotePhoneE164
+                          ? `SMS pelo número da empresa: telefone ${input.phone} pronto. Confira a mensagem e use "Enviar pelo chat (número da empresa)".`
+                          : 'Para começar a conversa por SMS, preencha um telefone dos EUA válido (10 dígitos).'}
+                      </span>
+                    </span>
+                    {quotePhoneE164 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById('orcamento-rapido')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                        className="inline-flex items-center justify-center h-9 px-3.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                      >
+                        Ir para a mensagem
+                      </button>
+                    )}
+                  </div>
+                </section>
                 </CalcCard>
               </div>
 
-              {/* Coluna direita fixa (sticky no desktop): resumo do orçamento + proposta pronta */}
-              <div className="xl:col-span-5 xl:sticky xl:top-[84px] space-y-7 sm:space-y-8 min-w-0">
-                <CalcCard tone="verde">
+              {/* Coluna direita fixa no computador: preço + proposta. Se passar
+                  da altura da tela, rola por dentro (os botões nunca somem). */}
+              <div className="xl:col-span-5 xl:sticky xl:top-[84px] xl:max-h-[calc(100vh-96px)] xl:overflow-y-auto xl:overscroll-contain space-y-6 min-w-0">
+                <CalcCard>
                 <PricingEngineLayer
                   calc={calc}
                   serviceType={input.serviceType}
@@ -2495,7 +2439,7 @@ export default function App() {
                 />
                 </CalcCard>
 
-                <CalcCard tone="indigo">
+                <CalcCard>
                 <MessageAndHistoryLayer
                   input={input}
                   calc={calc}
@@ -2525,33 +2469,132 @@ export default function App() {
                   onSendViaChat={handleSendQuoteViaChat}
                   chatBlockedReason={chatBlockedReason}
                   chatLastSent={lastOutbound(quotePhoneThread)}
+                  daysHelper={
+                    // Deep clean não oferece datas: os dias perto da cliente não servem.
+                    input.serviceType === 'deep_clean' ? null : (
+                      <SmartScheduleSuggestions
+                        embedded
+                        leadCity={input.city}
+                        leadZip={input.zipCode}
+                        leadStreetAddress={input.streetAddress}
+                        cityFixedDays={config.cityFixedDays}
+                        defaultDay1={input.dayOption1 || config.defaultDayOption1}
+                        defaultDay2={input.dayOption2 || config.defaultDayOption2}
+                        calendarIntegration={calendarIntegration}
+                        homeStartAddress={config.homeStartAddress}
+                        proposalDateKeys={calculatorProposalDates.map((d) => d.dateKey)}
+                        ownerBlockedKeys={claudeOwnerDays.blocked}
+                        ownerAllowedKeys={claudeOwnerDays.allowed}
+                        footerHint='Os dias marcados "Na mensagem" já vão na proposta para a cliente. Nada é marcado na agenda sozinho: quando a cliente confirmar, salve o lead e clique em "Agendar limpeza" na aba Leads.'
+                      />
+                    )
+                  }
                 />
                 </CalcCard>
               </div>
             </div>
+          </ErrorBoundary>
+        )}
+
+        {activeTab === 'leadsNovos' && (
+          <ErrorBoundary
+            scopeLabel="os Leads novos"
+            onResetScope={() => setActiveTab('calculadora')}
+          >
+            <div className="calc-easy max-w-4xl">
+              {/* Mesma condição em que o cartão aparece; fora dela ele não desenha nada. */}
+              {facebookLeads.configured === true || facebookLeads.pending.some(isTestLead) ? (
+                <CalcCard>
+                  <FacebookLeadsCard
+                    state={facebookLeads}
+                    onOpenLead={handleOpenFacebookLead}
+                    openLeadId={openFacebookLeadId}
+                    responses={leadResponses}
+                  />
+                </CalcCard>
+              ) : (
+                <p className="flex items-start gap-2 text-sm text-slate-500">
+                  <Inbox className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" aria-hidden="true" />
+                  <span>
+                    {facebookLeads.error ||
+                      (facebookLeads.configured === null
+                        ? 'Carregando os leads...'
+                        : 'Os leads do Facebook e do site ainda não estão ligados neste servidor.')}
+                  </span>
+                </p>
+              )}
+            </div>
+          </ErrorBoundary>
+        )}
+
+        {activeTab === 'mandarHoje' && (
+          <ErrorBoundary
+            scopeLabel="o Mandar hoje"
+            onResetScope={() => setActiveTab('calculadora')}
+          >
+            <div className="calc-easy max-w-4xl">
+              <CalcCard>
+                <FollowUpsTodayCard
+                  leads={history}
+                  onOpenLead={handleOpenFollowUp}
+                  onUpdateLead={handleUpdateNegotiationLead}
+                  statuses={leadConversationStatuses}
+                  onOpenConversation={handleOpenConversation}
+                />
+              </CalcCard>
             </div>
           </ErrorBoundary>
         )}
 
         {/* Atendimento automático: só aparece pelo item do menu. Continua montado
-            (escondido) na Calculadora para manter a mesma rodada de 2 min de antes. */}
-        {(activeTab === 'atendimento' || activeTab === 'calculadora') && (
+            (escondido) na Calculadora e nas abas que saíram dela (Leads novos e
+            Mandar hoje), para manter a mesma rodada de 2 min de antes. */}
+        {(activeTab === 'atendimento' ||
+          activeTab === 'calculadora' ||
+          activeTab === 'leadsNovos' ||
+          activeTab === 'mandarHoje') && (
           <div className={activeTab === 'atendimento' ? '' : 'hidden'}>
             <ErrorBoundary
               scopeLabel="o Atendimento automático"
               onResetScope={() => setActiveTab('calculadora')}
             >
               <div className="calc-easy">
-                <CalcCard tone="petroleo">
-                  <AutopilotCard
-                    enabled={authStatus.authenticated}
-                    onOpenSmsConversation={handleOpenAutopilotConversation}
-                    onSummary={setAutopilotSummary}
-                  />
+                <CalcCard>
+                  {/* O cartão não tem margem própria: a moldura vai nesta div. */}
+                  <div className="p-5 sm:p-6">
+                    <AutopilotCard
+                      enabled={authStatus.authenticated}
+                      onOpenSmsConversation={handleOpenAutopilotConversation}
+                      onSummary={setAutopilotSummary}
+                    />
+                  </div>
                 </CalcCard>
               </div>
             </ErrorBoundary>
           </div>
+        )}
+        {activeTab === 'atendimento' && (
+          <ErrorBoundary
+            scopeLabel="os Recados para o Claude"
+            onResetScope={() => setActiveTab('calculadora')}
+          >
+            <div className="calc-easy mt-6">
+              <CalcCard>
+                <ClaudeOrdersPanel
+                  calendarConnected={calendarIntegration.connected}
+                  controls={claudeDayControls}
+                  events={claudeEvents}
+                  busyDateKey={claudeDayBusy}
+                  error={claudeDayError}
+                  onSetPeriod={(key, period, choice) =>
+                    void handleSetClaudePeriod(key, period, choice)
+                  }
+                  recado={claudeRecado}
+                  onSaveRecado={handleSaveClaudeRecado}
+                />
+              </CalcCard>
+            </div>
+          </ErrorBoundary>
         )}
         {activeTab === 'negociacao' && (
           <ErrorBoundary
@@ -2725,13 +2768,17 @@ export default function App() {
       </main>
         </div>
 
-        {/* Barra de navegação inferior (celular e tablet) */}
+        {/* Barra de navegação inferior (celular e tablet): as abas do dia a dia
+            e o Menu com todas as outras (o mesmo menu lateral do computador). */}
         <nav
           aria-label="Navegação móvel"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
+          inert={mobileMenuOpen}
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-8 h-[68px] max-w-2xl mx-auto px-0.5">
-            {navItems.map((item) => {
+          <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
+            {mobileBarIds.map((id) => {
+              const item = navItems.find((n) => n.id === id);
+              if (!item) return null;
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -2740,20 +2787,16 @@ export default function App() {
                   type="button"
                   onClick={item.onSelect}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative flex flex-col items-center justify-center gap-1 transition-colors ${
+                  className={`flex flex-col items-center justify-center gap-1 transition-colors ${
                     isActive
                       ? 'text-[#0B6273] font-semibold'
                       : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <span
-                    className={`relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors ${
-                      isActive ? 'bg-[#DDF0F3]' : ''
-                    }`}
-                  >
-                    <Icon className="w-5 h-5" />
+                  <span className="relative">
+                    <Icon className="w-5 h-5" aria-hidden="true" />
                     {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                      <span className="absolute -top-1 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-orange-500 ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B6273] ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
                         {item.badgeCount > 99 ? '99+' : item.badgeCount}
                       </span>
                     )}
@@ -2764,8 +2807,60 @@ export default function App() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={mobileMenuOpen}
+              className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+                mobileBarIds.includes(activeTab)
+                  ? 'text-slate-500 hover:text-slate-800'
+                  : 'text-[#0B6273] font-semibold'
+              }`}
+            >
+              <span className="relative">
+                <Menu className="w-5 h-5" aria-hidden="true" />
+                {menuBadge > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B6273] ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
+                    {menuBadge > 99 ? '99+' : menuBadge}
+                  </span>
+                )}
+              </span>
+              <span className="text-[11px] leading-none">Menu</span>
+            </button>
           </div>
         </nav>
+
+        {/* Menu do celular: o mesmo menu lateral, por cima da página. */}
+        {mobileMenuOpen && (
+          <div
+            className="lg:hidden fixed inset-0 z-50 flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setMobileMenuOpen(false);
+            }}
+          >
+            <div
+              className="absolute inset-0 bg-slate-900/50"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="relative flex flex-col w-[280px] max-w-[85vw] h-full bg-[#0C232B] text-slate-100 pb-[env(safe-area-inset-bottom)]">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
+                className="absolute top-4 right-3 z-10 p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              {renderSidebar(() => setMobileMenuOpen(false))}
+            </aside>
+          </div>
+        )}
 
         {/* Modal de confirmação ao sair de Ajustes com alterações não salvas */}
         {pendingNavAction && (

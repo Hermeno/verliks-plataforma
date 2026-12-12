@@ -50,18 +50,18 @@ export const DaySummaryPanel: React.FC<{ onClose: () => void }> = ({ onClose }) 
   const items: Array<{ label: string; value: string; tone: string }> = data
     ? [
         { label: 'Leads que chegaram', value: String(data.arrived), tone: 'text-slate-900' },
-        { label: 'Respondidos em até 3 minutos', value: String(data.answeredWithin3Min), tone: 'text-emerald-700' },
+        { label: 'Respondidos em até 3 minutos', value: String(data.answeredWithin3Min), tone: 'text-slate-900' },
         {
           label: 'Tempo mediano até a 1ª resposta',
           value: formatMedian(data.medianSecondsToFirstReply),
-          tone: 'text-[#0B6273]',
+          tone: 'text-slate-900',
         },
         { label: 'Ainda sem resposta', value: String(data.stillUnanswered), tone: data.stillUnanswered ? 'text-red-700' : 'text-slate-900' },
       ]
     : [];
 
   return (
-    <section aria-label="Resumo do dia" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
+    <section aria-label="Resumo do dia" className="border-t border-slate-100 pt-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-slate-900">
           Resumo do dia
@@ -71,33 +71,37 @@ export const DaySummaryPanel: React.FC<{ onClose: () => void }> = ({ onClose }) 
             </span>
           )}
         </p>
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => void load()}
             disabled={loading}
             aria-label="Atualizar resumo"
-            className="p-1.5 rounded-md text-[#0B6273] hover:bg-white disabled:opacity-50"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-50"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar resumo"
-            className="p-1.5 rounded-md text-slate-500 hover:bg-white"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </span>
       </div>
       {error && <p className="text-xs text-red-700">{error}</p>}
       {data && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
           {items.map((it) => (
-            <div key={it.label} className="rounded-lg bg-white border border-slate-200 px-3 py-3">
-              <p className={`text-2xl font-bold ${it.tone}`}>{it.value}</p>
-              <p className="text-xs text-slate-600 leading-snug">{it.label}</p>
+            <div key={it.label}>
+              <p className={`text-2xl font-semibold ${it.tone}`}>{it.value}</p>
+              <p className="text-xs text-slate-500 leading-snug">{it.label}</p>
             </div>
           ))}
         </div>

@@ -130,9 +130,12 @@ const InteractiveRouteMapInner: React.FC<{ insight: MapsRouteInsight }> = ({
     loadingStatus === APILoadingStatus.AUTH_FAILURE
   ) {
     return (
-      <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-        Não foi possível carregar o mapa interativo agora. Verifique sua conexão
-        ou a configuração da chave do Google Maps.
+      <div className="flex items-start gap-2 text-xs text-amber-700">
+        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+        <span>
+          Não foi possível carregar o mapa interativo agora. Verifique sua conexão
+          ou a configuração da chave do Google Maps.
+        </span>
       </div>
     );
   }
@@ -152,7 +155,7 @@ const InteractiveRouteMapInner: React.FC<{ insight: MapsRouteInsight }> = ({
   };
 
   return (
-    <div className="w-full h-[260px] sm:h-[300px] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+    <div className="w-full h-[260px] sm:h-[300px] rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
       <GoogleMap
         mapId="DEMO_MAP_ID"
         defaultCenter={center}
@@ -198,13 +201,14 @@ const InteractiveRouteMapInner: React.FC<{ insight: MapsRouteInsight }> = ({
           />
         </AdvancedMarker>
 
+        {/* Balão do Google é sempre branco: cores em hex para o tema escuro não clarear o texto. */}
         {activePin === 'base' && baseMarker && (
           <InfoWindow
             anchor={baseMarker}
             onCloseClick={() => setActivePin(null)}
           >
-            <div className="text-xs text-slate-800 max-w-[210px] space-y-0.5">
-              <div className="font-semibold text-slate-900">Base da equipe</div>
+            <div className="text-xs text-[#1e293b] max-w-[210px] space-y-0.5">
+              <div className="font-semibold text-[#0f172a]">Base da equipe</div>
               <div>{insight.baseAddressFormatted}</div>
             </div>
           </InfoWindow>
@@ -215,12 +219,12 @@ const InteractiveRouteMapInner: React.FC<{ insight: MapsRouteInsight }> = ({
             anchor={leadMarker}
             onCloseClick={() => setActivePin(null)}
           >
-            <div className="text-xs text-slate-800 max-w-[230px] space-y-1">
-              <div className="font-semibold text-[#0B6273]">Imóvel do lead</div>
+            <div className="text-xs text-[#1e293b] max-w-[230px] space-y-1">
+              <div className="font-semibold text-[#0f172a]">Imóvel do lead</div>
               <div>{insight.leadAddressFormatted}</div>
               {insight.distanceMiles !== null &&
                 insight.durationMinutes !== null && (
-                  <div className="font-mono text-[11px] text-slate-600">
+                  <div className="font-mono text-[11px] text-[#475569]">
                     {insight.distanceMiles} mi · ~{insight.durationMinutes} min de carro
                   </div>
                 )}
@@ -348,43 +352,37 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
   };
 
   return (
-    <div
-      className={`rounded-xl border border-slate-200 bg-slate-50/70 ${
-        compact ? 'p-3.5 sm:p-4 space-y-3' : 'p-4 sm:p-5 space-y-3.5'
-      }`}
-    >
+    <div className={compact ? 'space-y-3' : 'space-y-3.5'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <MapPin className="w-4 h-4 text-[#0B6273] shrink-0" />
-          <div className="min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900">
-              Área de atendimento, rota e região (Google Maps)
-            </h4>
-            <p className="text-xs text-slate-500">
-              Base: {baseLocation} · Raio sugerido: até {maxRadiusMiles} mi
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <MapPin className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
+            Área de atendimento, rota e região (Google Maps)
+          </h4>
+          <p className="text-xs text-slate-500">
+            Base: {baseLocation} · Raio sugerido: até {maxRadiusMiles} mi
+          </p>
         </div>
 
         <button
           type="button"
           onClick={handleCheckRouteAndGrounding}
           disabled={!hasLocationQuery || loading}
-          className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-[#0B6273] text-white text-xs sm:text-sm font-medium hover:bg-[#084d5b] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-medium hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           {loading ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               <span>Consultando Maps...</span>
             </>
           ) : insight ? (
             <>
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
               <span>Atualizar rota e região</span>
             </>
           ) : (
             <>
-              <Navigation className="w-3.5 h-3.5" />
+              <Navigation className="w-4 h-4" aria-hidden="true" />
               <span>Calcular distância e região</span>
             </>
           )}
@@ -399,8 +397,8 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
       )}
 
       {error && (
-        <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 text-xs text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -408,15 +406,15 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
       {insight && (
         <div className="space-y-3">
           {insight.mapsError && (
-            <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 text-xs text-amber-700">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{insight.mapsError}</span>
             </div>
           )}
 
           {insight.distanceMiles !== null && insight.durationMinutes !== null && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="bg-white border border-slate-200 rounded-lg px-3 py-2">
+              <div>
                 <div className="text-[11px] font-medium text-slate-500">
                   Distância da base
                 </div>
@@ -424,7 +422,7 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
                   {insight.distanceMiles} mi
                 </div>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg px-3 py-2">
+              <div>
                 <div className="text-[11px] font-medium text-slate-500">
                   Tempo estimado (trânsito)
                 </div>
@@ -433,16 +431,16 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
                 </div>
               </div>
               <div
-                className={`border rounded-lg px-3 py-2 flex items-center gap-2 ${
+                className={`flex items-center gap-2 ${
                   insight.inServiceArea
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                    ? 'text-emerald-700'
+                    : 'text-amber-700'
                 }`}
               >
                 {insight.inServiceArea ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
                 ) : (
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-semibold">
@@ -450,7 +448,7 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
                       ? 'Dentro da área'
                       : 'Acima do raio configurado'}
                   </div>
-                  <div className="text-[11px] opacity-80">
+                  <div className="text-[11px] text-slate-500">
                     Limite: {insight.maxRadiusMiles} mi
                   </div>
                 </div>
@@ -465,8 +463,8 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
             )}
 
           {insight.groundingSummaryPt && (
-            <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
-              <div className="text-xs font-semibold text-slate-800">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-slate-700">
                 Contexto da região (Google Maps + Claude)
               </div>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
@@ -488,7 +486,7 @@ export const LeadMapsPanel: React.FC<LeadMapsPanelProps> = ({
                           className="inline-flex items-center gap-1 text-[#0B6273] font-medium hover:underline"
                         >
                           <span>{src.title || 'Ver no Google Maps'}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
                         </a>
                         {src.reviewSnippets && src.reviewSnippets.length > 0 && (
                           <p className="text-[11px] text-slate-500 mt-0.5 pl-2 border-l-2 border-slate-200">

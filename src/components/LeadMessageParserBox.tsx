@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Eraser, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPaste, Eraser, Loader2, Sparkles } from 'lucide-react';
 
 interface LeadMessageParserBoxProps {
   text: string;
@@ -54,7 +54,7 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
       className={
         embedded
           ? 'space-y-4'
-          : 'bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4'
+          : 'bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4'
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -62,10 +62,11 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
           <h2
             className={
               embedded
-                ? 'text-sm font-semibold text-slate-800'
-                : 'text-base font-semibold text-slate-900'
+                ? 'flex items-center gap-2 text-sm font-semibold text-slate-900'
+                : 'flex items-center gap-2 text-base font-semibold text-slate-900'
             }
           >
+            <ClipboardPaste className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
             Colar mensagem do lead
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -76,12 +77,12 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
 
         <div className="flex items-center gap-3 text-xs text-slate-500">
           {parseSourceBadge && !error && (
-            <span className="font-medium text-[#0B6273]">
+            <span>
               {parseSourceBadge}
             </span>
           )}
           {parseSourceBadge && !error && text.trim().length > 0 && (
-            <span aria-hidden="true" className="text-slate-300">
+            <span aria-hidden="true" className="text-slate-400">
               ·
             </span>
           )}
@@ -90,9 +91,9 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
               type="button"
               onClick={onClear}
               disabled={isParsing}
-              className="inline-flex items-center gap-1.5 font-medium text-slate-500 hover:text-slate-900 disabled:opacity-50 py-1 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
-              <Eraser className="w-3.5 h-3.5" />
+              <Eraser className="w-4 h-4" aria-hidden="true" />
               <span>Limpar</span>
             </button>
           )}
@@ -105,12 +106,12 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
         value={text}
         onChange={(e) => onChangeText(e.target.value)}
         placeholder="Cole aqui a mensagem recebida do lead..."
-        className="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] resize-y transition-colors"
+        className="w-full p-3.5 rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] resize-y transition-colors"
       />
 
       {onPickOrigin && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-600">
+          <span className="text-xs font-medium text-slate-700">
             De onde veio?
           </span>
           {AVULSO_ORIGINS.map((opt) => {
@@ -121,10 +122,10 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
                 type="button"
                 onClick={() => onPickOrigin(opt)}
                 aria-pressed={active}
-                className={`h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
+                className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
                   active
                     ? 'bg-[#0B6273] border-[#0B6273] text-white'
-                    : 'bg-white border-slate-300 text-slate-700 hover:border-[#0B6273] hover:text-[#0B6273]'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 {originLabelPt(opt)}
@@ -134,37 +135,38 @@ export const LeadMessageParserBox: React.FC<LeadMessageParserBoxProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <button
           type="button"
           onClick={onParse}
           disabled={!text.trim() || isParsing}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#0B6273] text-white text-sm font-medium hover:bg-[#084E5C] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-medium hover:bg-[#084E5C] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
         >
           {isParsing ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               <span>Preenchendo...</span>
             </>
           ) : (
             <>
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
               <span>Preencher automaticamente</span>
             </>
           )}
         </button>
 
         {parsedSummary && !error && (
-          <div className="flex items-center gap-2 text-xs text-amber-900 bg-amber-50/80 border border-amber-200/90 rounded-xl px-3.5 py-2">
-            <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
+          <div className="flex items-start gap-2 text-xs text-slate-600">
+            <CheckCircle2 className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{parsedSummary}</span>
           </div>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs font-medium text-red-800">
-          {error}
+        <div className="flex items-start gap-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
     </Wrapper>

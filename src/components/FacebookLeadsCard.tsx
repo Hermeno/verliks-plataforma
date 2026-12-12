@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BarChart3, Bell, Facebook, FlaskConical, Loader2, RefreshCw, Trash2, X, Zap } from 'lucide-react';
+import { BarChart3, Bell, FlaskConical, Inbox, Loader2, RefreshCw, Trash2, X, Zap } from 'lucide-react';
 import { askNotificationPermission, notificationsSupported } from '../utils/newLeadAlert';
 import { FacebookLeadsState } from '../hooks/useFacebookLeads';
 import { FacebookLead, formatLeadAge } from '../utils/facebookLeads';
@@ -24,9 +24,9 @@ const DaySummaryButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     type="button"
     onClick={onClick}
     title="Números de hoje: leads, respondidos em até 3 minutos, tempo mediano e sem resposta"
-    className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline"
+    className="inline-flex items-center gap-1.5 h-9 font-medium text-slate-600 hover:text-slate-900"
   >
-    <BarChart3 className="w-3.5 h-3.5" />
+    <BarChart3 className="w-4 h-4" aria-hidden="true" />
     Resumo do dia
   </button>
 );
@@ -44,9 +44,9 @@ const EnableNotificationsButton: React.FC = () => {
       type="button"
       onClick={async () => setPermission(await askNotificationPermission())}
       title="Mostra um aviso na tela quando chegar lead novo (com o app aberto)"
-      className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline"
+      className="inline-flex items-center gap-1.5 h-9 font-medium text-slate-600 hover:text-slate-900"
     >
-      <Bell className="w-3.5 h-3.5" />
+      <Bell className="w-4 h-4" aria-hidden="true" />
       Ativar aviso
     </button>
   );
@@ -58,9 +58,9 @@ const CreateTestLeadButton: React.FC<{ onCreate: () => void }> = ({ onCreate }) 
     type="button"
     onClick={onCreate}
     title="Cria o lead fictício 'Teste Cliente' só neste aparelho. Nenhum SMS é enviado para ele."
-    className="inline-flex items-center gap-1 font-medium text-amber-700 hover:underline"
+    className="inline-flex items-center gap-1.5 h-9 font-medium text-amber-700 hover:underline"
   >
-    <FlaskConical className="w-3.5 h-3.5" />
+    <FlaskConical className="w-4 h-4" aria-hidden="true" />
     Lead de teste
   </button>
 );
@@ -89,13 +89,13 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
   if (configured !== true && !pending.some(isTestLead)) return null;
   if (pending.length === 0 && !error) {
     return (
-      <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
-        <span className="flex items-center gap-2 font-semibold text-slate-800">
-          <Facebook className="w-4 h-4 text-[#1877F2]" />
+      <div className="p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+        <span className="calc-card-title flex items-center gap-2 text-base font-semibold text-slate-900">
+          <Inbox className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
           Leads novos: nenhum agora
         </span>
-        <span className="flex flex-wrap items-center gap-3">
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DaySummaryButton onClick={() => setShowSummary((v) => !v)} />
           <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
@@ -103,9 +103,13 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             type="button"
             onClick={() => void refresh(true)}
             disabled={loading}
-            className="inline-flex items-center gap-1 font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 h-9 font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
           >
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            )}
             Atualizar
           </button>
         </span>
@@ -120,19 +124,19 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
   return (
     <section
       aria-label="Leads novos do Facebook e do site"
-      className="bg-white border-2 border-[#1877F2]/70 rounded-xl p-4 sm:p-5 space-y-3"
+      className="p-5 sm:p-6 space-y-4"
     >
       <div className="flex items-center justify-between gap-3">
-        <p className="calc-card-title flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Facebook className="w-5 h-5 text-[#1877F2]" />
+        <p className="calc-card-title flex items-center gap-2 text-base font-semibold text-slate-900">
+          <Inbox className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
           Leads novos
           {pending.length > 0 && (
-            <span className="min-w-6 h-6 px-2 inline-flex items-center justify-center rounded-full bg-[#1877F2] text-white text-xs font-bold">
+            <span className="font-normal text-slate-500 tabular-nums">
               {pending.length}
             </span>
           )}
         </p>
-        <span className="flex flex-wrap items-center justify-end gap-3 text-xs">
+        <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs">
           <DaySummaryButton onClick={() => setShowSummary((v) => !v)} />
           <CreateTestLeadButton onCreate={createTestLead} />
           <EnableNotificationsButton />
@@ -140,9 +144,13 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
             type="button"
             onClick={() => void refresh(true)}
             disabled={loading}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#0B6273] hover:underline disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 h-9 font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
           >
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            )}
             Atualizar
           </button>
         </span>
@@ -151,20 +159,21 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
       {summary}
 
       {error && (
-        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <p role="alert" className="text-xs text-red-700">
           {error}
         </p>
       )}
       {responses.error && (
-        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <p role="alert" className="text-xs text-red-700">
           {responses.error}
         </p>
       )}
       {testNotice && (
-        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{testNotice}</p>
+        <p className="text-xs text-amber-700">{testNotice}</p>
       )}
 
-      <ul className="space-y-2">
+      {/* -mx-3 + px-3: as linhas e o fundo do lead aberto vão um pouco além do texto. */}
+      <ul className="-mx-3 divide-y divide-slate-100 border-t border-slate-100 empty:hidden">
         {visible.map((lead) => {
           const place = [lead.city, lead.zip].filter(Boolean).join(' ');
           const details = lead.answers.map((a) => a.answer).filter(Boolean).join(' · ');
@@ -173,24 +182,18 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
           return (
             <li
               key={lead.id}
-              className={`rounded-lg border p-3 ${
-                isOpen ? 'border-[#0B6273] bg-[#0B6273]/5' : isTest ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200'
-              }`}
+              className={`px-3 py-3 ${isOpen ? 'bg-slate-50' : ''}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 min-w-0">
                     <span className="truncate">{lead.name || lead.phone || 'Sem nome'}</span>
                     {isTest ? (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">
+                      <span className="shrink-0 text-[10px] font-bold text-amber-700">
                         TESTE
                       </span>
                     ) : (
-                      <span
-                        className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                          lead.origin === 'site' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#1877F2]/10 text-[#1877F2]'
-                        }`}
-                      >
+                      <span className="shrink-0 text-[10px] font-semibold text-slate-500">
                         {lead.origin === 'site' ? `Site · ${lead.originLabel || 'Formulário'}` : 'Facebook'}
                       </span>
                     )}
@@ -200,7 +203,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                   </p>
                   {details && <p className="mt-1 text-xs text-slate-500 line-clamp-2">{details}</p>}
                   {isTest && (
-                    <p className="mt-1 text-[11px] font-medium text-amber-800">
+                    <p className="mt-1 text-[11px] font-medium text-amber-700">
                       Lead fictício, só neste aparelho. Nenhum SMS é enviado para ele.
                     </p>
                   )}
@@ -215,9 +218,9 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                     }}
                     aria-label="Apagar lead de teste"
                     title="Apagar lead de teste"
-                    className="shrink-0 p-1.5 rounded-md text-amber-700 hover:text-red-700 hover:bg-amber-100"
+                    className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 ) : (
                 <button
@@ -225,9 +228,9 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
                   onClick={() => mark(lead.id, 'dispensado')}
                   aria-label={`Dispensar lead ${lead.name || ''}`.trim()}
                   title="Dispensar (some da lista neste aparelho)"
-                  className="shrink-0 p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
                 )}
               </div>
@@ -235,9 +238,9 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
               <button
                 type="button"
                 onClick={() => onOpenLead(lead)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#094f5c]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border border-slate-300 bg-white text-[#0B6273] text-sm font-semibold hover:bg-slate-50"
               >
-                <Zap className="w-4 h-4" />
+                <Zap className="w-4 h-4" aria-hidden="true" />
                 Fazer orçamento
               </button>
               <LeadRespondedButton
@@ -256,7 +259,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
         <button
           type="button"
           onClick={() => setShowAll((v) => !v)}
-          className="text-xs font-medium text-[#0B6273] hover:underline"
+          className="h-9 text-xs font-medium text-[#0B6273] hover:underline"
         >
           {showAll ? 'Mostrar menos' : `Ver todos (${pending.length})`}
         </button>

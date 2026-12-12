@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   MessageSquare,
+  MessageSquareText,
   MessagesSquare,
   Users,
 } from 'lucide-react';
@@ -60,7 +61,14 @@ interface MessageAndHistoryLayerProps {
   chatBlockedReason?: string | null;
   /** Última mensagem já enviada para este telefone (do Twilio), se houver. */
   chatLastSent?: SmsMessage | null;
+  /** Ajuda para escolher os dias (ex.: dias perto da cliente), logo depois das opções de data. */
+  daysHelper?: React.ReactNode;
 }
+
+// Um só botão cheio por vez; os outros ficam com borda.
+const PRIMARY_BUTTON = 'bg-[#0B6273] hover:bg-[#084E5C] text-white font-semibold';
+const SECONDARY_BUTTON =
+  'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium';
 
 export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   input,
@@ -81,6 +89,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   onSendViaChat,
   chatBlockedReason = null,
   chatLastSent = null,
+  daysHelper,
 }) => {
   const [copied, setCopied] = useState(false);
   const [teamIndex, setTeamIndex] = useState(0);
@@ -139,6 +148,8 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   const selectedTeamNumber =
     teamWhatsAppNumbers[Math.min(teamIndex, teamWhatsAppNumbers.length - 1)] ??
     '';
+  // Botão cheio: o chat quando ele pode enviar; senão, o copiar.
+  const chatIsMain = Boolean(onSendViaChat) && !chatBlockedReason;
   const handleCopy = async () => {
     if (copyBlocked) return;
     await copyTextToClipboard(english);
@@ -149,11 +160,15 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
   return (
     <section
       id="orcamento-rapido"
-      className="scroll-mt-4 bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
+      className="scroll-mt-4 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+            <MessageSquareText
+              className="w-[18px] h-[18px] shrink-0 text-slate-400"
+              aria-hidden="true"
+            />
             Proposta pronta
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -163,7 +178,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
 
         <span
           className={`text-xs font-mono tabular-nums ${
-            wordCount > maxWords ? 'text-red-600 font-semibold' : 'text-slate-500'
+            wordCount > maxWords ? 'text-red-700 font-semibold' : 'text-slate-500'
           }`}
         >
           {wordCount}/{maxWords} palavras
@@ -175,15 +190,15 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
         <span className="font-medium text-slate-900">
           {input.clientName.trim() || 'Sem nome'}
         </span>
-        <span className="text-slate-300" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span>{input.city.trim() || 'Sem cidade'}</span>
-        <span className="text-slate-300" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span>{houseSizeSummary}</span>
-        <span className="text-slate-300" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span>
@@ -196,8 +211,8 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       </div>
 
       {missingFieldAlerts.length > 0 && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2 text-xs font-medium text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
             {missingFieldAlerts.join(' · ')} antes de copiar a mensagem.
           </span>
@@ -205,10 +220,10 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       )}
 
       {allViolations.length > 0 && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700 space-y-1">
+        <div className="text-xs font-medium text-red-700 space-y-1">
           {allViolations.map((v) => (
             <div key={v} className="flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{v}</span>
             </div>
           ))}
@@ -216,21 +231,21 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       )}
 
       {nameCheck.hasMismatch && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2 text-xs font-medium text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div className="flex items-start gap-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>Confira o nome antes de enviar.</span>
         </div>
       )}
 
       {/* Opções de data */}
       {input.serviceType === 'deep_clean' ? (
-        <div className="p-3 rounded-xl bg-[#EAF4F6]/70 border border-[#0B6273]/20 text-xs text-slate-700">
+        <div className="text-xs text-slate-700">
           <strong>Deep cleaning:</strong> envia a faixa de preço como &ldquo;first
           cleaning&rdquo; e pede pelo menos 3 fotos sem julgamento (ou uma visita), sem oferecer datas. Ao salvar, entra em{' '}
           <strong>Aguardando fotos</strong>.
         </div>
       ) : resolvedCityDates.isFixedCityDay ? (
-        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+        <div className="text-xs text-slate-700 space-y-1">
           <div>
             <strong>
               Dia fixo ({formatOfficialCityName(input.city)}):{' '}
@@ -270,7 +285,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             <div>
               <label
                 htmlFor="dayOption1"
-                className="block text-xs font-medium text-slate-600 mb-1"
+                className="block text-xs font-medium text-slate-700 mb-1"
               >
                 Dia opção 1
               </label>
@@ -278,7 +293,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
                 id="dayOption1"
                 value={day1Value}
                 onChange={(e) => onChangeDays(e.target.value, day2Value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
               >
                 {WEEKDAY_CHOICES.map((choice) => (
                   <option key={choice.value} value={choice.value}>
@@ -290,7 +305,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             <div>
               <label
                 htmlFor="dayOption2"
-                className="block text-xs font-medium text-slate-600 mb-1"
+                className="block text-xs font-medium text-slate-700 mb-1"
               >
                 Dia opção 2
               </label>
@@ -298,7 +313,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
                 id="dayOption2"
                 value={day2Value}
                 onChange={(e) => onChangeDays(day1Value, e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
               >
                 {WEEKDAY_CHOICES.map((choice) => (
                   <option key={choice.value} value={choice.value}>
@@ -330,15 +345,17 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
         </div>
       )}
 
+      {daysHelper}
+
       {/* Controle segmentado EN / PT */}
       <div className="space-y-2.5">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
           <button
             type="button"
             onClick={() => setPreviewLang('en')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               previewLang === 'en'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0B6273]'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -347,9 +364,9 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
           <button
             type="button"
             onClick={() => setPreviewLang('pt')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               previewLang === 'pt'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0B6273]'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -357,7 +374,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
           </button>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
           <pre className="whitespace-pre-wrap break-words font-sans text-sm text-slate-900 leading-relaxed">
             {previewLang === 'en' ? english : portuguese}
           </pre>
@@ -392,16 +409,14 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             <div className="space-y-1.5">
               {chatLastSent && (
                 <div
-                  className={`rounded-lg border p-2.5 text-xs flex items-start gap-1.5 ${
-                    sentState === 'failed'
-                      ? 'border-rose-200 bg-rose-50 text-rose-800'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  className={`text-xs flex items-start gap-1.5 ${
+                    sentState === 'failed' ? 'text-red-700' : 'text-slate-600'
                   }`}
                 >
                   {sentState === 'failed' ? (
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   ) : (
-                    <Check className="w-4 h-4 shrink-0" />
+                    <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" aria-hidden="true" />
                   )}
                   <span>
                     {sameAsSent ? 'Este orçamento já foi enviado' : 'Já existe mensagem enviada'} para este número
@@ -416,11 +431,11 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
                 onClick={handleChatClick}
                 disabled={copyBlocked || Boolean(chatBlockedReason)}
                 title={blockedTitle}
-                className={`w-full inline-flex items-center justify-center gap-2 h-12 px-4 rounded-xl text-white text-sm font-semibold disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors ${
-                  confirmResend ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#0C232B] hover:bg-[#123844]'
+                className={`w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                  chatIsMain ? PRIMARY_BUTTON : SECONDARY_BUTTON
                 }`}
               >
-                <MessagesSquare className="w-5 h-5" />
+                <MessagesSquare className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {confirmResend
                     ? 'Clique de novo para abrir e enviar outra'
@@ -447,16 +462,18 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
               ? [...missingFieldAlerts, ...allViolations].join(' · ')
               : 'Copiar mensagem em inglês'
           }
-          className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#084E5C] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+          className={`w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap ${
+            chatIsMain ? SECONDARY_BUTTON : PRIMARY_BUTTON
+          }`}
         >
           {copied ? (
             <>
-              <Check className="w-4 h-4" />
+              <Check className="w-4 h-4" aria-hidden="true" />
               <span>Mensagem copiada</span>
             </>
           ) : (
             <>
-              <Copy className="w-4 h-4" />
+              <Copy className="w-4 h-4" aria-hidden="true" />
               <span>Copiar mensagem em inglês</span>
             </>
           )}
@@ -466,9 +483,9 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
           <button
             type="button"
             onClick={onSaveToHistory}
-            className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-xl border border-slate-300 text-slate-800 bg-white text-xs sm:text-sm font-medium hover:bg-slate-50 transition-colors whitespace-nowrap"
+            className={`inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg text-xs sm:text-sm transition-colors whitespace-nowrap ${SECONDARY_BUTTON}`}
           >
-            <BookmarkCheck className="w-4 h-4 text-[#0B6273]" />
+            <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
             <span className="truncate">
               {justSaved ? 'Salvo como Enviado' : 'Salvar no histórico'}
             </span>
@@ -478,9 +495,9 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             <button
               type="button"
               onClick={onSaveAndOpenConversation}
-              className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-xl border border-[#0B6273]/30 text-[#0B6273] bg-[#EAF4F6]/60 text-xs sm:text-sm font-medium hover:bg-[#EAF4F6] transition-colors whitespace-nowrap"
+              className={`inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg text-xs sm:text-sm transition-colors whitespace-nowrap ${SECONDARY_BUTTON}`}
             >
-              <MessageSquare className="w-4 h-4" />
+              <MessageSquare className="w-4 h-4" aria-hidden="true" />
               <span>Salvar e abrir conversa</span>
             </button>
           )}
@@ -495,7 +512,7 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
               aria-label="Número da equipe"
               value={Math.min(teamIndex, teamWhatsAppNumbers.length - 1)}
               onChange={(e) => setTeamIndex(Number(e.target.value))}
-              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] sm:w-56"
+              className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] sm:w-56"
             >
               {teamWhatsAppNumbers.map((num, idx) => (
                 <option key={num} value={idx}>
@@ -508,9 +525,9 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
             href={buildWhatsAppLink(selectedTeamNumber, english)}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl border-2 border-[#25D366] text-[#128C4A] bg-white text-sm font-semibold hover:bg-[#25D366]/10 transition-colors"
+            className={`w-full sm:flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-sm transition-colors ${SECONDARY_BUTTON}`}
           >
-            <Users className="w-4 h-4" />
+            <Users className="w-4 h-4" aria-hidden="true" />
             <span>
               Enviar para a equipe
               {teamWhatsAppNumbers.length === 1 ? ` (${selectedTeamNumber})` : ''}
@@ -520,21 +537,21 @@ export const MessageAndHistoryLayer: React.FC<MessageAndHistoryLayerProps> = ({
       )}
 
       {saveError && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2 text-xs font-medium text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div className="flex items-start gap-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{saveError}</span>
         </div>
       )}
 
       {justSaved && onOpenLastSavedConversation && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-700">
           <span>Lead salvo com a mensagem inicial.</span>
           <button
             type="button"
             onClick={onOpenLastSavedConversation}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0B6273] text-white font-medium hover:bg-[#084E5C] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 h-9 font-medium text-[#0B6273] hover:underline whitespace-nowrap shrink-0"
           >
-            <MessageSquare className="w-3.5 h-3.5" />
+            <MessageSquare className="w-4 h-4" aria-hidden="true" />
             <span>Abrir conversa</span>
           </button>
         </div>

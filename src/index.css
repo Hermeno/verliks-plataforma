@@ -21,6 +21,10 @@
   }
 
   body {
+    /* clip, e não hidden, no body: corta o que sobra dos lados sem virar caixa
+     * de rolagem; com hidden a barra de cima, o menu lateral e a coluna do
+     * preço não ficam presos ao rolar (sticky). Navegador antigo fica no hidden. */
+    overflow-x: clip;
     font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: #0F172A;
@@ -47,7 +51,8 @@
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
-  textarea:focus-visible {
+  textarea:focus-visible,
+  summary:focus-visible {
     outline: 2px solid rgba(11, 98, 115, 0.45);
     outline-offset: 2px;
   }
@@ -81,7 +86,7 @@
 /* ------------------------------------------------------------------
  * Aba Calcular mais fácil de ler (celular e computador)
  * - letras maiores em todos os cartões da calculadora
- * - cada cartão com uma cor própria (faixa no topo + fundo claro)
+ * - cartões calmos: fundo branco, borda fina, sem cor própria
  * Só aparência: nenhuma regra aqui muda cálculo, envio ou dados.
  * ------------------------------------------------------------------ */
 .calc-easy {
@@ -108,54 +113,25 @@
 }
 
 .calc-card {
-  --tone: #0b6273;
-  --tone-bg: #f3f8f9;
-  --tone-border: #c9dfe3;
   min-width: 0;
 }
 
-.calc-card[data-tone='laranja'] { --tone: #ea580c; --tone-bg: #fff7ed; --tone-border: #fed7aa; }
-.calc-card[data-tone='rosa']    { --tone: #db2777; --tone-bg: #fdf2f8; --tone-border: #fbcfe8; }
-.calc-card[data-tone='roxo']    { --tone: #7c3aed; --tone-bg: #f5f3ff; --tone-border: #ddd6fe; }
-.calc-card[data-tone='azul']    { --tone: #0284c7; --tone-bg: #f0f9ff; --tone-border: #bae6fd; }
-.calc-card[data-tone='verde']   { --tone: #059669; --tone-bg: #ecfdf5; --tone-border: #a7f3d0; }
-.calc-card[data-tone='amarelo'] { --tone: #ca8a04; --tone-bg: #fefce8; --tone-border: #fde68a; }
-.calc-card[data-tone='petroleo']{ --tone: #0b6273; --tone-bg: #eef6f8; --tone-border: #b9d7dd; }
-.calc-card[data-tone='indigo']  { --tone: #4f46e5; --tone-bg: #eef2ff; --tone-border: #c7d2fe; }
-
-/* Cartão no estilo plataforma: fundo branco, borda fina, linha de cor no
- * topo e ícone do título na cor do cartão. Cada cartão continua com a sua
- * cor para ficar fácil separar um do outro. */
+/* Cartão calmo: fundo branco, borda fina, sem sombra e sem cor própria.
+ * Os ícones dos títulos ficam soltos (sem caixinha) e na cor do texto. */
 .calc-card > * {
   position: relative;
   background-color: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
-  border-top: 4px solid var(--tone) !important;
-  border-radius: 1rem !important;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 6px 20px -8px rgba(15, 23, 42, 0.08) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: none !important;
 }
 
-/* Ícone ao lado do título ganha um selo com a cor do cartão. */
-.calc-card h2 > svg:first-child,
-.calc-card .calc-card-title > svg:first-child {
-  color: var(--tone) !important;
-  background-color: var(--tone-bg);
-  box-shadow: 0 0 0 1px var(--tone-border);
-  border-radius: 0.6rem;
-  padding: 0.3rem;
-  width: 2rem !important;
-  height: 2rem !important;
-  flex-shrink: 0;
-}
-
-/* Títulos dos cartões maiores e na cor do cartão. */
+/* Títulos dos cartões um pouco maiores (letra da aba Calcular é maior). */
 .calc-card h2,
 .calc-card .calc-card-title {
-  font-size: 1.3rem !important;
-  line-height: 1.3 !important;
-  font-weight: 700 !important;
+  font-size: 1.15rem !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
 }
 
 .calc-card h2:not(.text-white),
@@ -172,7 +148,7 @@
 
 /* Subtítulos dentro de um cartão (ex.: partes do Lead avulso). */
 .calc-card h2.text-sm {
-  font-size: 1.1rem !important;
+  font-size: 1.05rem !important;
 }
 
 /* Botões de escolha (serviço, estado da casa, pets) quebram a linha em vez
@@ -188,8 +164,8 @@
 
 /* ------------------------------------------------------------------
  * TEMA ESCURO (opcional, botão sol/lua na barra de cima).
- * Cartões bem separados: fundo próprio, borda na cor do cartão,
- * números grandes coloridos. Só aparência: nada aqui muda cálculo,
+ * Cartões com fundo próprio e borda fina, sem cor e sem sombra.
+ * Só aparência: nada aqui muda cálculo,
  * envio de mensagens, travas ou dados. As trocas de cor das classes do
  * Tailwind ficam em tema-escuro.css (gerado).
  * ------------------------------------------------------------------ */
@@ -214,7 +190,8 @@
 .tema-escuro a:focus-visible,
 .tema-escuro input:focus-visible,
 .tema-escuro select:focus-visible,
-.tema-escuro textarea:focus-visible {
+.tema-escuro textarea:focus-visible,
+.tema-escuro summary:focus-visible {
   outline-color: rgba(92, 200, 220, 0.6);
 }
 
@@ -230,7 +207,15 @@
 .tema-escuro textarea {
   background-color: var(--te-inset);
   color: #f1f5f9;
-  border-color: var(--te-line-strong);
+}
+
+/* Borda na camada base: o âmbar de campo faltando e a borda do foco ganham dela. */
+@layer base {
+  .tema-escuro input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  .tema-escuro select,
+  .tema-escuro textarea {
+    border-color: var(--te-line-strong);
+  }
 }
 
 .tema-escuro input::placeholder,
@@ -243,26 +228,11 @@
   color: #f1f5f9;
 }
 
-/* Cores dos cartões no escuro (selo do ícone e borda). */
-.tema-escuro .calc-card                    { --tone: #2bb3cb; --tone-bg: rgb(43 179 203 / 0.14); --tone-border: rgb(43 179 203 / 0.4); }
-.tema-escuro .calc-card[data-tone='laranja'] { --tone: #fb923c; --tone-bg: rgb(251 146 60 / 0.14); --tone-border: rgb(251 146 60 / 0.4); }
-.tema-escuro .calc-card[data-tone='rosa']    { --tone: #f472b6; --tone-bg: rgb(244 114 182 / 0.14); --tone-border: rgb(244 114 182 / 0.4); }
-.tema-escuro .calc-card[data-tone='roxo']    { --tone: #a78bfa; --tone-bg: rgb(167 139 250 / 0.14); --tone-border: rgb(167 139 250 / 0.4); }
-.tema-escuro .calc-card[data-tone='azul']    { --tone: #38bdf8; --tone-bg: rgb(56 189 248 / 0.14); --tone-border: rgb(56 189 248 / 0.4); }
-.tema-escuro .calc-card[data-tone='verde']   { --tone: #34d399; --tone-bg: rgb(52 211 153 / 0.14); --tone-border: rgb(52 211 153 / 0.4); }
-.tema-escuro .calc-card[data-tone='amarelo'] { --tone: #facc15; --tone-bg: rgb(250 204 21 / 0.14); --tone-border: rgb(250 204 21 / 0.4); }
-.tema-escuro .calc-card[data-tone='petroleo']{ --tone: #2bb3cb; --tone-bg: rgb(43 179 203 / 0.14); --tone-border: rgb(43 179 203 / 0.4); }
-.tema-escuro .calc-card[data-tone='indigo']  { --tone: #818cf8; --tone-bg: rgb(129 140 248 / 0.14); --tone-border: rgb(129 140 248 / 0.4); }
-
-/* Cartão escuro com contorno na cor dele: fica bem separado do vizinho. */
+/* Cartão escuro: fundo próprio e borda fina, sem cor e sem sombra. */
 .tema-escuro .calc-card > * {
   background-color: var(--te-card) !important;
-  border: 1px solid var(--tone-border) !important;
-  border-top: 3px solid var(--tone) !important;
-  box-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.25),
-    0 10px 28px -14px var(--tone-border),
-    0 2px 6px rgb(0 0 0 / 0.35) !important;
+  border: 1px solid var(--te-line) !important;
+  box-shadow: none !important;
 }
 
 .tema-escuro .calc-card h2:not(.text-white),
@@ -276,12 +246,18 @@
   background-color: var(--te-inset);
 }
 
-/* Caixas dentro de um cartão ficam um tom acima, para separar do cartão. */
-.tema-escuro .calc-card > * .bg-white {
+/* Caixas dentro de um cartão ficam um tom acima, para separar do cartão.
+ * :where() não soma peso: o hover dos botões e os campos mantêm a cor deles. */
+.tema-escuro .calc-card > * :where(.bg-white) {
   background-color: #172339;
 }
 
-/* Indicadores do topo: cartão escuro com borda e número grande colorido. */
+/* Opção escolhida num controle de abas (EN / PT): um tom acima do trilho. */
+.tema-escuro .calc-card .bg-slate-100 > .bg-white {
+  background-color: var(--te-raise-2);
+}
+
+/* Números do dia no Financeiro: cartão escuro com borda na cor do número. */
 .tema-escuro .platform-stat {
   background-color: var(--te-card);
   border-color: var(--te-line);
@@ -291,10 +267,6 @@
 .tema-escuro .platform-stat[data-tone='verde']   { border-color: rgb(52 211 153 / 0.45); }
 .tema-escuro .platform-stat[data-tone='petroleo']{ border-color: rgb(43 179 203 / 0.45); }
 .tema-escuro .platform-stat[data-tone='indigo']  { border-color: rgb(129 140 248 / 0.45); }
-.tema-escuro .platform-stat[data-tone='laranja'] .platform-stat-value { color: #fb923c; }
-.tema-escuro .platform-stat[data-tone='verde']   .platform-stat-value { color: #34d399; }
-.tema-escuro .platform-stat[data-tone='petroleo'] .platform-stat-value { color: #5cc8dc; }
-.tema-escuro .platform-stat[data-tone='indigo']  .platform-stat-value { color: #a5b4fc; }
 
 /* Sombras claras do tema claro viram sombras escuras discretas. */
 .tema-escuro .shadow-xs,

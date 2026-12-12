@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, MessageSquareText, Save, X } from 'lucide-react';
+import { Info, Loader2, MessageSquare, Save, X } from 'lucide-react';
 import {
   CLAUDE_RECADO_MAX,
   DayControl,
@@ -35,20 +35,24 @@ function dateKeyOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// Escolhido = cor da marca; "Não pode" = cinza escuro; sem escolha = botão branco.
+const CHOSEN = 'border-[#0B6273] bg-[#0B6273] text-white hover:bg-[#084E5C]';
+const CHOSEN_NAO = 'border-transparent bg-slate-900 text-white';
+const UNCHOSEN = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
+
+/** tone = aparência do botão quando ele é a escolha atual. */
 const CHOICES: Array<{ label: string; choice: PeriodChoice; tone: string }> = [
-  { label: 'Normal', choice: { mode: 'normal' }, tone: 'border-slate-300 bg-white text-slate-800' },
-  { label: 'Não pode', choice: { mode: 'nao' }, tone: 'border-rose-300 bg-rose-50 text-rose-800' },
-  { label: 'Pode', choice: { mode: 'pode' }, tone: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
-  { label: 'Até 1 casa', choice: { mode: 'ate', max: 1 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
-  { label: 'Até 2 casas', choice: { mode: 'ate', max: 2 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
-  { label: 'Até 3 casas', choice: { mode: 'ate', max: 3 }, tone: 'border-sky-300 bg-sky-50 text-sky-800' },
+  { label: 'Normal', choice: { mode: 'normal' }, tone: CHOSEN },
+  { label: 'Não pode', choice: { mode: 'nao' }, tone: CHOSEN_NAO },
+  { label: 'Pode', choice: { mode: 'pode' }, tone: CHOSEN },
+  { label: 'Até 1 casa', choice: { mode: 'ate', max: 1 }, tone: CHOSEN },
+  { label: 'Até 2 casas', choice: { mode: 'ate', max: 2 }, tone: CHOSEN },
+  { label: 'Até 3 casas', choice: { mode: 'ate', max: 3 }, tone: CHOSEN },
 ];
 
 function ruleTone(rule: PeriodRule | null): string {
-  if (!rule) return 'border-slate-200 bg-white text-slate-700';
-  if (rule.mode === 'nao') return 'border-rose-300 bg-rose-50 text-rose-800';
-  if (rule.mode === 'pode') return 'border-emerald-300 bg-emerald-50 text-emerald-800';
-  return 'border-sky-300 bg-sky-50 text-sky-800';
+  if (!rule) return UNCHOSEN;
+  return rule.mode === 'nao' ? CHOSEN_NAO : CHOSEN;
 }
 
 function sameChoice(rule: PeriodRule | null, c: PeriodChoice): boolean {
@@ -89,11 +93,11 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
   return (
     <section
       id="recadosClaude"
-      className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
+      className="p-5 sm:p-6 space-y-4"
     >
       <div>
-        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-          <MessageSquareText className="w-5 h-5 text-[#0B6273]" />
+        <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+          <MessageSquare className="w-[18px] h-[18px] text-slate-400 shrink-0" aria-hidden="true" />
           Recados para o Claude
         </h2>
         <p className="text-sm text-slate-600 mt-1">
@@ -112,12 +116,12 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
               return (
                 <div
                   key={key}
-                  className={`rounded-xl border p-2 space-y-1.5 ${
-                    picking?.key === key ? 'border-[#0B6273] ring-2 ring-[#0B6273]/20' : 'border-slate-200'
+                  className={`rounded-lg border p-2 space-y-1.5 ${
+                    picking?.key === key ? 'border-[#0B6273]' : 'border-transparent'
                   }`}
                 >
-                  <div className="text-center text-sm font-bold text-slate-900 uppercase flex items-center justify-center gap-1">
-                    {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <div className="text-center text-sm font-semibold text-slate-900 uppercase flex items-center justify-center gap-1">
+                    {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                     {dayName(date, isToday)}
                   </div>
                   {PERIODS.map((p) => {
@@ -151,7 +155,7 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
           </div>
 
           {picking && pickedDay && (
-            <div className="rounded-xl border border-[#0B6273] bg-[#EAF4F6]/60 p-3 space-y-2">
+            <div className="border-t border-slate-100 pt-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-base font-semibold text-slate-900">
                   {dayName(pickedDay.date, pickedDay.isToday)} · {PERIOD_LABEL[picking.period]}
@@ -163,9 +167,9 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
                   type="button"
                   onClick={() => setPicking(null)}
                   aria-label="Fechar"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-white"
+                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-[18px] h-[18px]" aria-hidden="true" />
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -180,8 +184,8 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
                         if (!active) onSetPeriod(picking.key, picking.period, choice);
                         setPicking(null);
                       }}
-                      className={`h-12 rounded-xl border text-base font-semibold transition-colors disabled:opacity-50 ${tone} ${
-                        active ? 'ring-2 ring-offset-1 ring-[#0B6273]' : 'hover:brightness-95'
+                      className={`h-12 rounded-lg border text-base font-semibold transition-colors disabled:opacity-50 ${
+                        active ? tone : UNCHOSEN
                       }`}
                     >
                       {label}
@@ -189,7 +193,7 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
                   );
                 })}
               </div>
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-500">
                 Manhã = 9h ou 10h. Tarde = 13h ou 14h. "Até 2 casas" conta as casas já marcadas
                 naquele período.
               </p>
@@ -197,18 +201,19 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
           )}
         </>
       ) : (
-        <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        <p className="flex items-start gap-2 text-sm text-slate-600">
+          <Info className="w-4 h-4 mt-1 shrink-0 text-slate-400" aria-hidden="true" />
           Conecte a agenda Google para marcar Manhã e Tarde. O recado escrito abaixo já funciona.
         </p>
       )}
 
       {error && (
-        <p className="text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+        <p className="text-xs font-medium text-red-700">
           {error}
         </p>
       )}
 
-      <div className="space-y-2">
+      <div className="space-y-2 border-t border-slate-100 pt-4">
         <label htmlFor="claudeRecado" className="block text-sm font-medium text-slate-700">
           Recado escrito (vale para as próximas respostas)
         </label>
@@ -219,7 +224,7 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder='Ex.: "Sábado pode." "Não ofereça segunda de manhã."'
-          className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] resize-y"
+          className="w-full p-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] resize-y"
         />
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -230,16 +235,16 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
               setSavedFlash(true);
               window.setTimeout(() => setSavedFlash(false), 2500);
             }}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#0B6273] text-white text-xs font-semibold hover:bg-[#084E5C] disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0B6273] text-white text-xs font-semibold hover:bg-[#084E5C] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Save className="w-3.5 h-3.5" />
+            <Save className="w-4 h-4" aria-hidden="true" />
             <span>Salvar recado</span>
           </button>
           {recado.trim() && (
             <button
               type="button"
               onClick={() => onSaveRecado('')}
-              className="h-9 px-3 rounded-xl border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#0B6273]"
+              className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Apagar recado
             </button>

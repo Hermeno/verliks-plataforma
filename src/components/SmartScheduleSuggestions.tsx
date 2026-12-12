@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Car, Home, Info, MapPin, Navigation, RefreshCw } from 'lucide-react';
+import {
+  Calendar,
+  Car,
+  Check,
+  ChevronDown,
+  Home,
+  Info,
+  MapPin,
+  Navigation,
+  RefreshCw,
+} from 'lucide-react';
 import { CityFixedDayRule } from '../types/pricing';
 import { CalendarWorkspaceBridge } from '../utils/googleCalendarApi';
 import {
@@ -42,16 +52,12 @@ interface SmartScheduleSuggestionsProps {
   /** Recados para o Claude: dias sem período livre / com período liberado. */
   ownerBlockedKeys?: Set<string>;
   ownerAllowedKeys?: Set<string>;
+  /** Dentro de outro cartão: vira uma linha que abre e fecha (começa fechada). */
+  embedded?: boolean;
 }
 
 /** Espera o usuário parar de digitar antes de chamar o Maps. */
 const DRIVE_DEBOUNCE_MS = 1200;
-
-const TIER_BADGE: Record<SmartDateSuggestion['tier'], string> = {
-  'muito-perto': 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  perto: 'bg-sky-50 text-sky-800 border-sky-200',
-  'sem-vizinho': 'bg-slate-50 text-slate-600 border-slate-200',
-};
 
 const TIER_LABEL: Record<SmartDateSuggestion['tier'], string> = {
   'muito-perto': 'Muito perto',
@@ -82,23 +88,24 @@ const SuggestionRow: React.FC<{
           </span>
           <span className="text-[11px] text-slate-500">{item.en}</span>
           {isBest && (
-            <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#0B6273] text-white">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-[#0B6273]">
               Melhor opção
             </span>
           )}
           {inMessage && (
-            <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-600 text-white">
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">
+              <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
               Na mensagem
             </span>
           )}
         </div>
         <div className="mt-0.5 flex items-start gap-1 text-xs text-slate-700">
           {driveText ? (
-            <Car className="w-3.5 h-3.5 mt-px shrink-0 text-[#0B6273]" />
+            <Car className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
           ) : item.distanceMiles !== null ? (
-            <Navigation className="w-3.5 h-3.5 mt-px shrink-0 text-[#0B6273]" />
+            <Navigation className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
           ) : (
-            <Calendar className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400" />
+            <Calendar className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
           )}
           <span>
             {driveText ? (
@@ -112,34 +119,29 @@ const SuggestionRow: React.FC<{
               'Sem serviço por perto'
             )}
             {driveLoading && !driveText && item.distanceMiles !== null && (
-              <span className="text-slate-400"> · calculando rota…</span>
+              <span className="text-slate-500"> · calculando rota…</span>
             )}
-            <span className="text-slate-400"> · {eventsLabel(item.eventsCount)}</span>
+            <span className="text-slate-500"> · {eventsLabel(item.eventsCount)}</span>
           </span>
         </div>
       </div>
-      <span
-        className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded border ${TIER_BADGE[item.tier]}`}
-      >
+      <span className="shrink-0 text-[11px] font-medium text-slate-500">
         {TIER_LABEL[item.tier]}
       </span>
     </>
   );
 
-  const baseClass =
-    'w-full flex items-center justify-between gap-3 px-3 py-3 rounded-lg border text-left transition-colors';
-  const toneClass = isBest
-    ? 'border-[#0B6273] bg-[#EAF4F6]/70'
-    : 'border-slate-200 bg-white';
+  // Linhas de lista (o pai põe a divisória), sem caixa por dia.
+  const baseClass = 'w-full flex items-center justify-between gap-3 py-2 text-left';
 
   if (!onPick) {
-    return <div className={`${baseClass} ${toneClass}`}>{content}</div>;
+    return <div className={baseClass}>{content}</div>;
   }
   return (
     <button
       type="button"
       onClick={() => onPick(item.dateKey)}
-      className={`${baseClass} ${toneClass} hover:border-[#0B6273] hover:bg-[#EAF4F6]/50`}
+      className={`${baseClass} px-2 transition-colors hover:bg-slate-50`}
     >
       {content}
     </button>
@@ -161,6 +163,7 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
   footerHint,
   ownerBlockedKeys,
   ownerAllowedKeys,
+  embedded = false,
 }) => {
   const result = useMemo(
     () =>
@@ -251,8 +254,8 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
   const driveBlock = result.leadPlace ? (
     <div className="space-y-1.5">
       {homeAddress ? (
-        <div className="flex items-start gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-          <Home className="w-3.5 h-3.5 mt-px shrink-0 text-[#0B6273]" />
+        <div className="flex items-start gap-1.5 text-xs text-slate-700">
+          <Home className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
           <span>
             {homeText ? (
               <>
@@ -275,7 +278,7 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
         </p>
       )}
       {mapsFailed && (
-        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+        <p className="text-[11px] text-amber-700">
           {driveStatus === 'sem-chave'
             ? 'Google Maps não configurado no servidor (chave GOOGLE_MAPS_API_KEY). Mostrando a distância em linha reta.'
             : 'Não consegui falar com o Google Maps agora. Mostrando a distância em linha reta.'}
@@ -284,33 +287,68 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
     </div>
   ) : null;
 
+  const refreshButton = calendarIntegration.connected ? (
+    <button
+      type="button"
+      onClick={calendarIntegration.onRefresh}
+      disabled={calendarIntegration.isLoading}
+      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+    >
+      <RefreshCw
+        className={`w-4 h-4 ${calendarIntegration.isLoading ? 'animate-spin' : ''}`}
+        aria-hidden="true"
+      />
+      <span>Atualizar</span>
+    </button>
+  ) : null;
+
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="calc-card-title flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <MapPin className="w-5 h-5 text-[#7c3aed]" />
+        <MapPin className="w-[18px] h-[18px] shrink-0 text-slate-400" aria-hidden="true" />
         <span>Agenda: dias perto da cliente</span>
       </div>
-      {calendarIntegration.connected && (
-        <button
-          type="button"
-          onClick={calendarIntegration.onRefresh}
-          disabled={calendarIntegration.isLoading}
-          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${calendarIntegration.isLoading ? 'animate-spin' : ''}`}
-          />
-          <span>Atualizar</span>
-        </button>
-      )}
+      {refreshButton}
     </div>
   );
 
+  // Resumo da linha fechada (modo embutido): só com o que já foi calculado.
+  const summaryStatus = !calendarIntegration.connected
+    ? 'agenda desconectada'
+    : result.status === 'ok' && result.near.length > 0
+    ? result.near[0].pt
+    : null;
+
+  const frame = (body: React.ReactNode) =>
+    embedded ? (
+      <details className="group border-t border-slate-100 pt-3">
+        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <MapPin className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="text-sm font-medium text-slate-800">Dias perto da cliente</span>
+          {summaryStatus && (
+            <span className="min-w-0 truncate text-xs text-slate-500">{summaryStatus}</span>
+          )}
+          <ChevronDown
+            className="ml-auto w-4 h-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="mt-3 space-y-3">
+          {refreshButton && <div className="flex justify-end">{refreshButton}</div>}
+          {body}
+        </div>
+      </details>
+    ) : (
+      <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        {header}
+        {body}
+      </section>
+    );
+
   if (!calendarIntegration.connected) {
     if (hideConnectPrompt) return null;
-    return (
-      <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        {header}
+    return frame(
+      <>
         <p className="text-xs text-slate-600">
           Conecte o Google Calendar para o sistema achar os dias em que a Dany já
           atende perto deste cliente (até {SMART_SCHEDULE_MAX_RADIUS_MILES} milhas).
@@ -326,24 +364,22 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
           <p className="text-xs text-red-700">{calendarIntegration.error}</p>
         )}
         {driveBlock}
-      </section>
+      </>
     );
   }
 
   const bestKey = result.near[0]?.dateKey ?? null;
 
-  return (
-    <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-      {header}
-
+  return frame(
+    <>
       {calendarIntegration.error && (
-        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+        <p className="text-xs text-red-700">
           {calendarIntegration.error}
         </p>
       )}
 
       {result.status === 'lead-sem-local' ? (
-        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+        <p className="text-xs text-amber-700">
           {leadCity || leadZip
             ? 'Não reconheci a cidade/CEP do cliente. Confira a grafia ou informe o ZIP code para calcular os dias mais próximos.'
             : 'Informe a cidade ou o ZIP code do cliente para calcular os dias mais próximos.'}
@@ -361,9 +397,9 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
       {driveBlock}
 
       {result.status === 'ok' && (
-        <div className="space-y-2">
+        <div className="divide-y divide-slate-100">
           {result.near.length === 0 ? (
-            <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+            <p className="text-xs text-slate-500">
               Nenhum serviço marcado a até {SMART_SCHEDULE_MAX_RADIUS_MILES} milhas nas
               próximas 4 semanas. Use um dos dias padrão abaixo.
             </p>
@@ -384,24 +420,26 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
       )}
 
       {result.others.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Dias padrão (sem serviço por perto)
           </div>
-          {result.others.map((item) => (
-            <SuggestionRow
-              key={item.dateKey}
-              item={item}
-              isBest={false}
-              onPick={onPickDate}
-              inMessage={proposalDateKeys.includes(item.dateKey)}
-            />
-          ))}
+          <div className="divide-y divide-slate-100">
+            {result.others.map((item) => (
+              <SuggestionRow
+                key={item.dateKey}
+                item={item}
+                isBest={false}
+                onPick={onPickDate}
+                inMessage={proposalDateKeys.includes(item.dateKey)}
+              />
+            ))}
+          </div>
         </div>
       )}
 
       <div className="flex items-start gap-1.5 text-[11px] text-slate-500">
-        <Info className="w-3.5 h-3.5 mt-px shrink-0" />
+        <Info className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
         <span>
           Os dias são escolhidos pela distância em linha reta (até{' '}
           {SMART_SCHEDULE_MAX_RADIUS_MILES} milhas). O tempo de carro vem do
@@ -417,11 +455,11 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
       </div>
 
       {footerHint && (
-        <div className="flex items-start gap-1.5 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
-          <Calendar className="w-3.5 h-3.5 mt-px shrink-0" />
+        <div className="flex items-start gap-1.5 text-xs text-slate-600">
+          <Calendar className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
           <span>{footerHint}</span>
         </div>
       )}
-    </section>
+    </>
   );
 };

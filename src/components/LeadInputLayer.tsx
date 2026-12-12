@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Check, Image as ImageIcon, Info, Trash2, Upload } from 'lucide-react';
+import { Camera, Check, House, Image as ImageIcon, Info, Trash2, Upload } from 'lucide-react';
 import {
   DEEP_CLEAN_INCLUDED_PT,
   FREQUENCY_LABELS,
@@ -119,10 +119,10 @@ const PlacesAddressInput: React.FC<{
           setOpen(true);
         }}
         placeholder="Ex: 120 Atlantic St, Stamford (opcional)"
-        className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+        className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
       />
       {open && suggestions.length > 0 && (
-        <ul className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+        <ul className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
           {suggestions.map((suggestion, idx) => (
             <li key={idx}>
               <button
@@ -131,7 +131,7 @@ const PlacesAddressInput: React.FC<{
                   e.preventDefault();
                   void handleSelectSuggestion(suggestion);
                 }}
-                className="w-full text-left px-3 py-2 text-xs sm:text-sm text-slate-800 hover:bg-[#EAF4F6] transition-colors cursor-pointer"
+                className="w-full text-left px-3 py-2 text-xs sm:text-sm text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 {suggestion.placePrediction?.text.text}
               </button>
@@ -183,7 +183,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
   const isMissing = (field: string) => missingFields.has(field);
   const inputHighlightClass = (field: string) =>
     isMissing(field)
-      ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-300/60'
+      ? 'border-amber-300 bg-white'
       : 'border-slate-300 bg-white';
 
   const isLikelyImageFile = (file: File) => {
@@ -263,19 +263,19 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
     <section
       className={
         embedded
-          ? 'space-y-5 sm:space-y-6 border-t border-slate-200 pt-5'
-          : 'bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5 sm:space-y-6'
+          ? 'space-y-5 sm:space-y-6 border-t border-slate-100 pt-5'
+          : 'bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5 sm:space-y-6'
       }
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
+          {/* baseline do texto (não do ícone): o contador "x/8 fotos" fica alinhado ao título */}
           <h2
-            className={
-              embedded
-                ? 'text-sm font-semibold text-slate-800'
-                : 'text-base font-semibold text-slate-900'
-            }
+            className={`flex items-baseline gap-2 font-semibold text-slate-900 ${
+              embedded ? 'text-sm' : 'text-base'
+            }`}
           >
+            <House className="w-[18px] h-[18px] self-center text-slate-400 shrink-0" aria-hidden="true" />
             Dados da cliente e da casa
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -310,7 +310,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onClearMissingField('clientName');
             }}
             placeholder="Ex: Sarah Johnson"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'clientName'
             )}`}
           />
@@ -337,7 +337,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onClearMissingField('phone');
             }}
             placeholder="Ex: (203) 555-0199"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'phone'
             )}`}
           />
@@ -364,7 +364,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onClearMissingField('email');
             }}
             placeholder="Ex: sarah@email.com"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'email'
             )}`}
           />
@@ -401,7 +401,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               }
             }}
             placeholder="Ex: 06901"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'zipCode'
             )}`}
           />
@@ -434,7 +434,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               }))
             }
             placeholder="Ex: Stamford"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'city'
             )}`}
           />
@@ -461,7 +461,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onClearMissingField('desiredDate');
             }}
             placeholder="Ex: Nov 25 / Friday"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'desiredDate'
             )}`}
           />
@@ -488,7 +488,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onClearMissingField('bestContact');
             }}
             placeholder="Ex: SMS, Ligação, Email"
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'bestContact'
             )}`}
           />
@@ -502,7 +502,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             htmlFor="leadOrigin"
             className="block text-sm font-medium text-slate-700 mb-1.5"
           >
-            Origem do lead <span className="text-red-600">*</span>
+            Origem do lead <span className="text-red-700">*</span>
             {isMissing('origin') && (
               <span className="ml-1.5 text-xs font-medium text-amber-700">
                 (obrigatório para salvar)
@@ -521,7 +521,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               }));
               if (nextOrigin) onClearMissingField('origin');
             }}
-            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+            className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
               'origin'
             )}`}
           >
@@ -550,7 +550,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 onChange((prev) => ({ ...prev, adCode: e.target.value }))
               }
               placeholder="Ex: AD-04F"
-              className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+              className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
             />
           </div>
         )}
@@ -589,7 +589,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 onChange((prev) => ({ ...prev, streetAddress: e.target.value }))
               }
               placeholder="Ex: 120 Atlantic St, Stamford (opcional)"
-              className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+              className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
             />
           )}
         </div>
@@ -633,7 +633,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 ? 'Não usado na visita avulsa'
                 : `Ref. ${calc.selectedTier.refSqFt} sq ft`
             }
-            className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+            className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base font-mono tabular-nums text-slate-900 placeholder:text-slate-400 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
           />
         </div>
 
@@ -652,7 +652,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               onChange((prev) => ({ ...prev, notes: e.target.value }))
             }
             placeholder="Pedidos extras, preferência de horário, detalhes do imóvel..."
-            className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+            className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
           />
         </div>
       </div>
@@ -660,9 +660,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
       {/* Tipo de serviço (separado da Frequência) */}
       <div
         className={`space-y-2.5 ${
-          isMissing('serviceType')
-            ? 'bg-amber-50 border border-amber-300 rounded-lg p-3.5 sm:p-4'
-            : ''
+          isMissing('serviceType') ? 'border-l-2 border-amber-300 pl-3' : ''
         }`}
       >
         <label className="block text-sm font-medium text-slate-700">
@@ -687,7 +685,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 className={`h-11 sm:h-10 px-3 rounded-lg text-sm font-medium border transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#0B6273] text-white border-[#0B6273]'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-[#0B6273]/60 hover:bg-slate-50'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
                 {SERVICE_TYPE_LABELS[type]}
@@ -700,14 +698,12 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
       {/* Frequência separada quando Tipo = Recorrente */}
       {input.serviceType === 'recorrente' && (
         <div
-          className={`space-y-2.5 rounded-lg p-3.5 sm:p-4 border ${
-            isMissing('frequency')
-              ? 'bg-amber-50 border-amber-300'
-              : 'bg-[#F0F7F9] border-[#0B6273]/20'
+          className={`space-y-2.5 ${
+            isMissing('frequency') ? 'border-l-2 border-amber-300 pl-3' : ''
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-sm font-medium text-slate-800">
+            <label className="text-sm font-medium text-slate-700">
               Frequência da recorrência
               {isMissing('frequency') && (
                 <span className="ml-1.5 text-xs font-medium text-amber-700">
@@ -715,7 +711,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 </span>
               )}
             </label>
-            <span className="text-xs text-[#0B6273]">
+            <span className="text-xs text-slate-500">
               Calcula 1ª limpeza + valor recorrente separados
             </span>
           </div>
@@ -733,7 +729,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   className={`h-11 sm:h-10 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[#0B6273] text-white border-[#0B6273]'
-                      : 'bg-white text-slate-700 border-slate-300 hover:border-[#0B6273]/60'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
                   {FREQUENCY_LABELS[freq]}
@@ -746,9 +742,9 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
 
       {/* Visita avulsa vs Casa + Estado + Pets + Extras */}
       {isVisitaAvulsa ? (
-        <div className="space-y-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
+        <div className="space-y-4">
           <div className="flex items-start gap-2.5 text-sm text-slate-700">
-            <Info className="w-4 h-4 text-[#0B6273] shrink-0 mt-0.5" />
+            <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               Visita avulsa (sem outra limpeza): não utiliza tabela de casas,
               square feet, estado da casa ou pets.
@@ -776,7 +772,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   className={`flex items-center justify-between min-h-[48px] px-3.5 sm:px-4 py-3 rounded-lg border text-sm font-medium transition-colors text-left ${
                     active
                       ? 'bg-[#0B6273] text-white border-[#0B6273]'
-                      : 'bg-white text-slate-800 border-slate-300 hover:border-[#0B6273]/60'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
                   <span className="min-w-0">{VISITA_AVULSA_LABELS[opt]}</span>
@@ -815,7 +811,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                     },
                   }))
                 }
-                className="w-24 h-11 sm:h-10 px-3 rounded-lg border border-slate-300 text-base font-mono tabular-nums text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]"
+                className="w-24 h-11 sm:h-10 px-3 rounded-lg border border-slate-300 text-base font-mono tabular-nums text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273]"
               />
               <span className="text-xs text-slate-500">
                 Mínimo de ${config.visitaAvulsa.soJanelasMinimo} aplicado
@@ -855,7 +851,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                 }));
                 onClearMissingField('selectedTierId');
               }}
-              className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273] ${inputHighlightClass(
+              className={`w-full h-11 sm:h-10 px-3 rounded-lg border text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/20 focus:border-[#0B6273] ${inputHighlightClass(
                 'selectedTierId'
               )}`}
             >
@@ -867,8 +863,8 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             </select>
 
             {calc.tierUpgradedBySqFt && (
-              <div className="flex items-center gap-2 text-xs text-[#0B6273] bg-[#EAF4F6] border border-[#0B6273]/20 rounded-lg px-3 py-2">
-                <Info className="w-4 h-4 shrink-0" />
+              <div className="flex items-start gap-2 text-xs text-slate-700">
+                <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   Square feet ({calc.parsedSqFt} sq ft) passou de 30% da Ref. (
                   {calc.selectedTier.refSqFt} sq ft). Aplicando faixa acima:{' '}
@@ -897,7 +893,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                       className={`h-11 sm:h-10 px-3 sm:px-2.5 rounded-lg text-sm sm:text-xs font-medium border transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[#0B6273] text-white border-[#0B6273]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:border-[#0B6273]/60'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                       }`}
                     >
                       {conditionLabels[cond]}
@@ -924,7 +920,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                       className={`h-11 sm:h-10 px-3 sm:px-2.5 rounded-lg text-sm sm:text-xs font-medium border transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[#0B6273] text-white border-[#0B6273]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:border-[#0B6273]/60'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                       }`}
                     >
                       {petsLabels[pet]}
@@ -937,22 +933,22 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
 
           {/* Deep Clean / Move-in/Move-out inclusões */}
           {isDeepCleanScope && (
-            <div className="bg-[#EAF4F6] border border-[#0B6273]/25 rounded-lg p-4 space-y-2">
-              <div className="text-sm font-semibold text-[#0B6273]">
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-slate-700">
                 Incluído automaticamente em {SERVICE_TYPE_LABELS[input.serviceType]}:
               </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm text-slate-800">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm text-slate-700">
                 {(isMoveInOut
                   ? MOVE_IN_OUT_INCLUDED_PT
                   : DEEP_CLEAN_INCLUDED_PT
                 ).map((item) => (
                   <li key={item} className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-[#0B6273] shrink-0" />
+                    <Check className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-slate-600 pt-1">
+              <p className="text-xs text-slate-500 pt-1">
                 {isMoveInOut
                   ? 'Armários, forno e geladeira por dentro já estão incluídos a $0 no Move-in/Move-out.'
                   : `Geladeira por dentro NÃO está incluída e segue como extra opcional de $${config.extras.geladeira}.`}
@@ -968,15 +964,11 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Forno por dentro */}
               <div
-                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border ${
-                  isDeepCleanScope
-                    ? 'bg-slate-50 border-slate-200'
-                    : input.extras.forno
-                    ? 'bg-[#EAF4F6] border-[#0B6273]/40'
-                    : 'bg-white border-slate-200'
+                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border border-slate-200 ${
+                  isDeepCleanScope ? 'bg-slate-50' : 'bg-white'
                 }`}
               >
-                <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none flex-1">
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none flex-1">
                   <input
                     type="checkbox"
                     checked={isDeepCleanScope ? true : input.extras.forno}
@@ -991,22 +983,18 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   />
                   <span>Forno por dentro</span>
                 </label>
-                <span className="text-xs font-mono tabular-nums font-medium text-[#0B6273] shrink-0 ml-2">
+                <span className="text-xs font-mono tabular-nums font-medium text-slate-600 shrink-0 ml-2">
                   {isDeepCleanScope ? 'incluído ($0)' : `$${config.extras.forno}`}
                 </span>
               </div>
 
               {/* Geladeira por dentro (incluída a $0 no Move-in/Move-out) */}
               <div
-                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border ${
-                  isMoveInOut
-                    ? 'bg-slate-50 border-slate-200'
-                    : input.extras.geladeira
-                    ? 'bg-[#EAF4F6] border-[#0B6273]/40'
-                    : 'bg-white border-slate-200'
+                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border border-slate-200 ${
+                  isMoveInOut ? 'bg-slate-50' : 'bg-white'
                 }`}
               >
-                <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none flex-1">
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none flex-1">
                   <input
                     type="checkbox"
                     checked={isMoveInOut ? true : input.extras.geladeira}
@@ -1021,26 +1009,18 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   />
                   <span>Geladeira por dentro</span>
                 </label>
-                <span
-                  className={`text-xs font-mono tabular-nums font-medium shrink-0 ml-2 ${
-                    isMoveInOut ? 'text-[#0B6273]' : 'text-slate-700'
-                  }`}
-                >
+                <span className="text-xs font-mono tabular-nums font-medium text-slate-600 shrink-0 ml-2">
                   {isMoveInOut ? 'incluído ($0)' : `$${config.extras.geladeira}`}
                 </span>
               </div>
 
               {/* Janelas ($15 por janela + quantidade) */}
               <div
-                className={`flex flex-wrap items-center justify-between gap-2 min-h-[48px] px-3.5 py-2.5 rounded-lg border ${
-                  isDeepCleanScope
-                    ? 'bg-slate-50 border-slate-200'
-                    : input.extras.janelas
-                    ? 'bg-[#EAF4F6] border-[#0B6273]/40'
-                    : 'bg-white border-slate-200'
+                className={`flex flex-wrap items-center justify-between gap-2 min-h-[48px] px-3.5 py-2.5 rounded-lg border border-slate-200 ${
+                  isDeepCleanScope ? 'bg-slate-50' : 'bg-white'
                 }`}
               >
-                <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none">
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={isDeepCleanScope ? true : input.extras.janelas}
@@ -1077,11 +1057,11 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                             },
                           }))
                         }
-                        className="w-20 h-10 sm:h-9 px-2.5 rounded border border-slate-300 bg-white text-base font-mono tabular-nums text-slate-900"
+                        className="w-20 h-10 sm:h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-base font-mono tabular-nums text-slate-900"
                       />
                     </div>
                   )}
-                  <span className="text-xs font-mono tabular-nums font-medium text-[#0B6273]">
+                  <span className="text-xs font-mono tabular-nums font-medium text-slate-600">
                     {isDeepCleanScope
                       ? 'incluído ($0)'
                       : `$${config.extras.janelaPorUnidade}/un.`}
@@ -1091,15 +1071,11 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
 
               {/* Armários por dentro (incluído a $0 no Move-in/Move-out) */}
               <div
-                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border ${
-                  isMoveInOut
-                    ? 'bg-slate-50 border-slate-200'
-                    : input.extras.armarios
-                    ? 'bg-[#EAF4F6] border-[#0B6273]/40'
-                    : 'bg-white border-slate-200'
+                className={`flex items-center justify-between min-h-[48px] px-3.5 py-2.5 rounded-lg border border-slate-200 ${
+                  isMoveInOut ? 'bg-slate-50' : 'bg-white'
                 }`}
               >
-                <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none flex-1">
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none flex-1">
                   <input
                     type="checkbox"
                     checked={isMoveInOut ? true : input.extras.armarios}
@@ -1114,24 +1090,16 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   />
                   <span>Armários por dentro</span>
                 </label>
-                <span
-                  className={`text-xs font-mono tabular-nums font-medium shrink-0 ml-2 ${
-                    isMoveInOut ? 'text-[#0B6273]' : 'text-slate-700'
-                  }`}
-                >
+                <span className="text-xs font-mono tabular-nums font-medium text-slate-600 shrink-0 ml-2">
                   {isMoveInOut ? 'incluído ($0)' : `$${config.extras.armarios}`}
                 </span>
               </div>
 
               {/* Roupa de cama ($10 por cama) */}
               <div
-                className={`sm:col-span-2 flex flex-wrap items-center justify-between gap-2 min-h-[48px] px-3.5 py-2.5 rounded-lg border ${
-                  input.extras.roupaDeCama
-                    ? 'bg-[#EAF4F6] border-[#0B6273]/40'
-                    : 'bg-white border-slate-200'
-                }`}
+                className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 min-h-[48px] px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white"
               >
-                <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none">
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={input.extras.roupaDeCama}
@@ -1170,11 +1138,11 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                             },
                           }))
                         }
-                        className="w-20 h-10 sm:h-9 px-2.5 rounded border border-slate-300 bg-white text-base font-mono tabular-nums text-slate-900"
+                        className="w-20 h-10 sm:h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-base font-mono tabular-nums text-slate-900"
                       />
                     </div>
                   )}
-                  <span className="text-xs font-mono tabular-nums font-medium text-slate-700">
+                  <span className="text-xs font-mono tabular-nums font-medium text-slate-600">
                     ${config.extras.roupaDeCama}/cama
                   </span>
                 </div>
@@ -1185,7 +1153,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
       )}
 
       {/* Upload de fotos do imóvel */}
-      <div className="space-y-3 pt-2 border-t border-slate-100">
+      <div className="space-y-3 pt-4 border-t border-slate-100">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <label className="block text-sm font-medium text-slate-700">
@@ -1199,9 +1167,9 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={photos.length >= 8}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-11 sm:h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:border-[#0B6273] hover:text-[#0B6273] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-11 sm:h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
-            <Upload className="w-4 h-4" />
+            <Upload className="w-4 h-4" aria-hidden="true" />
             <span>Adicionar fotos</span>
           </button>
           <input
@@ -1215,7 +1183,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
         </div>
 
         {uploadNotice && (
-          <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
+          <div className="text-xs text-amber-700">
             {uploadNotice}
           </div>
         )}
@@ -1224,9 +1192,9 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full py-6 px-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 hover:bg-slate-50 hover:border-[#0B6273]/50 transition-colors flex flex-col items-center justify-center gap-1.5 text-center"
+            className="w-full py-6 px-4 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 transition-colors flex flex-col items-center justify-center gap-1.5 text-center"
           >
-            <Camera className="w-5 h-5 text-slate-400" />
+            <Camera className="w-5 h-5 text-slate-400" aria-hidden="true" />
             <span className="text-sm font-medium text-slate-700">
               Clique para selecionar as fotos do lead
             </span>
@@ -1243,7 +1211,7 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
               >
                 {brokenPreviewIds[photo.id] ? (
                   <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center text-xs text-slate-600 gap-1">
-                    <ImageIcon className="w-5 h-5 text-slate-400" />
+                    <ImageIcon className="w-5 h-5 text-slate-400" aria-hidden="true" />
                     <span className="truncate max-w-full font-medium">
                       {photo.name}
                     </span>
@@ -1265,9 +1233,9 @@ export const LeadInputLayer: React.FC<LeadInputLayerProps> = ({
                   type="button"
                   onClick={() => onRemovePhoto(photo.id)}
                   aria-label={`Remover ${photo.name}`}
-                  className="absolute top-1.5 right-1.5 w-8 h-8 sm:w-7 sm:h-7 rounded-md bg-slate-900/75 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+                  className="absolute top-1.5 right-1.5 w-9 h-9 rounded-lg bg-slate-900/75 text-white flex items-center justify-center hover:bg-slate-900 transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             ))}
