@@ -1,8 +1,7 @@
-// Conectar o Gmail da Dany Clean Pro (uma vez) para o e-mail do atendimento.
+// Conectar o Gmail da empresa (uma vez) para o e-mail do atendimento.
 // Mesma janela do Google da agenda; a permissão pedida é só "enviar e-mail".
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from './apiClient';
-import { DEFAULT_GOOGLE_CALENDAR_EMAIL } from './googleCalendarAuth';
 
 const GMAIL_SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/gmail.send'];
 
@@ -67,7 +66,6 @@ export function useGmailStatus(enabled: boolean) {
         ux_mode: 'popup',
         select_account: true,
         include_granted_scopes: false,
-        login_hint: DEFAULT_GOOGLE_CALENDAR_EMAIL,
         callback: (resp) => {
           if (resp.error || !resp.code) {
             setBusy(false);

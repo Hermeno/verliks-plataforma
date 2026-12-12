@@ -22,6 +22,8 @@ interface DashboardAndHistoryViewProps {
   onDeleteRecord: (id: string) => void;
   onOpenNegotiation: (id: string) => void;
   onGoToCalculator: () => void;
+  /** Cartão da Meta: só com o recurso automations (o servidor devolve 402 sem ele). */
+  showMetaCrm: boolean;
 }
 
 const STATUS_OPTIONS: QuoteStatus[] = ['Enviado', 'Fechou', 'Perdeu'];
@@ -44,6 +46,7 @@ export const DashboardAndHistoryView: React.FC<
   onDeleteRecord,
   onOpenNegotiation,
   onGoToCalculator,
+  showMetaCrm,
 }) => {
   const [filterStatus, setFilterStatus] = useState<'Todos' | QuoteStatus>(
     'Todos'
@@ -122,7 +125,7 @@ export const DashboardAndHistoryView: React.FC<
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <MetaCrmCard records={records} />
+      {showMetaCrm && <MetaCrmCard records={records} />}
 
       {/* Faixa executiva de KPIs (elevação única com divisórias finas) */}
       <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">

@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { Calendar, Calculator, MessageSquare, ShieldCheck } from 'lucide-react';
+import { Calendar, Calculator, MessageSquare } from 'lucide-react';
+import { PLATFORM_NAME } from '../../shared/brand';
 import {
   sendPrimaryPasswordReset,
   signInPrimaryWithEmail,
   signInPrimaryWithGoogle,
   signUpPrimaryWithEmail,
 } from '../utils/firebaseClient';
-
-interface AuthGateProps {
-  onAuthenticated: () => void;
-}
 
 const LABEL_CLASS = 'block text-sm font-medium text-slate-700';
 const INPUT_CLASS =
@@ -49,7 +46,8 @@ function authErrorMessage(err: unknown): string | null {
     : 'Não foi possível entrar agora. Tente novamente.';
 }
 
-export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
+// Depois de entrar, quem abre a empresa é o App (ele ouve a mudança de login).
+export const AuthGate: React.FC = () => {
   const [mode, setMode] = useState<'entrar' | 'criar'>('entrar');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -74,7 +72,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
   const handleGoogleSignIn = () =>
     run(async () => {
       await signInPrimaryWithGoogle();
-      onAuthenticated();
     });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -82,7 +79,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
     void run(async () => {
       if (mode === 'entrar') {
         await signInPrimaryWithEmail(email, password);
-        onAuthenticated();
         return;
       }
       const sentTo = await signUpPrimaryWithEmail(name, email, password);
@@ -127,12 +123,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           }}
         />
 
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#0B6273] border border-white/15 flex items-center justify-center font-display font-bold text-sm tracking-tight text-white">
-            DC
-          </div>
+        <div className="relative z-10">
           <span className="font-display font-bold text-lg tracking-tight text-white">
-            Dany Clean Pro
+            {PLATFORM_NAME}
           </span>
         </div>
 
@@ -172,34 +165,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                 <strong className="text-white block font-medium">
                   Google Agenda e rotas reais
                 </strong>
-                Disponibilidade verificada e cálculo de distância em Connecticut.
+                Disponibilidade verificada e cálculo de distância até cada cliente.
               </div>
             </div>
           </div>
         </div>
 
         <div className="relative z-10 text-xs text-slate-400">
-          Dany Clean Pro · Connecticut
+          {PLATFORM_NAME}
         </div>
       </aside>
 
       {/* Área de login à direita */}
       <main className="lg:col-span-7 flex items-center justify-center p-5 sm:p-10">
         <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-9 shadow-[0_2px_10px_rgba(15,23,42,0.05)] space-y-6">
-          <div className="flex items-center gap-3 lg:hidden pb-2 border-b border-slate-100">
-            <div className="w-9 h-9 rounded-xl bg-[#0C232B] flex items-center justify-center font-display font-bold text-xs text-white shrink-0">
-              DC
-            </div>
+          <div className="lg:hidden pb-2 border-b border-slate-100">
             <span className="font-display font-bold text-base tracking-tight text-slate-900">
-              Dany Clean Pro
+              {PLATFORM_NAME}
             </span>
           </div>
 
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B6273]">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Acesso restrito da equipe</span>
-            </div>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">
               {mode === 'entrar' ? 'Entrar na plataforma' : 'Criar sua conta'}
             </h2>

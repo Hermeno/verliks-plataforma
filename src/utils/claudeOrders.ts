@@ -17,6 +17,7 @@ import {
   parsePeriodMarker,
   periodOfTime,
 } from './claudeMarkers';
+import { wsKey } from './workspace';
 
 export type { PeriodKey } from './claudeMarkers';
 export { periodMarkerTitle } from './claudeMarkers';
@@ -173,7 +174,7 @@ export const CLAUDE_RECADO_MAX = 500;
 
 export function loadClaudeRecado(): string {
   try {
-    return (localStorage.getItem(RECADO_KEY) || '').slice(0, CLAUDE_RECADO_MAX);
+    return (localStorage.getItem(wsKey(RECADO_KEY)) || '').slice(0, CLAUDE_RECADO_MAX);
   } catch {
     return '';
   }
@@ -182,8 +183,8 @@ export function loadClaudeRecado(): string {
 export function saveClaudeRecado(text: string): void {
   try {
     const clean = text.trim().slice(0, CLAUDE_RECADO_MAX);
-    if (clean) localStorage.setItem(RECADO_KEY, clean);
-    else localStorage.removeItem(RECADO_KEY);
+    if (clean) localStorage.setItem(wsKey(RECADO_KEY), clean);
+    else localStorage.removeItem(wsKey(RECADO_KEY));
   } catch {
     /* sem espaço no aparelho: segue sem recado */
   }

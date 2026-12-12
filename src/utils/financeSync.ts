@@ -1,9 +1,9 @@
-// Nuvem (Firestore) do financeiro das casas. Só as contas autorizadas
-// (mesmas das regras do Firestore) leem e gravam. Nada é apagado: casa
+// Nuvem (Firestore) do financeiro das casas. Só os membros da empresa
+// (regras do Firestore) leem e gravam. Nada é apagado: casa
 // tirada da lista fica com status "removida".
 import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
-import { auth, db, isAuthorizedFirebaseUser } from './firebaseClient';
-import { WORKSPACE_ID, ensureWorkspaceRoot } from './firestoreSync';
+import { auth, db, isVerifiedUser } from './firebaseClient';
+import { activeWorkspaceId } from './workspace';
 import { FinanceJob, sanitizeFinanceJob } from './financeJobs';
 import { HelperPayment, sanitizeHelperPayment } from './helperPayments';
 import { CashEntry, sanitizeCashEntry } from './cashEntries';
@@ -13,7 +13,7 @@ export const FINANCE_SCHEMA_VERSION = 2;
 
 function currentEmail(): string {
   const user = auth.currentUser;
-  if (!user || !isAuthorizedFirebaseUser(user) || !user.email) {
+  if (!user || !isVerifiedUser(user) || !user.email) {
     throw new Error('Entre com a conta Google autorizada para salvar na nuvem.');
   }
   return user.email.toLowerCase();
@@ -21,9 +21,8 @@ function currentEmail(): string {
 
 export async function upsertFinanceJobToFirestore(job: FinanceJob): Promise<void> {
   const email = currentEmail();
-  await ensureWorkspaceRoot(email);
-  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, COLLECTION, job.id), {
-    workspaceId: WORKSPACE_ID,
+  await setDoc(doc(db, 'workspaces', activeWorkspaceId(), COLLECTION, job.id), {
+    workspaceId: activeWorkspaceId(),
     schemaVersion: FINANCE_SCHEMA_VERSION,
     updatedByEmail: email,
     serverUpdatedAt: serverTimestamp(),
@@ -57,8 +56,8 @@ export function subscribeFinanceJobs(
   onError: (err: Error) => void
 ): () => void {
   const q = query(
-    collection(db, 'workspaces', WORKSPACE_ID, COLLECTION),
-    where('workspaceId', '==', WORKSPACE_ID)
+    collection(db, 'workspaces', activeWorkspaceId(), COLLECTION),
+    where('workspaceId', '==', activeWorkspaceId())
   );
   return onSnapshot(
     q,
@@ -79,9 +78,8 @@ const HELPER_PAYMENTS = 'helperPayments';
 
 export async function upsertHelperPaymentToFirestore(p: HelperPayment): Promise<void> {
   const email = currentEmail();
-  await ensureWorkspaceRoot(email);
-  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, HELPER_PAYMENTS, p.id), {
-    workspaceId: WORKSPACE_ID,
+  await setDoc(doc(db, 'workspaces', activeWorkspaceId(), HELPER_PAYMENTS, p.id), {
+    workspaceId: activeWorkspaceId(),
     schemaVersion: 1,
     updatedByEmail: email,
     serverUpdatedAt: serverTimestamp(),
@@ -110,8 +108,8 @@ export function subscribeHelperPayments(
   onError: (err: Error) => void
 ): () => void {
   const q = query(
-    collection(db, 'workspaces', WORKSPACE_ID, HELPER_PAYMENTS),
-    where('workspaceId', '==', WORKSPACE_ID)
+    collection(db, 'workspaces', activeWorkspaceId(), HELPER_PAYMENTS),
+    where('workspaceId', '==', activeWorkspaceId())
   );
   return onSnapshot(
     q,
@@ -130,9 +128,8 @@ const CASH_ENTRIES = 'cashEntries';
 
 export async function upsertCashEntryToFirestore(e: CashEntry): Promise<void> {
   const email = currentEmail();
-  await ensureWorkspaceRoot(email);
-  await setDoc(doc(db, 'workspaces', WORKSPACE_ID, CASH_ENTRIES, e.id), {
-    workspaceId: WORKSPACE_ID,
+  await setDoc(doc(db, 'workspaces', activeWorkspaceId(), CASH_ENTRIES, e.id), {
+    workspaceId: activeWorkspaceId(),
     schemaVersion: 1,
     updatedByEmail: email,
     serverUpdatedAt: serverTimestamp(),
@@ -157,8 +154,8 @@ export function subscribeCashEntries(
   onError: (err: Error) => void
 ): () => void {
   const q = query(
-    collection(db, 'workspaces', WORKSPACE_ID, CASH_ENTRIES),
-    where('workspaceId', '==', WORKSPACE_ID)
+    collection(db, 'workspaces', activeWorkspaceId(), CASH_ENTRIES),
+    where('workspaceId', '==', activeWorkspaceId())
   );
   return onSnapshot(
     q,

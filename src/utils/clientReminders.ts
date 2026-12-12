@@ -1,5 +1,6 @@
 import { LeadQuoteRecord } from '../types/pricing';
 import { GoogleCalendarEvent } from './googleCalendarApi';
+import { wsKey } from './workspace';
 
 /**
  * Lembretes para o cliente (versão grátis, sem envio automático).
@@ -345,7 +346,7 @@ export function buildReminderMessage(
 /* Marcação "enviado" (fica só neste navegador)                         */
 /* ------------------------------------------------------------------ */
 
-export const REMINDERS_SENT_STORAGE_KEY = 'dany_clean_pro_reminders_sent_v1';
+export const REMINDERS_SENT_STORAGE_KEY = 'reminders_sent_v1';
 const SENT_MAX_AGE_MS = 21 * 24 * 60 * 60 * 1000;
 
 export type ReminderSentMap = Record<string, string>;
@@ -356,7 +357,7 @@ export function reminderSentKey(eventId: string, kind: ReminderKind): string {
 
 export function loadReminderSentMap(): ReminderSentMap {
   try {
-    const raw = window.localStorage.getItem(REMINDERS_SENT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(REMINDERS_SENT_STORAGE_KEY));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -376,7 +377,7 @@ export function loadReminderSentMap(): ReminderSentMap {
 /** Retorna false se o navegador não deixou salvar. */
 export function saveReminderSentMap(map: ReminderSentMap): boolean {
   try {
-    window.localStorage.setItem(REMINDERS_SENT_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(wsKey(REMINDERS_SENT_STORAGE_KEY), JSON.stringify(map));
     return true;
   } catch {
     return false;

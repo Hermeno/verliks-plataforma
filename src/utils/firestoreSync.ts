@@ -3,15 +3,11 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocFromServer,
-  getDocsFromServer,
   onSnapshot,
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import { DEFAULT_PRICING_CONFIG } from '../data/defaultPricing';
 import {
@@ -26,32 +22,15 @@ import {
   auth,
   db,
   handleFirestoreError,
-  isAuthorizedFirebaseUser,
+  isVerifiedUser,
 } from './firebaseClient';
-import { getLocalDateString } from './negotiationEngine';
 import {
-  FirestoreMigrationLocalState,
-  PreMigrationBackupRecord,
-  buildBackupPayload,
-  hasLocalPricingSaved,
-  loadFirestoreMigrationState,
-  loadLastBackupAt,
-  loadPotentialHelpers,
-  loadPreMigrationLocalBackup,
-  loadPricingConfig,
-  loadQuoteHistory,
   normalizeQuoteRecord,
   sanitizeHelpersList,
-  saveFirestoreMigrationState,
-  savePreMigrationLocalBackup,
   upgradePricingConfig,
 } from './storage';
+import { activeWorkspaceId } from './workspace';
 
-export const WORKSPACE_ID = 'dany_clean_pro';
-const WORKSPACE_NAME = 'Dany Clean Pro';
-const WORKSPACE_OWNER_EMAIL = 'wagnergoisoficial@gmail.com';
-// Mantém <= 10 operações por lote para respeitar o limite do Firestore de 20 chamadas exists()/get() por writeBatch nas regras de segurança
-const BATCH_CHUNK_SIZE = 10;
 
 export interface SyncMetaRecord {
   lastBackupAt: string | null;
@@ -60,13 +39,6 @@ export interface SyncMetaRecord {
   migratedLeadCount: number;
   migratedHelperCount: number;
   recordVersion: number;
-}
-
-export interface MigrationResult {
-  ran: boolean;
-  migratedLeads: number;
-  migratedHelpers: number;
-  externalBackupTriggered: boolean;
 }
 
 function clampString(val: unknown, maxLen: number, fallback = ''): string {
@@ -122,7 +94,7 @@ function stripUndefinedDeep<T>(value: T): T {
 
 function getAuthenticatedUserEmail(): string {
   const user = auth.currentUser;
-  if (!user || !isAuthorizedFirebaseUser(user) || !user.email) {
+  if (!user || !isVerifiedUser(user) || !user.email) {
     throw new Error('Sessão autorizada do Firebase não encontrada.');
   }
   return user.email.trim().toLowerCase();
@@ -158,12 +130,12 @@ export function toFirestorePricingPayload(
 ) {
   const safe = upgradePricingConfig(config) ?? DEFAULT_PRICING_CONFIG;
   return {
-    workspaceId: WORKSPACE_ID,
+    workspaceId: activeWorkspaceId(),
     schemaVersion: 4,
     recordVersion: Math.max(1, Math.floor(recordVersion)),
     updatedAt: clampNonEmpty(nowIso, 64, new Date().toISOString()),
     serverUpdatedAt: serverTimestamp(),
-    updatedByEmail: clampNonEmpty(userEmail.toLowerCase(), 160, WORKSPACE_OWNER_EMAIL),
+    updatedByEmail: clampString(userEmail.toLowerCase(), 160),
     tiers: stripUndefinedDeep(safe.tiers).slice(0, DEFAULT_PRICING_CONFIG.tiers.length),
     moveInOutPercent: nonNegNum(safe.moveInOutPercent, 0),
     conditionModeratePercent: nonNegNum(safe.conditionModeratePercent, 0),
@@ -275,12 +247,12 @@ function toFirestoreLeadPayload(
     : [];
 
   return {
-    workspaceId: WORKSPACE_ID,
+    workspaceId: activeWorkspaceId(),
     schemaVersion: 4,
     recordVersion: Math.max(1, Math.floor(recordVersion)),
     updatedAt: clampNonEmpty(nowIso, 64, new Date().toISOString()),
     serverUpdatedAt: serverTimestamp(),
-    updatedByEmail: clampNonEmpty(userEmail.toLowerCase(), 160, WORKSPACE_OWNER_EMAIL),
+    updatedByEmail: clampString(userEmail.toLowerCase(), 160),
     id: docId,
     createdAt: clampNonEmpty(preserveCreatedAt || normalized.createdAt, 64, nowIso),
     clientName: clampNonEmpty(normalized.clientName, 200, 'Lead sem nome'),
@@ -350,12 +322,12 @@ function toFirestoreHelperPayload(
 ) {
   const docId = normalizeDocId(helper.id);
   return {
-    workspaceId: WORKSPACE_ID,
+    workspaceId: activeWorkspaceId(),
     schemaVersion: 1,
     recordVersion: Math.max(1, Math.floor(recordVersion)),
     updatedAt: clampNonEmpty(nowIso, 64, new Date().toISOString()),
     serverUpdatedAt: serverTimestamp(),
-    updatedByEmail: clampNonEmpty(userEmail.toLowerCase(), 160, WORKSPACE_OWNER_EMAIL),
+    updatedByEmail: clampString(userEmail.toLowerCase(), 160),
     id: docId,
     name: clampNonEmpty(helper.name, 200, 'Contato sem nome'),
     phone: clampString(helper.phone, 80),
@@ -584,39 +556,14 @@ export function reconcileRemoteHelpersWithLocal(
   return { helpers, preservedLocalOnly: false };
 }
 
-export async function ensureWorkspaceRoot(
-  userEmail: string
-): Promise<void> {
-  const wsPath = `workspaces/${WORKSPACE_ID}`;
-  const wsRef = doc(db, 'workspaces', WORKSPACE_ID);
-  try {
-    const snap = await getDocFromServer(wsRef);
-    if (!snap.exists()) {
-      await setDoc(wsRef, {
-        workspaceId: WORKSPACE_ID,
-        name: WORKSPACE_NAME,
-        ownerEmail: WORKSPACE_OWNER_EMAIL,
-        schemaVersion: 1,
-        recordVersion: 1,
-        updatedByEmail: userEmail.toLowerCase(),
-        serverUpdatedAt: serverTimestamp(),
-      });
-      await getDocFromServer(wsRef);
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, wsPath);
-  }
-}
-
 export async function savePricingToFirestore(
   config: PricingConfig
 ): Promise<void> {
   const userEmail = getAuthenticatedUserEmail();
-  const path = `workspaces/${WORKSPACE_ID}/settings/pricing`;
-  const ref = doc(db, 'workspaces', WORKSPACE_ID, 'settings', 'pricing');
+  const path = `workspaces/${activeWorkspaceId()}/settings/pricing`;
+  const ref = doc(db, 'workspaces', activeWorkspaceId(), 'settings', 'pricing');
 
   try {
-    await ensureWorkspaceRoot(userEmail);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       const existingVersion = snap.exists()
@@ -643,11 +590,10 @@ export async function upsertLeadToFirestore(
 ): Promise<void> {
   const userEmail = getAuthenticatedUserEmail();
   const docId = normalizeDocId(lead.id);
-  const path = `workspaces/${WORKSPACE_ID}/leads/${docId}`;
-  const ref = doc(db, 'workspaces', WORKSPACE_ID, 'leads', docId);
+  const path = `workspaces/${activeWorkspaceId()}/leads/${docId}`;
+  const ref = doc(db, 'workspaces', activeWorkspaceId(), 'leads', docId);
 
   try {
-    await ensureWorkspaceRoot(userEmail);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       const nowIso = new Date().toISOString();
@@ -708,9 +654,9 @@ export async function upsertLeadToFirestore(
 
 export async function deleteLeadFromFirestore(leadId: string): Promise<void> {
   const docId = normalizeDocId(leadId);
-  const path = `workspaces/${WORKSPACE_ID}/leads/${docId}`;
+  const path = `workspaces/${activeWorkspaceId()}/leads/${docId}`;
   try {
-    await deleteDoc(doc(db, 'workspaces', WORKSPACE_ID, 'leads', docId));
+    await deleteDoc(doc(db, 'workspaces', activeWorkspaceId(), 'leads', docId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -721,11 +667,10 @@ export async function upsertHelperToFirestore(
 ): Promise<void> {
   const userEmail = getAuthenticatedUserEmail();
   const docId = normalizeDocId(helper.id);
-  const path = `workspaces/${WORKSPACE_ID}/helpers/${docId}`;
-  const ref = doc(db, 'workspaces', WORKSPACE_ID, 'helpers', docId);
+  const path = `workspaces/${activeWorkspaceId()}/helpers/${docId}`;
+  const ref = doc(db, 'workspaces', activeWorkspaceId(), 'helpers', docId);
 
   try {
-    await ensureWorkspaceRoot(userEmail);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       const nowIso = new Date().toISOString();
@@ -763,9 +708,9 @@ export async function deleteHelperFromFirestore(
   helperId: string
 ): Promise<void> {
   const docId = normalizeDocId(helperId);
-  const path = `workspaces/${WORKSPACE_ID}/helpers/${docId}`;
+  const path = `workspaces/${activeWorkspaceId()}/helpers/${docId}`;
   try {
-    await deleteDoc(doc(db, 'workspaces', WORKSPACE_ID, 'helpers', docId));
+    await deleteDoc(doc(db, 'workspaces', activeWorkspaceId(), 'helpers', docId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -773,11 +718,10 @@ export async function deleteHelperFromFirestore(
 
 export async function updateSyncMetaLastBackup(isoDate: string): Promise<void> {
   const userEmail = getAuthenticatedUserEmail();
-  const path = `workspaces/${WORKSPACE_ID}/meta/sync`;
-  const ref = doc(db, 'workspaces', WORKSPACE_ID, 'meta', 'sync');
+  const path = `workspaces/${activeWorkspaceId()}/meta/sync`;
+  const ref = doc(db, 'workspaces', activeWorkspaceId(), 'meta', 'sync');
 
   try {
-    await ensureWorkspaceRoot(userEmail);
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       const nowIso = new Date().toISOString();
@@ -786,7 +730,7 @@ export async function updateSyncMetaLastBackup(isoDate: string): Promise<void> {
         ? Number(existing.recordVersion || 1) + 1
         : 1;
       tx.set(ref, {
-        workspaceId: WORKSPACE_ID,
+        workspaceId: activeWorkspaceId(),
         schemaVersion: 1,
         recordVersion: nextVersion,
         lastBackupAt: clampOptionalString(isoDate, 64),
@@ -813,9 +757,6 @@ export async function importBackupBundleToFirestore(
   helpers: PotentialHelperRecord[],
   backupTimestampIso: string
 ): Promise<void> {
-  const userEmail = getAuthenticatedUserEmail();
-  await ensureWorkspaceRoot(userEmail);
-
   await savePricingToFirestore(pricingConfig);
 
   for (const lead of leads) {
@@ -827,654 +768,6 @@ export async function importBackupBundleToFirestore(
   }
 
   await updateSyncMetaLastBackup(backupTimestampIso);
-}
-
-function triggerExternalJsonBackupDownload(
-  pricingConfig: PricingConfig,
-  history: LeadQuoteRecord[],
-  helpers: PotentialHelperRecord[]
-): boolean {
-  try {
-    const payload = buildBackupPayload(pricingConfig, history, helpers);
-    const json = JSON.stringify(payload, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const dateStamp = getLocalDateString();
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `dany-clean-pro-pre-migracao-${dateStamp}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    return true;
-  } catch (err) {
-    console.warn('Não foi possível disparar o download automático do JSON:', err);
-    return false;
-  }
-}
-
-export interface MigrationBatchOp {
-  collection: 'settings' | 'leads' | 'helpers';
-  docId: string;
-  payload: Record<string, unknown>;
-  sourcePricing?: PricingConfig;
-  sourceLead?: LeadQuoteRecord;
-  sourceHelper?: PotentialHelperRecord;
-}
-
-export interface MigrationRemoteSnapshot {
-  pricingRaw: Record<string, unknown> | null;
-  leadsRaw: Array<{ id: string; data: Record<string, unknown> }>;
-  helpersRaw: Array<{ id: string; data: Record<string, unknown> }>;
-  metaRaw: Record<string, unknown> | null;
-}
-
-export interface MigrationLocalData {
-  userEmail: string;
-  localPricing: PricingConfig;
-  localLeads: LeadQuoteRecord[];
-  localHelpers: PotentialHelperRecord[];
-  localLastBackup: string | null;
-  localMigrationState: FirestoreMigrationLocalState | null;
-  preMigrationBackup: PreMigrationBackupRecord | null;
-  hasSavedLocalConfig: boolean;
-}
-
-export interface MigrationAdapter {
-  ensureWorkspace: (userEmail: string) => Promise<void>;
-  fetchServerState: () => Promise<MigrationRemoteSnapshot>;
-  commitBatchChunk: (ops: MigrationBatchOp[]) => Promise<void>;
-  verifyServerState: () => Promise<{
-    settingsValid: boolean;
-    leadIds: Set<string>;
-    helperIds: Set<string>;
-  }>;
-  finalizeSyncMeta: (metaInput: {
-    userEmail: string;
-    completedAt: string;
-    localLastBackup: string | null;
-    leadCount: number;
-    helperCount: number;
-  }) => Promise<void>;
-  savePreMigrationBackup: (record: PreMigrationBackupRecord) => void;
-  triggerExternalBackupDownload: (
-    pricing: PricingConfig,
-    leads: LeadQuoteRecord[],
-    helpers: PotentialHelperRecord[]
-  ) => boolean;
-  saveLocalMigrationState: (state: FirestoreMigrationLocalState) => void;
-}
-
-function hasUnpushedLeadChanges(
-  localLead: LeadQuoteRecord,
-  remoteLead: LeadQuoteRecord,
-  remoteVersion: number
-): boolean {
-  const remoteInteractionIds = new Set(
-    (remoteLead.interactionHistory || []).map((entry) => entry.id)
-  );
-  const hasMissingInteraction = (localLead.interactionHistory || []).some(
-    (entry) => entry?.id && !remoteInteractionIds.has(entry.id)
-  );
-  if (hasMissingInteraction) return true;
-
-  const localVer = localLead.recordVersion ?? 0;
-  const localTs = Date.parse(localLead.updatedAt || '') || 0;
-  const remoteTs = Date.parse(remoteLead.updatedAt || remoteLead.createdAt || '') || 0;
-  return localTs > remoteTs && localVer >= remoteVersion;
-}
-
-export async function executeSafeMigration(
-  localData: MigrationLocalData,
-  adapter: MigrationAdapter
-): Promise<MigrationResult> {
-  const {
-    userEmail,
-    localPricing,
-    localLeads,
-    localHelpers,
-    localLastBackup,
-    localMigrationState,
-    preMigrationBackup,
-    hasSavedLocalConfig,
-  } = localData;
-
-  await adapter.ensureWorkspace(userEmail);
-
-  const remoteState = await adapter.fetchServerState();
-
-  const remotePricingValid = remoteState.pricingRaw
-    ? upgradePricingConfig(remoteState.pricingRaw)
-    : null;
-
-  const remoteLeadMap = new Map<
-    string,
-    { lead: LeadQuoteRecord; recordVersion: number; rawCreatedAt?: string }
-  >();
-  for (const item of remoteState.leadsRaw) {
-    const normalized = normalizeQuoteRecord({
-      ...item.data,
-      id: item.id,
-      updatedAt: extractIsoUpdatedAt(item.data, new Date().toISOString()),
-    });
-    if (normalized) {
-      const remoteDocId = normalizeDocId(item.id || normalized.id);
-      const rawCreatedAt =
-        typeof item.data.createdAt === 'string' && item.data.createdAt
-          ? item.data.createdAt
-          : undefined;
-      remoteLeadMap.set(remoteDocId, {
-        lead: { ...normalized, id: remoteDocId },
-        recordVersion: Number(item.data.recordVersion || 1),
-        rawCreatedAt,
-      });
-    }
-  }
-
-  const remoteHelperMap = new Map<
-    string,
-    { helper: PotentialHelperRecord; recordVersion: number; rawSavedAt?: string }
-  >();
-  for (const item of remoteState.helpersRaw) {
-    const [normalized] = sanitizeHelpersList([
-      {
-        ...item.data,
-        id: item.id,
-        updatedAt: extractIsoUpdatedAt(item.data, new Date().toISOString()),
-      },
-    ]);
-    if (normalized) {
-      const remoteDocId = normalizeDocId(item.id || normalized.id);
-      const rawSavedAt =
-        typeof item.data.savedAt === 'string' && item.data.savedAt
-          ? item.data.savedAt
-          : undefined;
-      remoteHelperMap.set(remoteDocId, {
-        helper: { ...normalized, id: remoteDocId },
-        recordVersion: Number(item.data.recordVersion || 1),
-        rawSavedAt,
-      });
-    }
-  }
-
-  // Deduplica leads e contatos locais por docId normalizado antes de montar o lote
-  const dedupLocalLeads = new Map<string, LeadQuoteRecord>();
-  for (const localLead of localLeads) {
-    const docId = normalizeDocId(localLead.id);
-    const existingDup = dedupLocalLeads.get(docId);
-    dedupLocalLeads.set(
-      docId,
-      existingDup ? mergeLeadRecords(existingDup, { ...localLead, id: docId }) : { ...localLead, id: docId }
-    );
-  }
-
-  const dedupLocalHelpers = new Map<string, PotentialHelperRecord>();
-  for (const localHelper of localHelpers) {
-    const docId = normalizeDocId(localHelper.id);
-    if (!dedupLocalHelpers.has(docId)) {
-      dedupLocalHelpers.set(docId, { ...localHelper, id: docId });
-    }
-  }
-
-  const leadsToCreate: LeadQuoteRecord[] = [];
-  const leadsToMergeUpdate: Array<{
-    merged: LeadQuoteRecord;
-    nextVersion: number;
-    rawCreatedAt?: string;
-  }> = [];
-
-  for (const [docId, localLead] of dedupLocalLeads.entries()) {
-    const remoteEntry = remoteLeadMap.get(docId);
-    if (!remoteEntry) {
-      leadsToCreate.push(localLead);
-    } else if (
-      hasUnpushedLeadChanges(
-        localLead,
-        remoteEntry.lead,
-        remoteEntry.recordVersion
-      )
-    ) {
-      const merged = mergeLeadRecords(remoteEntry.lead, localLead);
-      leadsToMergeUpdate.push({
-        merged,
-        nextVersion: remoteEntry.recordVersion + 1,
-        rawCreatedAt: remoteEntry.rawCreatedAt,
-      });
-    }
-  }
-
-  const helpersNeedingUpload: PotentialHelperRecord[] = [];
-  for (const [docId, localHelper] of dedupLocalHelpers.entries()) {
-    if (!remoteHelperMap.has(docId)) {
-      helpersNeedingUpload.push(localHelper);
-    }
-  }
-
-  const needsPricingWrite =
-    !remotePricingValid &&
-    (hasSavedLocalConfig ||
-      localLeads.length > 0 ||
-      localHelpers.length > 0 ||
-      Boolean(remoteState.pricingRaw));
-
-  const remoteMigrationCompleted = Boolean(
-    remoteState.metaRaw && remoteState.metaRaw.migrationCompletedAt
-  );
-
-  const nothingPending =
-    remoteMigrationCompleted &&
-    !needsPricingWrite &&
-    leadsToCreate.length === 0 &&
-    leadsToMergeUpdate.length === 0 &&
-    helpersNeedingUpload.length === 0;
-
-  if (nothingPending) {
-    if (!localMigrationState) {
-      adapter.saveLocalMigrationState({
-        completedAt: String(
-          remoteState.metaRaw?.migrationCompletedAt || new Date().toISOString()
-        ),
-        userEmail,
-        leadCount: remoteLeadMap.size,
-        helperCount: remoteHelperMap.size,
-        externalJsonExported: true,
-      });
-    }
-    return {
-      ran: false,
-      migratedLeads: 0,
-      migratedHelpers: 0,
-      externalBackupTriggered: false,
-    };
-  }
-
-  // Passo 1 e 2: Backup local imutável + backup externo em JSON antes da escrita remota
-  const nowIso = new Date().toISOString();
-  const hasExistingPreBackup = Boolean(
-    preMigrationBackup &&
-      preMigrationBackup.payload.history.length >= localLeads.length &&
-      preMigrationBackup.payload.helpers.length >= localHelpers.length
-  );
-
-  if (!hasExistingPreBackup) {
-    const backupPayload = buildBackupPayload(
-      localPricing,
-      localLeads,
-      localHelpers
-    );
-    adapter.savePreMigrationBackup({
-      createdAt: nowIso,
-      userEmail,
-      payload: backupPayload,
-    });
-  }
-
-  const shouldTriggerDownload =
-    !hasExistingPreBackup &&
-    (localLeads.length > 0 || localHelpers.length > 0 || hasSavedLocalConfig);
-  const externalBackupTriggered = shouldTriggerDownload
-    ? adapter.triggerExternalBackupDownload(
-        localPricing,
-        localLeads,
-        localHelpers
-      )
-    : false;
-
-  // Passo 3: Monta operações respeitando limites de lote (<= 200 ops/batch) e integridade das 8 faixas
-  const operations: MigrationBatchOp[] = [];
-  const expectedLeadIds: string[] = [];
-  const expectedHelperIds: string[] = [];
-
-  if (needsPricingWrite) {
-    const pricingToPersist = remoteState.pricingRaw
-      ? mergePricingTiersWithDefaults(remoteState.pricingRaw, localPricing) ??
-        localPricing
-      : localPricing;
-    const nextPricingVersion = remoteState.pricingRaw
-      ? Number(remoteState.pricingRaw.recordVersion || 1) + 1
-      : 1;
-    operations.push({
-      collection: 'settings',
-      docId: 'pricing',
-      payload: toFirestorePricingPayload(
-        pricingToPersist,
-        userEmail,
-        nextPricingVersion,
-        nowIso
-      ),
-      sourcePricing: pricingToPersist,
-    });
-  }
-
-  for (const localLead of leadsToCreate) {
-    const docId = normalizeDocId(localLead.id);
-    const normalizedLead = { ...localLead, id: docId };
-    expectedLeadIds.push(docId);
-    operations.push({
-      collection: 'leads',
-      docId,
-      payload: toFirestoreLeadPayload(
-        normalizedLead,
-        userEmail,
-        1,
-        nowIso
-      ),
-      sourceLead: normalizedLead,
-    });
-  }
-
-  for (const item of leadsToMergeUpdate) {
-    const docId = normalizeDocId(item.merged.id);
-    const normalizedLead = { ...item.merged, id: docId };
-    expectedLeadIds.push(docId);
-    operations.push({
-      collection: 'leads',
-      docId,
-      payload: toFirestoreLeadPayload(
-        normalizedLead,
-        userEmail,
-        item.nextVersion,
-        nowIso,
-        item.rawCreatedAt
-      ),
-      sourceLead: normalizedLead,
-    });
-  }
-
-  for (const localHelper of helpersNeedingUpload) {
-    const docId = normalizeDocId(localHelper.id);
-    const normalizedHelper = { ...localHelper, id: docId };
-    expectedHelperIds.push(docId);
-    operations.push({
-      collection: 'helpers',
-      docId,
-      payload: toFirestoreHelperPayload(
-        normalizedHelper,
-        userEmail,
-        1,
-        nowIso
-      ),
-      sourceHelper: normalizedHelper,
-    });
-  }
-
-  for (let i = 0; i < operations.length; i += BATCH_CHUNK_SIZE) {
-    const chunk = operations.slice(i, i + BATCH_CHUNK_SIZE);
-    await adapter.commitBatchChunk(chunk);
-  }
-
-  // Passo 4: Confirmação obrigatória no servidor antes de marcar migração concluída
-  const verified = await adapter.verifyServerState();
-
-  for (const leadId of expectedLeadIds) {
-    if (!verified.leadIds.has(leadId)) {
-      throw new Error(
-        `Falha na confirmação de persistência do lead ${leadId} no servidor Firestore.`
-      );
-    }
-  }
-
-  for (const helperId of expectedHelperIds) {
-    if (!verified.helperIds.has(helperId)) {
-      throw new Error(
-        `Falha na confirmação de persistência do contato ${helperId} no servidor Firestore.`
-      );
-    }
-  }
-
-  if (
-    (hasSavedLocalConfig || localLeads.length > 0 || needsPricingWrite) &&
-    !verified.settingsValid
-  ) {
-    throw new Error(
-      'Falha na confirmação de persistência das configurações comerciais (8 faixas) no servidor Firestore.'
-    );
-  }
-
-  const completedAt = new Date().toISOString();
-  await adapter.finalizeSyncMeta({
-    userEmail,
-    completedAt,
-    localLastBackup,
-    leadCount: verified.leadIds.size,
-    helperCount: verified.helperIds.size,
-  });
-
-  adapter.saveLocalMigrationState({
-    completedAt,
-    userEmail,
-    leadCount: verified.leadIds.size,
-    helperCount: verified.helperIds.size,
-    externalJsonExported: externalBackupTriggered || Boolean(preMigrationBackup),
-  });
-
-  return {
-    ran: true,
-    migratedLeads: leadsToCreate.length + leadsToMergeUpdate.length,
-    migratedHelpers: helpersNeedingUpload.length,
-    externalBackupTriggered,
-  };
-}
-
-let activeMigrationPromise: Promise<MigrationResult> | null = null;
-
-export async function runSafeLocalToFirestoreMigration(): Promise<MigrationResult> {
-  if (activeMigrationPromise) {
-    return activeMigrationPromise;
-  }
-
-  const run = async (): Promise<MigrationResult> => {
-    const userEmail = getAuthenticatedUserEmail();
-    const localPricing = loadPricingConfig();
-    const localLeads = loadQuoteHistory();
-    const localHelpers = loadPotentialHelpers();
-    const localLastBackup = loadLastBackupAt();
-    const localMigrationState = loadFirestoreMigrationState();
-    const preMigrationBackup = loadPreMigrationLocalBackup();
-    const hasSavedLocalConfig = hasLocalPricingSaved();
-
-    const settingsRef = doc(db, 'workspaces', WORKSPACE_ID, 'settings', 'pricing');
-    const leadsColRef = query(
-      collection(db, 'workspaces', WORKSPACE_ID, 'leads'),
-      where('workspaceId', '==', WORKSPACE_ID)
-    );
-    const helpersColRef = query(
-      collection(db, 'workspaces', WORKSPACE_ID, 'helpers'),
-      where('workspaceId', '==', WORKSPACE_ID)
-    );
-    const metaRef = doc(db, 'workspaces', WORKSPACE_ID, 'meta', 'sync');
-
-    const adapter: MigrationAdapter = {
-      ensureWorkspace: ensureWorkspaceRoot,
-      fetchServerState: async () => {
-        try {
-          const [
-            remotePricingSnap,
-            remoteLeadsSnap,
-            remoteHelpersSnap,
-            remoteMetaSnap,
-          ] = await Promise.all([
-            getDocFromServer(settingsRef),
-            getDocsFromServer(leadsColRef),
-            getDocsFromServer(helpersColRef),
-            getDocFromServer(metaRef),
-          ]);
-          return {
-            pricingRaw: remotePricingSnap.exists()
-              ? (remotePricingSnap.data() as Record<string, unknown>)
-              : null,
-            leadsRaw: remoteLeadsSnap.docs.map((d) => ({
-              id: d.id,
-              data: d.data() as Record<string, unknown>,
-            })),
-            helpersRaw: remoteHelpersSnap.docs.map((d) => ({
-              id: d.id,
-              data: d.data() as Record<string, unknown>,
-            })),
-            metaRaw: remoteMetaSnap.exists()
-              ? (remoteMetaSnap.data() as Record<string, unknown>)
-              : null,
-          };
-        } catch (error) {
-          return handleFirestoreError(
-            error,
-            OperationType.GET,
-            `workspaces/${WORKSPACE_ID}`
-          );
-        }
-      },
-      commitBatchChunk: async (ops) => {
-        try {
-          const batch = writeBatch(db);
-          for (const op of ops) {
-            if (op.collection === 'settings') {
-              batch.set(settingsRef, op.payload);
-            } else if (op.collection === 'leads') {
-              batch.set(
-                doc(db, 'workspaces', WORKSPACE_ID, 'leads', op.docId),
-                op.payload
-              );
-            } else {
-              batch.set(
-                doc(db, 'workspaces', WORKSPACE_ID, 'helpers', op.docId),
-                op.payload
-              );
-            }
-          }
-          await batch.commit();
-        } catch (batchError) {
-          // Fallback transacional por documento: resolve colisões de recordVersion/createdAt
-          // e identifica o caminho exato caso algum documento ainda falhe nas regras
-          console.warn(
-            'Lote de migração falhou; aplicando fallback transacional por documento:',
-            batchError
-          );
-          for (const op of ops) {
-            if (op.collection === 'settings') {
-              const cfg =
-                op.sourcePricing ??
-                upgradePricingConfig(op.payload) ??
-                localPricing;
-              await savePricingToFirestore(cfg);
-            } else if (op.collection === 'leads') {
-              const lead =
-                op.sourceLead ??
-                normalizeQuoteRecord({ ...op.payload, id: op.docId });
-              if (!lead) {
-                handleFirestoreError(
-                  batchError,
-                  OperationType.WRITE,
-                  `workspaces/${WORKSPACE_ID}/leads/${op.docId}`
-                );
-              }
-              await upsertLeadToFirestore(lead, {
-                mergeConversationsWithExisting: true,
-              });
-            } else {
-              const helper =
-                op.sourceHelper ??
-                sanitizeHelpersList([{ ...op.payload, id: op.docId }])[0];
-              if (!helper) {
-                handleFirestoreError(
-                  batchError,
-                  OperationType.WRITE,
-                  `workspaces/${WORKSPACE_ID}/helpers/${op.docId}`
-                );
-              }
-              await upsertHelperToFirestore(helper);
-            }
-          }
-        }
-      },
-    verifyServerState: async () => {
-      try {
-        const [verifiedSettings, verifiedLeads, verifiedHelpers] =
-          await Promise.all([
-            getDocFromServer(settingsRef),
-            getDocsFromServer(leadsColRef),
-            getDocsFromServer(helpersColRef),
-          ]);
-        const settingsValid =
-          verifiedSettings.exists() &&
-          Boolean(upgradePricingConfig(verifiedSettings.data()));
-        return {
-          settingsValid,
-          leadIds: new Set(verifiedLeads.docs.map((d) => d.id)),
-          helperIds: new Set(verifiedHelpers.docs.map((d) => d.id)),
-        };
-      } catch (error) {
-        return handleFirestoreError(
-          error,
-          OperationType.GET,
-          `workspaces/${WORKSPACE_ID}/migration_verify`
-        );
-      }
-    },
-    finalizeSyncMeta: async ({
-      userEmail: actorEmail,
-      completedAt,
-      localLastBackup: backupIso,
-      leadCount,
-      helperCount,
-    }) => {
-      try {
-        await runTransaction(db, async (tx) => {
-          const snap = await tx.get(metaRef);
-          const existing = snap.exists() ? snap.data() : {};
-          const nextVersion = snap.exists()
-            ? Number(existing.recordVersion || 1) + 1
-            : 1;
-          tx.set(metaRef, {
-            workspaceId: WORKSPACE_ID,
-            schemaVersion: 1,
-            recordVersion: nextVersion,
-            lastBackupAt: clampOptionalString(
-              existing.lastBackupAt || backupIso,
-              64
-            ),
-            migrationCompletedAt: completedAt,
-            migratedByEmail: actorEmail,
-            migratedLeadCount: leadCount,
-            migratedHelperCount: helperCount,
-            updatedAt: completedAt,
-            serverUpdatedAt: serverTimestamp(),
-            updatedByEmail: actorEmail,
-          });
-        });
-        await getDocFromServer(metaRef);
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.WRITE,
-          `workspaces/${WORKSPACE_ID}/meta/sync`
-        );
-      }
-    },
-    savePreMigrationBackup: savePreMigrationLocalBackup,
-    triggerExternalBackupDownload: triggerExternalJsonBackupDownload,
-    saveLocalMigrationState: saveFirestoreMigrationState,
-  };
-
-    return executeSafeMigration(
-      {
-        userEmail,
-        localPricing,
-        localLeads,
-        localHelpers,
-        localLastBackup,
-        localMigrationState,
-        preMigrationBackup,
-        hasSavedLocalConfig,
-      },
-      adapter
-    );
-  };
-
-  activeMigrationPromise = run().finally(() => {
-    activeMigrationPromise = null;
-  });
-  return activeMigrationPromise;
 }
 
 export interface SnapshotMetaInfo {
@@ -1492,13 +785,13 @@ export interface WorkspaceSubscriptionHandlers {
 export function subscribeWorkspaceData(
   handlers: WorkspaceSubscriptionHandlers
 ): () => void {
-  const settingsPath = `workspaces/${WORKSPACE_ID}/settings/pricing`;
-  const leadsPath = `workspaces/${WORKSPACE_ID}/leads`;
-  const helpersPath = `workspaces/${WORKSPACE_ID}/helpers`;
-  const metaPath = `workspaces/${WORKSPACE_ID}/meta/sync`;
+  const settingsPath = `workspaces/${activeWorkspaceId()}/settings/pricing`;
+  const leadsPath = `workspaces/${activeWorkspaceId()}/leads`;
+  const helpersPath = `workspaces/${activeWorkspaceId()}/helpers`;
+  const metaPath = `workspaces/${activeWorkspaceId()}/meta/sync`;
 
   const unsubPricing = onSnapshot(
-    doc(db, 'workspaces', WORKSPACE_ID, 'settings', 'pricing'),
+    doc(db, 'workspaces', activeWorkspaceId(), 'settings', 'pricing'),
     (snap) => {
       if (!snap.exists()) return;
       const raw = snap.data() as Record<string, unknown>;
@@ -1520,12 +813,12 @@ export function subscribeWorkspaceData(
   );
 
   const leadsQuery = query(
-    collection(db, 'workspaces', WORKSPACE_ID, 'leads'),
-    where('workspaceId', '==', WORKSPACE_ID)
+    collection(db, 'workspaces', activeWorkspaceId(), 'leads'),
+    where('workspaceId', '==', activeWorkspaceId())
   );
   const helpersQuery = query(
-    collection(db, 'workspaces', WORKSPACE_ID, 'helpers'),
-    where('workspaceId', '==', WORKSPACE_ID)
+    collection(db, 'workspaces', activeWorkspaceId(), 'helpers'),
+    where('workspaceId', '==', activeWorkspaceId())
   );
 
   const unsubLeads = onSnapshot(
@@ -1576,7 +869,7 @@ export function subscribeWorkspaceData(
   );
 
   const unsubMeta = onSnapshot(
-    doc(db, 'workspaces', WORKSPACE_ID, 'meta', 'sync'),
+    doc(db, 'workspaces', activeWorkspaceId(), 'meta', 'sync'),
     (snap) => {
       if (!snap.exists()) return;
       const raw = snap.data() as Record<string, unknown>;
@@ -1609,4 +902,16 @@ export function subscribeWorkspaceData(
     unsubHelpers();
     unsubMeta();
   };
+}
+
+/** Nome da empresa ao vivo (settings/profile), para a barra lateral e o cabeçalho. */
+export function subscribeBusinessName(onName: (name: string) => void): () => void {
+  return onSnapshot(
+    doc(db, 'workspaces', activeWorkspaceId(), 'settings', 'profile'),
+    (snap) => {
+      const name = snap.get('businessName');
+      if (typeof name === 'string' && name.trim()) onName(name.trim());
+    },
+    (error) => console.warn('Não foi possível ler o nome da empresa:', error)
+  );
 }

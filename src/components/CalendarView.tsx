@@ -18,7 +18,6 @@ import {
   formatCalendarEventTimeRange,
   getCalendarEventDateKey,
 } from '../utils/googleCalendarApi';
-import { DEFAULT_GOOGLE_CALENDAR_EMAIL } from '../utils/googleCalendarAuth';
 import { formatDateBr, getLocalDateString } from '../utils/negotiationEngine';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { ClientRemindersPanel } from './ClientRemindersPanel';
@@ -35,7 +34,6 @@ interface CalendarViewProps {
   selectedCalendarId: string;
   events: GoogleCalendarEvent[];
   onSignIn: () => void;
-  onSignInFallback?: () => void;
   onLogout: () => void;
   onSelectCalendar: (calendarId: string) => void;
   onRefresh: () => void;
@@ -71,7 +69,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   selectedCalendarId,
   events,
   onSignIn,
-  onSignInFallback,
   onLogout,
   onSelectCalendar,
   onRefresh,
@@ -172,12 +169,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Conectar Google Calendar
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Conecte a agenda do Google da Dany Clean Pro (
-              <strong className="text-slate-800">
-                {DEFAULT_GOOGLE_CALENDAR_EMAIL}
-              </strong>
-              ) para consultar seus horários reais, ver quantas limpezas já estão
-              marcadas em cada dia e agendar novos clientes direto do aplicativo.
+              Conecte a agenda do Google da empresa para consultar seus horários
+              reais, ver quantas limpezas já estão marcadas em cada dia e agendar
+              novos clientes direto do aplicativo.
             </p>
             <p className="text-xs text-slate-500">
               A conexão da agenda é feita diretamente pelo Google sem encerrar sua sessão atual no aplicativo.
@@ -203,16 +197,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             disabled={isLoggingIn}
             label={isLoggingIn ? 'Conectando...' : 'Sign in with Google'}
           />
-          {error && onSignInFallback && (
-            <button
-              type="button"
-              onClick={onSignInFallback}
-              disabled={isLoggingIn}
-              className="h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            >
-              Tentar conexão alternativa
-            </button>
-          )}
         </div>
 
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">

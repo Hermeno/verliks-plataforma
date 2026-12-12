@@ -1,9 +1,17 @@
+import type { Feature } from '../../shared/plans';
 import { auth, getCurrentFirebaseIdToken } from './firebaseClient';
+import { peekActiveWorkspaceId } from './workspace';
 
 let onUnauthorizedCallback: (() => void) | null = null;
+let onPlanRequiredCallback: ((feature: Feature) => void) | null = null;
 
 export function setOnUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedCallback = handler;
+}
+
+/** 402 plan_required: o recurso não está no plano da empresa (a tela mostra o cadeado). */
+export function setOnPlanRequiredHandler(handler: ((feature: Feature) => void) | null): void {
+  onPlanRequiredCallback = handler;
 }
 
 export async function apiFetch(
@@ -13,6 +21,8 @@ export async function apiFetch(
   const buildHeaders = async (tokenOverride?: string | null) => {
     const headers = new Headers(init.headers);
     headers.set('X-Requested-With', 'DanyCleanPro');
+    const workspaceId = peekActiveWorkspaceId();
+    if (workspaceId) headers.set('X-Workspace-Id', workspaceId);
     if (!headers.has('Authorization')) {
       const token =
         tokenOverride !== undefined
@@ -51,6 +61,20 @@ export async function apiFetch(
     !auth.currentUser
   ) {
     onUnauthorizedCallback();
+  }
+
+  const onPlanRequired = onPlanRequiredCallback;
+  if (response.status === 402 && onPlanRequired) {
+    // clone: quem chamou ainda lê o corpo normalmente.
+    void response
+      .clone()
+      .json()
+      .then((body: { code?: unknown; feature?: unknown }) => {
+        if (body?.code === 'plan_required' && typeof body.feature === 'string') {
+          onPlanRequired(body.feature as Feature);
+        }
+      })
+      .catch(() => undefined);
   }
 
   return response;

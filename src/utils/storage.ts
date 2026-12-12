@@ -2,20 +2,14 @@ import {
   DEFAULT_CITY_FIXED_DAYS,
   DEFAULT_COMPANY_FACTS,
   DEFAULT_PRICING_CONFIG,
-  FIRESTORE_MIGRATION_STATE_KEY,
   HELPERS_DATA_VERSION,
   HELPERS_STORAGE_KEY,
   HISTORY_DATA_VERSION,
   HISTORY_STORAGE_KEY,
   LAST_BACKUP_STORAGE_KEY,
   LEAD_ORIGIN_OPTIONS,
-  LEGACY_HISTORY_STORAGE_KEYS,
-  LEGACY_PRICING_STORAGE_KEYS,
-  MIGRATABLE_HISTORY_STORAGE_KEY_V3,
-  MIGRATABLE_PRICING_STORAGE_KEY_V3,
   NEGOTIATION_STAGES,
   OBJECTION_OPTIONS,
-  PRE_FIRESTORE_BACKUP_STORAGE_KEY,
   PRICING_CONFIG_VERSION,
   PRICING_STORAGE_KEY,
 } from '../data/defaultPricing';
@@ -43,6 +37,7 @@ import {
 import { formatOfficialCityName } from './cityFormatter';
 import { normalizeWeekdayName } from './dateOptions';
 import { addDaysToDateString, getLocalDateString } from './negotiationEngine';
+import { wsKey } from './workspace';
 
 const VALID_SERVICE_TYPES = new Set<ServiceType>([
   'recorrente',
@@ -98,7 +93,7 @@ function asString(val: unknown, fallback = ''): string {
 
 function safeRemoveKey(key: string): void {
   try {
-    window.localStorage.removeItem(key);
+    window.localStorage.removeItem(wsKey(key));
   } catch {
     // Ignora falhas de acesso ao localStorage
   }
@@ -106,7 +101,7 @@ function safeRemoveKey(key: string): void {
 
 function safeSetItem(key: string, value: string): void {
   try {
-    window.localStorage.setItem(key, value);
+    window.localStorage.setItem(wsKey(key), value);
   } catch {
     // Ignora falhas de quota/acesso ao localStorage
   }
@@ -363,12 +358,7 @@ function sanitizeMapsInsight(raw: unknown): MapsRouteInsight | null {
 
 export function loadPricingConfig(): PricingConfig {
   try {
-    // Descarta chaves muito antigas incompatíveis (ex: v1/v2 com campo "minimo")
-    for (const legacyKey of LEGACY_PRICING_STORAGE_KEYS) {
-      safeRemoveKey(legacyKey);
-    }
-
-    const raw = window.localStorage.getItem(PRICING_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(PRICING_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (
@@ -379,21 +369,6 @@ export function loadPricingConfig(): PricingConfig {
         if (upgraded) return upgraded;
       }
       safeRemoveKey(PRICING_STORAGE_KEY);
-    }
-
-    // Migração segura de v3 -> v4 mantendo tabela de preços da usuária
-    const rawV3 = window.localStorage.getItem(MIGRATABLE_PRICING_STORAGE_KEY_V3);
-    if (rawV3) {
-      const parsedV3 = JSON.parse(rawV3) as unknown;
-      if (isPlainObject(parsedV3) && parsedV3.version === 3) {
-        const upgraded = upgradePricingConfig(parsedV3.config);
-        if (upgraded) {
-          savePricingConfig(upgraded);
-          safeRemoveKey(MIGRATABLE_PRICING_STORAGE_KEY_V3);
-          return upgraded;
-        }
-      }
-      safeRemoveKey(MIGRATABLE_PRICING_STORAGE_KEY_V3);
     }
 
     savePricingConfig(DEFAULT_PRICING_CONFIG);
@@ -745,11 +720,7 @@ export function normalizeQuoteRecord(
 
 export function loadQuoteHistory(): LeadQuoteRecord[] {
   try {
-    for (const legacyKey of LEGACY_HISTORY_STORAGE_KEYS) {
-      safeRemoveKey(legacyKey);
-    }
-
-    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(HISTORY_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (
@@ -762,25 +733,6 @@ export function loadQuoteHistory(): LeadQuoteRecord[] {
           .filter((item): item is LeadQuoteRecord => item !== null);
       }
       safeRemoveKey(HISTORY_STORAGE_KEY);
-    }
-
-    // Migração segura v3 -> v4 preservando histórico
-    const rawV3 = window.localStorage.getItem(MIGRATABLE_HISTORY_STORAGE_KEY_V3);
-    if (rawV3) {
-      const parsedV3 = JSON.parse(rawV3) as unknown;
-      if (
-        isPlainObject(parsedV3) &&
-        parsedV3.version === 3 &&
-        Array.isArray(parsedV3.records)
-      ) {
-        const migrated = parsedV3.records
-          .map((item) => normalizeQuoteRecord(item))
-          .filter((item): item is LeadQuoteRecord => item !== null);
-        saveQuoteHistory(migrated);
-        safeRemoveKey(MIGRATABLE_HISTORY_STORAGE_KEY_V3);
-        return migrated;
-      }
-      safeRemoveKey(MIGRATABLE_HISTORY_STORAGE_KEY_V3);
     }
 
     return [];
@@ -844,7 +796,7 @@ export function sanitizeHelpersList(rawList: unknown): PotentialHelperRecord[] {
 
 export function loadPotentialHelpers(): PotentialHelperRecord[] {
   try {
-    const raw = window.localStorage.getItem(HELPERS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(HELPERS_STORAGE_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     const rawList =
@@ -880,7 +832,7 @@ export function savePotentialHelpers(helpers: PotentialHelperRecord[]): void {
 
 export function loadLastBackupAt(): string | null {
   try {
-    const raw = window.localStorage.getItem(LAST_BACKUP_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(LAST_BACKUP_STORAGE_KEY));
     if (!raw) return null;
     const dt = new Date(raw);
     return Number.isNaN(dt.getTime()) ? null : raw;
@@ -955,80 +907,14 @@ export function parseAndValidateBackupPayload(rawJson: string): {
   };
 }
 
-export interface PreMigrationBackupRecord {
-  createdAt: string;
-  userEmail: string;
-  payload: AppBackupPayload;
-}
-
-export interface FirestoreMigrationLocalState {
-  completedAt: string;
-  userEmail: string;
-  leadCount: number;
-  helperCount: number;
-  externalJsonExported: boolean;
-}
-
-export function savePreMigrationLocalBackup(
-  record: PreMigrationBackupRecord
-): void {
-  safeSetItem(PRE_FIRESTORE_BACKUP_STORAGE_KEY, JSON.stringify(record));
-}
-
-export function loadPreMigrationLocalBackup(): PreMigrationBackupRecord | null {
-  try {
-    const raw = window.localStorage.getItem(PRE_FIRESTORE_BACKUP_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isPlainObject(parsed) || !isPlainObject(parsed.payload)) return null;
-    return parsed as unknown as PreMigrationBackupRecord;
-  } catch {
-    return null;
-  }
-}
-
-export function saveFirestoreMigrationState(
-  state: FirestoreMigrationLocalState
-): void {
-  safeSetItem(FIRESTORE_MIGRATION_STATE_KEY, JSON.stringify(state));
-}
-
-export function loadFirestoreMigrationState(): FirestoreMigrationLocalState | null {
-  try {
-    const raw = window.localStorage.getItem(FIRESTORE_MIGRATION_STATE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isPlainObject(parsed) || typeof parsed.completedAt !== 'string') {
-      return null;
-    }
-    return parsed as unknown as FirestoreMigrationLocalState;
-  } catch {
-    return null;
-  }
-}
-
-export function hasLocalPricingSaved(): boolean {
-  try {
-    return Boolean(
-      window.localStorage.getItem(PRICING_STORAGE_KEY) ||
-        window.localStorage.getItem(MIGRATABLE_PRICING_STORAGE_KEY_V3)
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function clearAllSavedAppStorage(): void {
   for (const key of [
     PRICING_STORAGE_KEY,
     HISTORY_STORAGE_KEY,
     HELPERS_STORAGE_KEY,
     LAST_BACKUP_STORAGE_KEY,
-    'dany_clean_pro_reminders_sent_v1',
-    MIGRATABLE_PRICING_STORAGE_KEY_V3,
-    MIGRATABLE_HISTORY_STORAGE_KEY_V3,
-    ...LEGACY_PRICING_STORAGE_KEYS,
-    ...LEGACY_HISTORY_STORAGE_KEYS,
+    // = REMINDERS_SENT_STORAGE_KEY; importar clientReminders.ts mudaria o pacote do servidor (firstQuote.js).
+    'reminders_sent_v1',
   ]) {
     safeRemoveKey(key);
   }

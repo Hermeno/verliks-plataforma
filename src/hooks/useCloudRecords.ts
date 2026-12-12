@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribePrimaryAuth } from '../utils/firebaseClient';
+import { wsKey } from '../utils/workspace';
 
 export type FinanceCloudState = 'conectando' | 'nuvem' | 'so-aparelho';
 
@@ -19,7 +20,7 @@ interface CloudRecordsOptions<T extends CloudRecord> {
 
 function readList<T extends CloudRecord>(key: string, sanitize: (raw: unknown) => T | null): T[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    const parsed = JSON.parse(localStorage.getItem(wsKey(key)) || '[]');
     return Array.isArray(parsed) ? parsed.map(sanitize).filter((x): x is T => x !== null) : [];
   } catch {
     return [];
@@ -28,7 +29,7 @@ function readList<T extends CloudRecord>(key: string, sanitize: (raw: unknown) =
 
 function writeJson(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(wsKey(key), JSON.stringify(value));
   } catch {
     /* sem espaço: continua na tela e na nuvem */
   }
@@ -59,7 +60,7 @@ export function useCloudRecords<T extends CloudRecord>(enabled: boolean, opts: C
     new Set(
       (() => {
         try {
-          const raw = JSON.parse(localStorage.getItem(opts.pendingKey) || '[]');
+          const raw = JSON.parse(localStorage.getItem(wsKey(opts.pendingKey)) || '[]');
           return Array.isArray(raw) ? raw.filter((v) => typeof v === 'string') : [];
         } catch {
           return [];
@@ -150,5 +151,16 @@ export function useCloudRecords<T extends CloudRecord>(enabled: boolean, opts: C
     [push]
   );
 
-  return { items, upsert, cloud };
+  // Sair da conta apaga este aparelho: tenta mandar a fila antes e diz quantos ficaram.
+  const flushNow = useCallback(async (): Promise<number> => {
+    await Promise.all(
+      [...pendingRef.current].map((id) => {
+        const item = itemsRef.current.find((j) => j.id === id);
+        return item ? push(item) : undefined;
+      })
+    );
+    return pendingRef.current.size;
+  }, [push]);
+
+  return { items, upsert, cloud, flushNow };
 }

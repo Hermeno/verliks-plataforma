@@ -1,0 +1,57 @@
+// Empresa ativa neste navegador: os caminhos do Firestore e as chaves do
+// localStorage saem daqui, para os dados de uma empresa nunca caírem em outra.
+import type { Feature, PlanId, PlanStatus } from '../../shared/plans';
+
+/** Resposta de GET /api/me (e de POST /api/workspaces) quando a conta já tem empresa. */
+export interface WorkspaceMe {
+  needsOnboarding: false;
+  workspace: {
+    id: string;
+    businessName: string;
+    senderName: string;
+    plan: PlanId;
+    planStatus: PlanStatus;
+    trialEndsAt: string | null;
+  };
+  role: 'owner' | 'staff';
+  features: Feature[];
+}
+
+let activeId: string | null = null;
+
+/** Troca a empresa ativa (null ao sair). O id vem do servidor; ':' ou '/' quebrariam prefixos e caminhos. */
+export function setActiveWorkspace(id: string | null): void {
+  if (id !== null && !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+    throw new Error('Id de empresa inválido.');
+  }
+  activeId = id;
+}
+
+/** Id da empresa ativa; lança erro sem empresa, para nada ser lido ou gravado no lugar errado. */
+export function activeWorkspaceId(): string {
+  if (!activeId) throw new Error('Nenhuma empresa ativa neste aparelho.');
+  return activeId;
+}
+
+/** Igual a activeWorkspaceId, sem lançar: o apiFetch também roda antes de haver empresa (/api/me). */
+export function peekActiveWorkspaceId(): string | null {
+  return activeId;
+}
+
+/** Chave do localStorage da empresa ativa. */
+export function wsKey(base: string): string {
+  return `ws:${activeWorkspaceId()}:${base}`;
+}
+
+type KeyStorage = Pick<Storage, 'length' | 'key' | 'removeItem'>;
+
+/** Apaga só as chaves desta empresa (o tema e as outras empresas ficam). */
+export function clearWorkspaceStorage(id: string, storage: KeyStorage = localStorage): void {
+  const prefix = `ws:${id}:`;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith(prefix)) keys.push(key);
+  }
+  for (const key of keys) storage.removeItem(key);
+}

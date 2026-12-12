@@ -4,6 +4,7 @@
 import type { LeadQuoteRecord } from '../types/pricing';
 import type { GoogleCalendarEvent } from './googleCalendarApi';
 import { addDaysToDateKey, clientDateKey, describeCalendarService } from './clientReminders';
+import { wsKey } from './workspace';
 
 export type FinanceJobStatus = 'pendente' | 'limpa' | 'removida';
 export type FinanceJobSource = 'agenda' | 'manual';
@@ -116,7 +117,7 @@ export function sanitizeFinanceJob(raw: unknown): FinanceJob | null {
 
 export function loadFinanceJobs(): FinanceJob[] {
   try {
-    const raw = localStorage.getItem(FINANCE_JOBS_STORAGE_KEY);
+    const raw = localStorage.getItem(wsKey(FINANCE_JOBS_STORAGE_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -128,7 +129,7 @@ export function loadFinanceJobs(): FinanceJob[] {
 
 export function saveFinanceJobs(jobs: FinanceJob[]): void {
   try {
-    localStorage.setItem(FINANCE_JOBS_STORAGE_KEY, JSON.stringify(jobs));
+    localStorage.setItem(wsKey(FINANCE_JOBS_STORAGE_KEY), JSON.stringify(jobs));
   } catch {
     // Sem espaço: os dados continuam na tela e na nuvem.
   }

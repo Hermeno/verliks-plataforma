@@ -1,16 +1,10 @@
-import {
-  GoogleAuthProvider,
-  User,
-  onAuthStateChanged,
-  signInWithPopup,
-} from 'firebase/auth';
+import { User, onAuthStateChanged } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { auth, isAuthorizedFirebaseUser } from './firebaseClient';
+import { auth, isVerifiedUser } from './firebaseClient';
 import { apiFetch } from './apiClient';
 import {
   GOOGLE_CALENDAR_SCOPES,
   clearGoogleCalendarAccessToken,
-  extractGoogleOAuthAccessToken,
   getGoogleCalendarAccessToken,
   setGoogleCalendarAccessToken,
   subscribeGoogleCalendarAccessToken,
@@ -21,8 +15,6 @@ export {
   clearGoogleCalendarAccessToken,
   getGoogleCalendarAccessToken,
 };
-
-export const DEFAULT_GOOGLE_CALENDAR_EMAIL = 'danycleanenpro@gmail.com';
 
 interface GisTokenResponse {
   access_token?: string;
@@ -89,24 +81,12 @@ declare global {
 export interface CalendarSignInResult {
   accessToken: string;
   userEmail: string | null;
-  method: 'gis' | 'firebase' | 'server';
+  method: 'gis' | 'server';
 }
 
 function getGisOAuth2(): GisOAuth2Namespace | null {
   if (typeof window === 'undefined') return null;
   return window.google?.accounts?.oauth2 ?? null;
-}
-
-function createCalendarProvider(forceConsent = false): GoogleAuthProvider {
-  const provider = new GoogleAuthProvider();
-  for (const scope of GOOGLE_CALENDAR_SCOPES) {
-    provider.addScope(scope);
-  }
-  provider.setCustomParameters({
-    prompt: forceConsent ? 'consent' : 'select_account',
-    include_granted_scopes: 'true',
-  });
-  return provider;
 }
 
 export function formatCalendarAuthError(error: unknown): string {
@@ -158,7 +138,7 @@ export function initGoogleCalendarAuth(
     source: 'auth' | 'token'
   ) => {
     const token = getGoogleCalendarAccessToken();
-    if (user && isAuthorizedFirebaseUser(user)) {
+    if (user && isVerifiedUser(user)) {
       if (token) {
         onAuthSuccess?.(user, token, source);
       } else if (!isSigningIn) {
@@ -172,7 +152,7 @@ export function initGoogleCalendarAuth(
 
   const unsubscribeAuth = onAuthStateChanged(auth, (user: User | null) => {
     emitCurrentState(user, 'auth');
-    if (user && isAuthorizedFirebaseUser(user)) {
+    if (user && isVerifiedUser(user)) {
       // Agenda conectada no servidor: pega um token novo sem janela nem clique.
       void restoreServerCalendarToken();
     } else {
@@ -182,7 +162,7 @@ export function initGoogleCalendarAuth(
 
   const unsubscribeToken = subscribeGoogleCalendarAccessToken((token) => {
     if (isSigningIn) return;
-    if (token && auth.currentUser && isAuthorizedFirebaseUser(auth.currentUser)) {
+    if (token && auth.currentUser && isVerifiedUser(auth.currentUser)) {
       onAuthSuccess?.(auth.currentUser, token, 'token');
     } else if (!token) {
       onAuthFailure?.();
@@ -279,49 +259,9 @@ function requestTokenViaGis(
 }
 
 /**
- * Fluxo alternativo via Firebase Auth signInWithPopup (caso GIS não carregue
- * ou o domínio não esteja na lista de origens JS do OAuth client).
- */
-export async function googleCalendarSignInViaFirebase(
-  forceConsent = false
-): Promise<CalendarSignInResult> {
-  try {
-    isSigningIn = true;
-    const provider = createCalendarProvider(forceConsent);
-    const result = await signInWithPopup(auth, provider);
-    if (!isAuthorizedFirebaseUser(result.user)) {
-      clearGoogleCalendarAccessToken();
-      await auth.signOut().catch(() => undefined);
-      throw new Error(
-        `A conta ${result.user?.email || ''} não está autorizada. Conecte a agenda usando uma conta autorizada do Dany Clean Pro.`
-      );
-    }
-
-    const accessToken = extractGoogleOAuthAccessToken(result);
-    if (!accessToken) {
-      throw new Error(
-        'Não foi possível obter a permissão do Google Calendar. Clique em "Sign in with Google" novamente e marque todas as permissões da agenda.'
-      );
-    }
-
-    setGoogleCalendarAccessToken(accessToken);
-    return {
-      accessToken,
-      userEmail: result.user.email || result.user.displayName || null,
-      method: 'firebase',
-    };
-  } catch (error) {
-    console.error('Google Calendar Firebase sign in error:', error);
-    throw new Error(formatCalendarAuthError(error));
-  } finally {
-    isSigningIn = false;
-  }
-}
-
-/**
  * Fluxo principal de conexão do Google Calendar:
  * Usa GIS diretamente (síncrono no toque/clique — imune ao erro "falta do estado inicial"
- * do Safari iOS), com fallback automático para Firebase Auth se o script GIS não estiver pronto.
+ * do Safari iOS). Sem reserva por signInWithPopup: ela trocava a conta logada no app.
  */
 export function googleCalendarSignIn(
   options: { forceConsent?: boolean } = {}
@@ -335,7 +275,9 @@ export function googleCalendarSignIn(
   if (gisPromise) {
     return gisPromise;
   }
-  return googleCalendarSignInViaFirebase(Boolean(options.forceConsent));
+  return Promise.reject(
+    new Error('A janela do Google ainda não carregou. Atualize a página e tente de novo.')
+  );
 }
 
 // Desconectar a agenda: apaga o token em memória e, se a conexão permanente

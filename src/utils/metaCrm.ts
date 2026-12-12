@@ -9,6 +9,7 @@
  */
 import type { LeadQuoteRecord } from '../types/pricing';
 import { apiFetch } from './apiClient';
+import { wsKey } from './workspace';
 
 export type MetaCrmStage = 'raw_lead' | 'quote_sent' | 'replied' | 'booked' | 'converted' | 'lost';
 export type MetaCrmMode = 'off' | 'test' | 'live';
@@ -64,7 +65,7 @@ const MAX_ASKED = 2000;
 
 function loadAsked(): string[] {
   try {
-    const raw = localStorage.getItem(ASKED_KEY);
+    const raw = localStorage.getItem(wsKey(ASKED_KEY));
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
@@ -74,7 +75,7 @@ function loadAsked(): string[] {
 
 function saveAsked(keys: string[]): void {
   try {
-    localStorage.setItem(ASKED_KEY, JSON.stringify(keys.slice(-MAX_ASKED)));
+    localStorage.setItem(wsKey(ASKED_KEY), JSON.stringify(keys.slice(-MAX_ASKED)));
   } catch {
     // sem espaço: o servidor ainda evita repetir
   }

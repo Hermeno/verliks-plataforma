@@ -11,7 +11,7 @@ export type { FinanceCloudState } from './useCloudRecords';
 
 /** Casas do financeiro (etapas 1 e 2). */
 export function useFinanceJobs(enabled: boolean) {
-  const { items, upsert, cloud } = useCloudRecords<FinanceJob>(enabled, {
+  const { items, upsert, cloud, flushNow } = useCloudRecords<FinanceJob>(enabled, {
     storageKey: FINANCE_JOBS_STORAGE_KEY,
     pendingKey: 'dcp_financeiro_pendentes_v1',
     sanitize: sanitizeFinanceJob,
@@ -19,12 +19,12 @@ export function useFinanceJobs(enabled: boolean) {
     upsert: upsertFinanceJobToFirestore,
     label: 'Financeiro',
   });
-  return { jobs: items, upsertJob: upsert, cloud };
+  return { jobs: items, upsertJob: upsert, cloud, flushNow };
 }
 
 /** Pagamentos de Helpers (etapa 3). */
 export function useHelperPayments(enabled: boolean) {
-  const { items, upsert, cloud } = useCloudRecords<HelperPayment>(enabled, {
+  const { items, upsert, cloud, flushNow } = useCloudRecords<HelperPayment>(enabled, {
     storageKey: HELPER_PAYMENTS_STORAGE_KEY,
     pendingKey: 'dcp_pagamentos_helper_pendentes_v1',
     sanitize: sanitizeHelperPayment,
@@ -32,12 +32,12 @@ export function useHelperPayments(enabled: boolean) {
     upsert: upsertHelperPaymentToFirestore,
     label: 'Pagamento de Helper',
   });
-  return { payments: items, upsertPayment: upsert, cloud };
+  return { payments: items, upsertPayment: upsert, cloud, flushNow };
 }
 
 /** Lançamentos avulsos: despesas e entradas extras (etapa 4). */
 export function useCashEntries(enabled: boolean) {
-  const { items, upsert, cloud } = useCloudRecords<CashEntry>(enabled, {
+  const { items, upsert, cloud, flushNow } = useCloudRecords<CashEntry>(enabled, {
     storageKey: CASH_ENTRIES_STORAGE_KEY,
     pendingKey: 'dcp_lancamentos_pendentes_v1',
     sanitize: sanitizeCashEntry,
@@ -45,5 +45,5 @@ export function useCashEntries(enabled: boolean) {
     upsert: upsertCashEntryToFirestore,
     label: 'Lançamento',
   });
-  return { entries: items, upsertEntry: upsert, cloud };
+  return { entries: items, upsertEntry: upsert, cloud, flushNow };
 }

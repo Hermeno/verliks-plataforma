@@ -4,6 +4,7 @@
  * aparelho só o que é de interface: o que já foi lido, traduções e vínculos.
  */
 import { LeadQuoteRecord } from '../types/pricing';
+import { wsKey } from './workspace';
 
 export interface SmsMessage {
   sid: string;
@@ -196,13 +197,13 @@ export function smsSegmentInfo(text: string): { segments: number; unicode: boole
 }
 
 // ---- Estado local (aparelho) ----
-const READ_KEY = 'dany_clean_pro_sms_read_v1';
-const TRANSLATIONS_KEY = 'dany_clean_pro_sms_translations_v1';
-const LINKS_KEY = 'dany_clean_pro_sms_lead_links_v1';
+const READ_KEY = 'sms_read_v1';
+const TRANSLATIONS_KEY = 'sms_translations_v1';
+const LINKS_KEY = 'sms_lead_links_v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(wsKey(key));
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -211,7 +212,7 @@ function loadJson<T>(key: string, fallback: T): T {
 
 function saveJson(key: string, value: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(wsKey(key), JSON.stringify(value));
   } catch {
     // armazenamento cheio ou bloqueado: segue sem salvar
   }
@@ -219,7 +220,7 @@ function saveJson(key: string, value: unknown) {
 
 export function hasReadMap(): boolean {
   try {
-    return localStorage.getItem(READ_KEY) !== null;
+    return localStorage.getItem(wsKey(READ_KEY)) !== null;
   } catch {
     return true;
   }

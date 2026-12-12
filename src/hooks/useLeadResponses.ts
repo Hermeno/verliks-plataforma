@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../utils/apiClient';
 import { announceNoReply } from '../utils/newLeadAlert';
+import { wsKey } from '../utils/workspace';
 
 const TICK_MS = 60_000;
 const SEEN_KEY = 'dcp_no_reply_seen_v1';
 
 function loadSeen(): Set<string> {
   try {
-    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+    const raw = JSON.parse(localStorage.getItem(wsKey(SEEN_KEY)) || '[]');
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
   } catch {
     return new Set();
@@ -16,7 +17,7 @@ function loadSeen(): Set<string> {
 
 function saveSeen(seen: Set<string>) {
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-100)));
+    localStorage.setItem(wsKey(SEEN_KEY), JSON.stringify([...seen].slice(-100)));
   } catch {
     // sem espaço: segue
   }

@@ -18,20 +18,9 @@ import {
   signInWithPopup,
   updateProfile,
 } from 'firebase/auth';
-import {
-  connectFirestoreEmulator,
-  doc,
-  getDocFromServer,
-  getFirestore,
-} from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { clearGoogleCalendarAccessToken } from './calendarTokenStore';
-
-export const AUTHORIZED_USER_EMAILS = [
-  'wagnergoisoficial@gmail.com',
-  'danycleanenpro@gmail.com',
-  'hmacamo@estudantes.unisced.edu.mz',
-] as const;
 
 export const firebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -62,8 +51,8 @@ function createResilientAuth(): Auth {
 }
 
 export const auth = createResilientAuth();
-// E-mails de confirmação e de nova senha saem em português.
-auth.languageCode = 'pt-BR';
+// E-mails de confirmação e de nova senha saem no idioma do navegador.
+auth.useDeviceLanguage();
 
 if (USE_EMULATOR) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
@@ -78,31 +67,24 @@ function createPrimaryGoogleProvider(): GoogleAuthProvider {
   return provider;
 }
 
-export function isAuthorizedEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  const normalized = email.trim().toLowerCase();
-  return (AUTHORIZED_USER_EMAILS as readonly string[]).includes(normalized);
+/** Qualquer conta com e-mail confirmado entra; quem vê cada empresa é o servidor e as regras. */
+export function isVerifiedUser(user: User | null): boolean {
+  return Boolean(user && user.email && user.emailVerified);
 }
 
-export function isAuthorizedFirebaseUser(user: User | null): boolean {
-  return Boolean(
-    user && user.email && user.emailVerified && isAuthorizedEmail(user.email)
-  );
-}
-
-async function keepAuthorizedOnly(user: User): Promise<User> {
-  if (isAuthorizedFirebaseUser(user)) return user;
+async function keepVerifiedOnly(user: User): Promise<User> {
+  if (isVerifiedUser(user)) return user;
   clearGoogleCalendarAccessToken();
   await auth.signOut().catch(() => undefined);
   throw new Error(
-    `A conta ${user?.email || 'conta desconhecida'} não está autorizada a acessar o Dany Clean Pro.`
+    `Confirme o e-mail da conta ${user?.email || ''} antes de entrar.`
   );
 }
 
 export async function signInPrimaryWithGoogle(): Promise<User> {
   const provider = createPrimaryGoogleProvider();
   const result = await signInWithPopup(auth, provider);
-  return keepAuthorizedOnly(result.user);
+  return keepVerifiedOnly(result.user);
 }
 
 export async function signInPrimaryWithEmail(
@@ -118,7 +100,7 @@ export async function signInPrimaryWithEmail(
       `Confirme seu e-mail antes de entrar: abra o link que enviamos para ${user.email} (veja também o spam).`
     );
   }
-  return keepAuthorizedOnly(user);
+  return keepVerifiedOnly(user);
 }
 
 /** Cria a conta, manda o link de confirmação e sai: só entra depois de confirmar. */
@@ -147,13 +129,13 @@ export async function signOutPrimarySession(): Promise<void> {
 }
 
 export function subscribePrimaryAuth(
-  callback: (user: User | null, authorized: boolean) => void
+  callback: (user: User | null, verified: boolean) => void
 ): () => void {
   return onAuthStateChanged(auth, (user) => {
     if (!user) {
       clearGoogleCalendarAccessToken();
     }
-    callback(user, isAuthorizedFirebaseUser(user));
+    callback(user, isVerifiedUser(user));
   });
 }
 
@@ -161,7 +143,7 @@ export async function getCurrentFirebaseIdToken(
   forceRefresh = false
 ): Promise<string | null> {
   const user = auth.currentUser;
-  if (!user || !isAuthorizedFirebaseUser(user)) return null;
+  if (!user || !isVerifiedUser(user)) return null;
   try {
     return await user.getIdToken(forceRefresh);
   } catch {
@@ -220,22 +202,3 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-let connectionTested = false;
-
-export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();

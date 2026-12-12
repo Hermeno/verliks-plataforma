@@ -7,6 +7,7 @@ import {
   describeCalendarService,
 } from './clientReminders';
 import { distanceMiles, resolveLocationText } from './smartSchedule';
+import { wsKey } from './workspace';
 
 /**
  * Escala da equipe (versão grátis).
@@ -15,7 +16,7 @@ import { distanceMiles, resolveLocationText } from './smartSchedule';
  * A escala fica salva só neste aparelho (localStorage).
  */
 
-export const TEAM_SCHEDULE_STORAGE_KEY = 'dany_clean_pro_team_schedule_v1';
+export const TEAM_SCHEDULE_STORAGE_KEY = 'team_schedule_v1';
 const TEAM_SCHEDULE_VERSION = 1;
 /** Quantos dias para a frente a escala mostra. */
 export const TEAM_SCHEDULE_HORIZON_DAYS = 7;
@@ -59,7 +60,7 @@ export interface TeamService extends CalendarServiceInfo {
 
 export function loadTeamSchedule(now: Date = new Date()): TeamScheduleMap {
   try {
-    const raw = window.localStorage.getItem(TEAM_SCHEDULE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(wsKey(TEAM_SCHEDULE_STORAGE_KEY));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -101,7 +102,7 @@ export function loadTeamSchedule(now: Date = new Date()): TeamScheduleMap {
 export function saveTeamSchedule(map: TeamScheduleMap): boolean {
   try {
     window.localStorage.setItem(
-      TEAM_SCHEDULE_STORAGE_KEY,
+      wsKey(TEAM_SCHEDULE_STORAGE_KEY),
       JSON.stringify({ version: TEAM_SCHEDULE_VERSION, assignments: map })
     );
     return true;

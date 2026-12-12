@@ -1,3 +1,5 @@
+import { wsKey } from './workspace';
+
 /**
  * Leads do formulário instantâneo do Facebook (Lead Ads).
  * Os leads ficam na Meta (fonte da verdade); o servidor busca e o aparelho só
@@ -39,7 +41,7 @@ const MAX_MARKS = 500;
 
 export function loadLeadMarks(): Record<string, { mark: FacebookLeadMark; at: string }> {
   try {
-    const raw = localStorage.getItem(MARKS_KEY);
+    const raw = localStorage.getItem(wsKey(MARKS_KEY));
     const parsed = raw ? (JSON.parse(raw) as unknown) : {};
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, { mark: FacebookLeadMark; at: string }>) : {};
   } catch {
@@ -52,7 +54,7 @@ export function saveLeadMarks(marks: Record<string, { mark: FacebookLeadMark; at
     const entries = Object.entries(marks)
       .sort((a, b) => b[1].at.localeCompare(a[1].at))
       .slice(0, MAX_MARKS);
-    localStorage.setItem(MARKS_KEY, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(wsKey(MARKS_KEY), JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // aparelho sem espaço: segue sem guardar
   }

@@ -1,5 +1,3 @@
-import { GoogleAuthProvider, type UserCredential } from 'firebase/auth';
-
 export const GOOGLE_CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/calendar.events',
@@ -41,23 +39,4 @@ export function subscribeGoogleCalendarAccessToken(
   return () => {
     tokenListeners.delete(listener);
   };
-}
-
-export function extractGoogleOAuthAccessToken(
-  result: UserCredential
-): string | null {
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const fallbackToken =
-    typeof result === 'object' &&
-    result !== null &&
-    '_tokenResponse' in result
-      ? (
-          result as {
-            _tokenResponse?: { oauthAccessToken?: string };
-          }
-        )._tokenResponse?.oauthAccessToken
-      : undefined;
-
-  const token = credential?.accessToken || fallbackToken || null;
-  return token && token.trim() ? token.trim() : null;
 }

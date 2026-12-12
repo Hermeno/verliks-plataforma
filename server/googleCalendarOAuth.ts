@@ -10,8 +10,7 @@
 // usado no app). Sem ela tudo continua como antes (conexão manual).
 
 import crypto from 'crypto';
-import type { App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
@@ -46,21 +45,15 @@ interface OAuthConfig {
   clientSecret: string;
 }
 
-let firestore: Firestore | null = null;
+// O Firestore único do servidor (getDb do server.ts), injetado no início.
+let getDb: () => Firestore | null = () => null;
 let defaultClientId = '';
 let cachedToken: CalendarAccessToken | null = null;
 let pendingRefresh: Promise<CalendarAccessToken> | null = null;
 
-export function initCalendarOAuth(
-  adminApp: App,
-  options: { clientId: string; firestoreDatabaseId?: string }
-): void {
+export function initCalendarOAuth(options: { clientId: string; getDb: () => Firestore | null }): void {
   defaultClientId = (options.clientId || '').trim();
-  const dbId = (options.firestoreDatabaseId || '').trim();
-  firestore =
-    dbId && dbId !== '(default)'
-      ? getFirestore(adminApp, dbId)
-      : getFirestore(adminApp);
+  getDb = options.getDb;
 }
 
 export function getOAuthConfig(): OAuthConfig | null {
@@ -71,7 +64,7 @@ export function getOAuthConfig(): OAuthConfig | null {
 }
 
 export function isCalendarOAuthConfigured(): boolean {
-  return Boolean(getOAuthConfig() && firestore);
+  return Boolean(getOAuthConfig() && getDb());
 }
 
 export function getCalendarOAuthClientId(): string {
@@ -115,8 +108,9 @@ export function decrypt(payload: string): string {
 // ---------- armazenamento ----------
 
 function storeRef() {
-  if (!firestore) throw new Error('Firestore do servidor indisponível.');
-  return firestore.collection(STORE_COLLECTION).doc(STORE_DOC);
+  const db = getDb();
+  if (!db) throw new Error('Firestore do servidor indisponível.');
+  return db.collection(STORE_COLLECTION).doc(STORE_DOC);
 }
 
 async function readGrant(): Promise<StoredCalendarGrant | null> {
@@ -198,7 +192,7 @@ export async function connectCalendarWithCode(
   options: { connectedByEmail: string; origin: string | null }
 ): Promise<CalendarAccessToken> {
   const cfg = getOAuthConfig();
-  if (!cfg || !firestore) {
+  if (!cfg || !getDb()) {
     throw new Error('Conexão permanente da agenda não configurada no servidor.');
   }
 
@@ -353,7 +347,7 @@ export async function disconnectCalendar(): Promise<void> {
   await deleteGrant();
 }
 
-/** Firestore do servidor (o mesmo da agenda), para outras conexões do Google. */
+/** Firestore do servidor (o getDb do server.ts), para o Gmail e a Vapi. */
 export function getServerFirestore(): Firestore | null {
-  return firestore;
+  return getDb();
 }

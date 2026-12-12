@@ -4,15 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "tsx start.ts",
     "local": "sh scripts/local.sh",
-    "start": "node server.ts",
+    "start": "node start.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --only firestore \"npx tsx firestore.rules.test.ts\"",
-    "build:first-quote": "node scripts/build-first-quote.mjs"
+    "build:first-quote": "node scripts/build-first-quote.mjs",
+    "test:server-emu": "npx -y firebase-tools@15 emulators:exec --config firebase.server-tests.json --only auth,firestore --project demo-plataforma \"node --test server/tenancy.test.ts\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

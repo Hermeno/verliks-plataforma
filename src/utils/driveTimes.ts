@@ -9,6 +9,7 @@
  * A chave do Maps fica só no servidor.
  */
 import { apiFetch } from './apiClient';
+import { wsKey } from './workspace';
 
 export interface DriveLeg {
   ok: boolean;
@@ -60,7 +61,7 @@ export function buildLeadAddress(input: {
 
 function readStore(): Record<string, StoredLeg> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(wsKey(STORAGE_KEY));
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
@@ -73,7 +74,7 @@ function writeStore(store: Record<string, StoredLeg>): void {
     const entries = Object.entries(store)
       .sort((a, b) => b[1].at - a[1].at)
       .slice(0, MAX_ENTRIES);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(wsKey(STORAGE_KEY), JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // Sem espaço: segue sem cache local.
   }

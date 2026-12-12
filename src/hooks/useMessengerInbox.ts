@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../utils/apiClient';
+import { wsKey } from '../utils/workspace';
 
 export interface MessengerAttachment {
   kind: 'image' | 'file';
@@ -50,7 +51,7 @@ const POLL_BACKGROUND_MS = 120_000;
 
 function loadReadMap(): Record<string, string> | null {
   try {
-    const raw = localStorage.getItem(READ_KEY);
+    const raw = localStorage.getItem(wsKey(READ_KEY));
     return raw ? (JSON.parse(raw) as Record<string, string>) : null;
   } catch {
     return null;
@@ -59,7 +60,7 @@ function loadReadMap(): Record<string, string> | null {
 
 function saveReadMap(map: Record<string, string>) {
   try {
-    localStorage.setItem(READ_KEY, JSON.stringify(map));
+    localStorage.setItem(wsKey(READ_KEY), JSON.stringify(map));
   } catch {
     // sem espaço: segue sem guardar
   }

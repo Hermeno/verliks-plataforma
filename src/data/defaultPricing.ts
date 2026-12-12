@@ -19,29 +19,11 @@ export const PRICING_CONFIG_VERSION = 4;
 export const HISTORY_DATA_VERSION = 4;
 export const HELPERS_DATA_VERSION = 1;
 
-export const PRICING_STORAGE_KEY = 'dany_clean_pro_pricing_v4';
-export const HISTORY_STORAGE_KEY = 'dany_clean_pro_history_v4';
-export const HELPERS_STORAGE_KEY = 'dany_clean_pro_helpers_v1';
-export const LAST_BACKUP_STORAGE_KEY = 'dany_clean_pro_last_backup_v1';
-export const PRE_FIRESTORE_BACKUP_STORAGE_KEY =
-  'dany_clean_pro_pre_firestore_backup_v1';
-export const FIRESTORE_MIGRATION_STATE_KEY =
-  'dany_clean_pro_firestore_migration_v1';
-
-export const MIGRATABLE_PRICING_STORAGE_KEY_V3 = 'dany_clean_pro_pricing_v3';
-export const MIGRATABLE_HISTORY_STORAGE_KEY_V3 = 'dany_clean_pro_history_v3';
-
-export const LEGACY_PRICING_STORAGE_KEYS = [
-  'dany_clean_pro_pricing',
-  'dany_clean_pro_pricing_v1',
-  'dany_clean_pro_pricing_v2',
-];
-
-export const LEGACY_HISTORY_STORAGE_KEYS = [
-  'dany_clean_pro_history',
-  'dany_clean_pro_history_v1',
-  'dany_clean_pro_history_v2',
-];
+// Nomes-base: o prefixo da empresa (ws:{id}:) entra na hora do uso, via wsKey().
+export const PRICING_STORAGE_KEY = 'pricing_v4';
+export const HISTORY_STORAGE_KEY = 'history_v4';
+export const HELPERS_STORAGE_KEY = 'helpers_v1';
+export const LAST_BACKUP_STORAGE_KEY = 'last_backup_v1';
 
 export const LEAD_ORIGIN_OPTIONS: LeadOrigin[] = [
   'Facebook',

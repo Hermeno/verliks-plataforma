@@ -30,12 +30,15 @@ import {
   Menu,
   X,
   UserRound,
+  Lock,
 } from 'lucide-react';
 import {
   INITIAL_LEAD_STATE,
   SERVICE_TYPE_LABELS,
 } from './data/defaultPricing';
 import { AuthGate } from './components/AuthGate';
+import { OnboardingView } from './components/OnboardingView';
+import { PlanLock } from './components/PlanLock';
 import { CalendarView } from './components/CalendarView';
 import { DashboardAndHistoryView } from './components/DashboardAndHistoryView';
 import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './utils/metaCrm';
@@ -100,7 +103,11 @@ import {
   getLocalDateString,
   isLeadDueToday,
 } from './utils/negotiationEngine';
-import { apiFetch, setOnUnauthorizedHandler } from './utils/apiClient';
+import {
+  apiFetch,
+  setOnPlanRequiredHandler,
+  setOnUnauthorizedHandler,
+} from './utils/apiClient';
 import { useTema } from './hooks/useTema';
 import { useCashEntries, useFinanceJobs, useHelperPayments } from './hooks/useFinanceJobs';
 import { FinanceView } from './components/FinanceView';
@@ -124,11 +131,9 @@ import {
 } from './utils/cityFormatter';
 import { parseLeadLocally } from './utils/localLeadParser';
 import {
-  DEFAULT_GOOGLE_CALENDAR_EMAIL,
   clearGoogleCalendarAccessToken,
   googleCalendarLogout,
   googleCalendarSignIn,
-  googleCalendarSignInViaFirebase,
   getPermanentCalendarEmail,
   initGoogleCalendarAuth,
   restoreServerCalendarToken,
@@ -173,13 +178,19 @@ import {
   normalizeDocId,
   reconcileRemoteHelpersWithLocal,
   reconcileRemoteLeadsWithLocal,
-  runSafeLocalToFirestoreMigration,
   savePricingToFirestore,
+  subscribeBusinessName,
   subscribeWorkspaceData,
   updateSyncMetaLastBackup,
   upsertHelperToFirestore,
   upsertLeadToFirestore,
 } from './utils/firestoreSync';
+import {
+  clearWorkspaceStorage,
+  setActiveWorkspace,
+  type WorkspaceMe,
+} from './utils/workspace';
+import { PLAN_LABELS, type Feature } from '../shared/plans';
 
 type ActiveTab =
   | 'calculadora'
@@ -193,16 +204,31 @@ type ActiveTab =
   | 'atendimento'
   | 'configuracoes';
 
-export default function App() {
-  const [authStatus, setAuthStatus] = useState<{
-    checking: boolean;
-    authenticated: boolean;
-    userEmail: string | null;
-  }>({
-    checking: true,
-    authenticated: false,
-    userEmail: null,
-  });
+interface WorkspaceAppProps {
+  me: WorkspaceMe;
+  userEmail: string | null;
+  /** Sai da conta e apaga os dados desta empresa no aparelho. */
+  onSignOut: () => void;
+}
+
+/** O app de uma empresa. O login e a escolha da empresa ficam no App (casca), lá embaixo. */
+function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
+  // A casca só monta este componente com a conta logada e a empresa ativa.
+  const authStatus = { authenticated: true, userEmail };
+  const has = (feature: Feature) => me.features.includes(feature);
+  const [businessName, setBusinessName] = useState(me.workspace.businessName);
+  useEffect(() => subscribeBusinessName(setBusinessName), []);
+  // Cadeado depois de um 402 do servidor; um aviso por recurso, para consultas em segundo plano não repetirem.
+  const [planLockFeature, setPlanLockFeature] = useState<Feature | null>(null);
+  const shownPlanLocksRef = useRef(new Set<Feature>());
+  useEffect(() => {
+    setOnPlanRequiredHandler((feature) => {
+      if (shownPlanLocksRef.current.has(feature)) return;
+      shownPlanLocksRef.current.add(feature);
+      setPlanLockFeature(feature);
+    });
+    return () => setOnPlanRequiredHandler(null);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculadora');
   // Celular: menu completo (as abas que não cabem na barra de baixo).
@@ -321,28 +347,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    setOnUnauthorizedHandler(() => {
-      void signOutPrimarySession().catch(() => undefined);
-      setAuthStatus({
-        checking: false,
-        authenticated: false,
-        userEmail: null,
-      });
-    });
-    return () => setOnUnauthorizedHandler(null);
-  }, []);
-
-  useEffect(() => {
-    return subscribePrimaryAuth((user, authorized) => {
-      setAuthStatus({
-        checking: false,
-        authenticated: authorized,
-        userEmail: authorized && user?.email ? user.email : null,
-      });
-    });
-  }, []);
-
-  useEffect(() => {
     historyRef.current = history;
   }, [history]);
 
@@ -351,29 +355,11 @@ export default function App() {
   }, [helpers]);
 
   useEffect(() => {
-    if (!authStatus.authenticated) return;
     let active = true;
-    let unsubscribeWorkspace: (() => void) | null = null;
+    setSyncError(null);
+    setSyncRetrying(false);
 
-    const startSync = async () => {
-      try {
-        await runSafeLocalToFirestoreMigration();
-      } catch (err) {
-        console.error('Erro na migração inicial para o Firestore:', err);
-        if (!active) return;
-        setSyncRetrying(false);
-        setSyncError(
-          'Falha na sincronização com a nuvem. Seus leads, conversas e configurações locais foram preservados.'
-        );
-        // Não inicia sincronização remota enquanto a migração não for concluída com sucesso
-        return;
-      }
-
-      if (!active) return;
-      setSyncError(null);
-      setSyncRetrying(false);
-
-      unsubscribeWorkspace = subscribeWorkspaceData({
+    const unsubscribeWorkspace = subscribeWorkspaceData({
         onPricing: (remoteConfig) => {
           if (!active) return;
           // WhatsApp da equipe, link de avaliação e endereço de saída ainda
@@ -450,17 +436,12 @@ export default function App() {
           );
         },
       });
-    };
-
-    void startSync();
 
     return () => {
       active = false;
-      if (unsubscribeWorkspace) {
-        unsubscribeWorkspace();
-      }
+      unsubscribeWorkspace();
     };
-  }, [authStatus.authenticated, syncRetryNonce]);
+  }, [syncRetryNonce]);
 
   useEffect(() => {
     if (!authStatus.authenticated || mapsApiKey) return;
@@ -479,12 +460,15 @@ export default function App() {
     };
   }, [authStatus.authenticated, mapsApiKey]);
 
+  // Recursos fora do plano não consultam o servidor (ele responderia 402 a cada rodada).
+  const hasAutomations = has('automations');
+  const hasCalendar = has('calendar');
   // Conversas SMS (Twilio): lê do servidor; atualiza mais rápido com a tela aberta.
-  const smsInbox = useSmsInbox(authStatus.authenticated, activeTab === 'conversas');
+  const smsInbox = useSmsInbox(has('sms'), activeTab === 'conversas');
   // Messenger da Página do Facebook: mesma aba, alternando SMS | Messenger.
   const [conversasChannel, setConversasChannel] = useState<'sms' | 'messenger'>('sms');
   const messengerInbox = useMessengerInbox(
-    authStatus.authenticated,
+    hasAutomations,
     activeTab === 'conversas' && conversasChannel === 'messenger'
   );
   // Estado da conversa de cada lead (entregue, respondeu, falhou) e o que fazer.
@@ -531,8 +515,8 @@ export default function App() {
     });
   };
   // Leads do formulário instantâneo do Facebook (busca na Meta a cada 2 min).
-  const facebookLeads = useFacebookLeads(authStatus.authenticated);
-  const leadResponses = useLeadResponses(authStatus.authenticated);
+  const facebookLeads = useFacebookLeads(hasAutomations);
+  const leadResponses = useLeadResponses(hasAutomations);
   const [openFacebookLeadId, setOpenFacebookLeadId] = useState<string | null>(null);
   // Orçamento enviado da calculadora para a aba Conversas SMS (texto pronto, sem enviar).
   const [smsChatDraft, setSmsChatDraft] = useState<SmsChatDraft | null>(null);
@@ -632,10 +616,9 @@ export default function App() {
           setCalendarUserEmail(primaryCalendarEmail);
         }
 
+        const connectionEmail = getPermanentCalendarEmail()?.toLowerCase();
         const preferredEmailMatch = list.find(
-          (item) =>
-            item.id.toLowerCase() ===
-            DEFAULT_GOOGLE_CALENDAR_EMAIL.toLowerCase()
+          (item) => item.id.toLowerCase() === connectionEmail
         );
 
         const targetId =
@@ -687,6 +670,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (!hasCalendar) return;
     const unsubscribe = initGoogleCalendarAuth(
       (user, token) => {
         setCalendarUserEmail(
@@ -709,7 +693,7 @@ export default function App() {
       }
     );
     return () => unsubscribe();
-  }, [loadCalendarData]);
+  }, [hasCalendar, loadCalendarData]);
 
   const handleCalendarSignIn = useCallback(async () => {
     setCalendarLoggingIn(true);
@@ -717,30 +701,6 @@ export default function App() {
     setCalendarSyncSucceeded(false);
     try {
       const result = await googleCalendarSignIn();
-      if (result) {
-        if (result.userEmail) {
-          setCalendarUserEmail(result.userEmail);
-        }
-        setCalendarToken(result.accessToken);
-        await loadCalendarData(result.accessToken);
-      }
-    } catch (err) {
-      setCalendarSyncSucceeded(false);
-      const message = err instanceof Error ? err.message : '';
-      setCalendarError(
-        message || 'Não foi possível conectar ao Google Calendar.'
-      );
-    } finally {
-      setCalendarLoggingIn(false);
-    }
-  }, [loadCalendarData]);
-
-  const handleCalendarSignInFallback = useCallback(async () => {
-    setCalendarLoggingIn(true);
-    setCalendarError(null);
-    setCalendarSyncSucceeded(false);
-    try {
-      const result = await googleCalendarSignInViaFirebase(true);
       if (result) {
         if (result.userEmail) {
           setCalendarUserEmail(result.userEmail);
@@ -906,7 +866,7 @@ export default function App() {
       calendars,
       selectedCalendarId,
       events: calendarEvents,
-      onSignIn: handleCalendarSignIn,
+      onSignIn: hasCalendar ? handleCalendarSignIn : () => setPlanLockFeature('calendar'),
       onRefresh: handleRefreshCalendar,
       onCreateEvent: handleCreateCalendarEvent,
       onOpenCalendarTab: () => setActiveTab('agenda'),
@@ -921,6 +881,7 @@ export default function App() {
       calendars,
       selectedCalendarId,
       calendarEvents,
+      hasCalendar,
       handleCalendarSignIn,
       handleRefreshCalendar,
       handleCreateCalendarEvent,
@@ -941,9 +902,9 @@ export default function App() {
         : null,
     [calendarIntegration.connected, calendarIntegration.syncSucceeded, calendarIntegration.events]
   );
-  useAutopilotContextSync(authStatus.authenticated, history, config, autopilotCalendar);
-  useAutopilotNewLeadsSync(authStatus.authenticated, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
-  useQuoteConfigSync(authStatus.authenticated, config);
+  useAutopilotContextSync(hasAutomations, history, config, autopilotCalendar);
+  useAutopilotNewLeadsSync(hasAutomations, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
+  useQuoteConfigSync(hasAutomations, config);
 
   // "Recados para o Claude": Manhã e Tarde de cada dia (Não pode / Pode /
   // Pode até N casas), guardados na agenda Google.
@@ -1810,29 +1771,28 @@ export default function App() {
     setActiveTab('negociacao');
   };
 
-  if (authStatus.checking) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-xl px-6 py-4 text-sm text-slate-600">
-          Carregando aplicativo...
-        </div>
-      </div>
-    );
-  }
-
-  if (!authStatus.authenticated) {
-    return (
-      <AuthGate
-        onAuthenticated={() =>
-          setAuthStatus((prev) => ({
-            ...prev,
-            checking: false,
-            authenticated: true,
-          }))
-        }
-      />
-    );
-  }
+  const [signingOut, setSigningOut] = useState(false);
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      // Sair apaga os dados desta empresa no aparelho: a fila do financeiro tenta subir antes.
+      const left = (
+        await Promise.all([finance.flushNow(), helperPay.flushNow(), cashBook.flushNow()])
+      ).reduce((sum, n) => sum + n, 0);
+      if (
+        left > 0 &&
+        !window.confirm(
+          `${left} ${left === 1 ? 'registro do Financeiro ainda não foi' : 'registros do Financeiro ainda não foram'} para a nuvem e ${left === 1 ? 'será apagado' : 'serão apagados'} deste aparelho. Sair mesmo assim?`
+        )
+      ) {
+        return;
+      }
+      onSignOut();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const pageHeaderMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
     calculadora: {
@@ -1884,6 +1844,8 @@ export default function App() {
     icon: ComponentType<{ className?: string }>;
     badgeCount?: number;
     statusLabel?: string;
+    /** Recurso do plano: sem ele, a aba mostra o cadeado no lugar do conteúdo. */
+    requires?: Feature;
     onSelect: () => void;
   }> = [
     {
@@ -1925,6 +1887,7 @@ export default function App() {
       label: 'Agenda',
       mobileLabel: 'Agenda',
       icon: Calendar,
+      requires: 'calendar',
       statusLabel: calendarToken ? 'Ativa' : undefined,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('agenda')),
     },
@@ -1933,6 +1896,7 @@ export default function App() {
       label: 'Conversas',
       mobileLabel: 'Conversas',
       icon: MessageSquareText,
+      requires: 'sms',
       badgeCount: smsInbox.totalUnread + messengerInbox.totalUnread,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('conversas')),
     },
@@ -1955,6 +1919,7 @@ export default function App() {
       label: 'Automático',
       mobileLabel: 'Auto',
       icon: Bot,
+      requires: 'automations',
       badgeCount: autopilotSummary?.openCount,
       statusLabel: autopilotSummary?.paused ? 'Pausado' : undefined,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('atendimento')),
@@ -1968,7 +1933,10 @@ export default function App() {
     },
   ];
 
-  const userInitial = (authStatus.userEmail || 'D').charAt(0).toUpperCase();
+  const userInitial = (authStatus.userEmail || businessName || '?').charAt(0).toUpperCase();
+  const isLocked = (item: { requires?: Feature }) => Boolean(item.requires && !has(item.requires));
+  const activeNavItem = navItems.find((n) => n.id === activeTab);
+  const lockedFeature = activeNavItem && isLocked(activeNavItem) ? activeNavItem.requires : undefined;
 
   // Grupos do menu lateral (só organização visual).
   const navGroups: Array<{ label: string; ids: ActiveTab[] }> = [
@@ -2003,7 +1971,7 @@ export default function App() {
           <Sparkles className="w-5 h-5 text-slate-300 shrink-0" aria-hidden="true" />
           <span className="min-w-0">
             <span className="block font-display font-bold text-[15px] tracking-tight text-white truncate whitespace-nowrap">
-              Dany Clean Pro
+              {businessName}
             </span>
             <span className="block text-[11px] text-slate-400 font-medium tracking-wide">
               Painel de gestão
@@ -2027,6 +1995,7 @@ export default function App() {
                 if (!item) return null;
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
+                const locked = isLocked(item);
                 return (
                   <button
                     key={item.id}
@@ -2036,6 +2005,7 @@ export default function App() {
                       onNavigate?.();
                     }}
                     aria-current={isActive ? 'page' : undefined}
+                    aria-label={locked ? `${item.label} (plano ${PLAN_LABELS.pro})` : undefined}
                     className={`w-full flex items-center justify-between gap-2.5 px-3 h-10 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-white/[0.09] text-white'
@@ -2055,6 +2025,9 @@ export default function App() {
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#14889C] text-white text-[11px] font-mono tabular-nums font-semibold flex items-center justify-center shrink-0">
                         {item.badgeCount > 99 ? '99+' : item.badgeCount}
                       </span>
+                    )}
+                    {locked && (
+                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                     )}
                     {item.statusLabel && (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 shrink-0">
@@ -2093,7 +2066,8 @@ export default function App() {
           </div>
           <button
             type="button"
-            onClick={() => void signOutPrimarySession()}
+            onClick={() => void handleSignOut()}
+            disabled={signingOut}
             title="Sair da conta"
             aria-label="Sair da conta"
             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
@@ -2132,7 +2106,7 @@ export default function App() {
                 </button>
                 <div className="min-w-0">
                   <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                    <span>Dany Clean Pro</span>
+                    <span>{businessName}</span>
                     <ChevronRight className="w-3 h-3" />
                     <span className="text-slate-500">
                       {navItems.find((n) => n.id === activeTab)?.label}
@@ -2194,7 +2168,8 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void signOutPrimarySession()}
+                  onClick={() => void handleSignOut()}
+                  disabled={signingOut}
                   title="Sair da conta"
                   aria-label="Sair da conta"
                   className="lg:hidden ml-1 inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-100 text-slate-700 font-display font-semibold text-sm shrink-0"
@@ -2260,6 +2235,11 @@ export default function App() {
             </button>
           </div>
         )}
+        {lockedFeature ? (
+          <div className="calc-easy max-w-xl">
+            <PlanLock feature={lockedFeature} />
+          </div>
+        ) : (<>
         {activeTab === 'calculadora' && (
           <ErrorBoundary
             scopeLabel="a Calculadora"
@@ -2517,7 +2497,7 @@ export default function App() {
                   <Inbox className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" aria-hidden="true" />
                   <span>
                     {facebookLeads.error ||
-                      (facebookLeads.configured === null
+                      (facebookLeads.configured === null && hasAutomations
                         ? 'Carregando os leads...'
                         : 'Os leads do Facebook e do site ainda não estão ligados neste servidor.')}
                   </span>
@@ -2563,7 +2543,7 @@ export default function App() {
                   {/* O cartão não tem margem própria: a moldura vai nesta div. */}
                   <div className="p-5 sm:p-6">
                     <AutopilotCard
-                      enabled={authStatus.authenticated}
+                      enabled={hasAutomations}
                       onOpenSmsConversation={handleOpenAutopilotConversation}
                       onSummary={setAutopilotSummary}
                     />
@@ -2641,7 +2621,6 @@ export default function App() {
               selectedCalendarId={selectedCalendarId}
               events={calendarEvents}
               onSignIn={handleCalendarSignIn}
-              onSignInFallback={handleCalendarSignInFallback}
               onLogout={handleCalendarLogout}
               onSelectCalendar={handleSelectCalendar}
               onRefresh={handleRefreshCalendar}
@@ -2739,6 +2718,7 @@ export default function App() {
             onResetScope={() => setActiveTab('calculadora')}
           >
             <DashboardAndHistoryView
+              showMetaCrm={hasAutomations}
               records={history}
               config={config}
               onUpdateStatus={handleUpdateStatus}
@@ -2765,6 +2745,7 @@ export default function App() {
             />
           </ErrorBoundary>
         )}
+        </>)}
       </main>
         </div>
 
@@ -2787,6 +2768,7 @@ export default function App() {
                   type="button"
                   onClick={item.onSelect}
                   aria-current={isActive ? 'page' : undefined}
+                  aria-label={isLocked(item) ? `${item.label} (plano ${PLAN_LABELS.pro})` : undefined}
                   className={`flex flex-col items-center justify-center gap-1 transition-colors ${
                     isActive
                       ? 'text-[#0B6273] font-semibold'
@@ -2795,6 +2777,9 @@ export default function App() {
                 >
                   <span className="relative">
                     <Icon className="w-5 h-5" aria-hidden="true" />
+                    {isLocked(item) && (
+                      <Lock className="absolute -top-1 -right-2 w-3 h-3" aria-hidden="true" />
+                    )}
                     {item.badgeCount !== undefined && item.badgeCount > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B6273] ring-2 ring-white text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none">
                         {item.badgeCount > 99 ? '99+' : item.badgeCount}
@@ -2862,6 +2847,23 @@ export default function App() {
           </div>
         )}
 
+        {/* Cadeado depois de um 402 do servidor ou de tentar ligar a agenda fora do plano */}
+        {planLockFeature && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPlanLockFeature(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPlanLockFeature(null);
+            }}
+          >
+            <div className="calc-easy w-full max-w-md">
+              <PlanLock feature={planLockFeature} onClose={() => setPlanLockFeature(null)} />
+            </div>
+          </div>
+        )}
+
         {/* Modal de confirmação ao sair de Ajustes com alterações não salvas */}
         {pendingNavAction && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -2922,5 +2924,142 @@ export default function App() {
       )}
       </div>
     </OptionalMapsProvider>
+  );
+}
+
+type ShellState =
+  | { phase: 'checking' }
+  | { phase: 'signedOut' }
+  | { phase: 'loading' }
+  | { phase: 'error'; message: string }
+  | { phase: 'onboarding'; email: string }
+  | { phase: 'ready'; me: WorkspaceMe };
+
+/** Casca do app: login, GET /api/me e, daí, o cadastro da empresa ou o app da empresa. */
+export default function App() {
+  const [shell, setShell] = useState<ShellState>({ phase: 'checking' });
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const uidRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    setOnUnauthorizedHandler(() => void signOutPrimarySession().catch(() => undefined));
+    return () => setOnUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(
+    () =>
+      subscribePrimaryAuth((user, verified) => {
+        const uid = user && verified ? user.uid : null;
+        if (uid === uidRef.current) return;
+        const previous = uidRef.current;
+        uidRef.current = uid;
+        // A conta mudou (aqui ou em outra aba): desmonta a empresa anterior na hora.
+        setActiveWorkspace(null);
+        clearGoogleCalendarAccessToken();
+        setUserEmail(user?.email ?? null);
+        setShell(uid ? { phase: 'loading' } : { phase: 'signedOut' });
+        // Recarrega para não sobrar na memória nada da empresa anterior (caches, pedidos em andamento).
+        if (previous) window.location.reload();
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (shell.phase !== 'loading') return;
+    let cancelled = false;
+    const uid = uidRef.current;
+    void (async () => {
+      try {
+        const response = await apiFetch('/api/me');
+        const body = (await response.json().catch(() => ({}))) as Partial<WorkspaceMe> & {
+          needsOnboarding?: boolean;
+          email?: string;
+          error?: string;
+        };
+        if (cancelled || uid !== uidRef.current) return;
+        if (!response.ok) {
+          setShell({ phase: 'error', message: body.error || 'Não foi possível abrir a sua conta agora.' });
+        } else if (body.needsOnboarding) {
+          setShell({ phase: 'onboarding', email: body.email || '' });
+        } else {
+          const me = { ...body, features: Array.isArray(body.features) ? body.features : [] } as WorkspaceMe;
+          setActiveWorkspace(me.workspace.id);
+          setShell({ phase: 'ready', me });
+        }
+      } catch {
+        if (!cancelled) {
+          setShell({ phase: 'error', message: 'Não foi possível abrir a sua conta agora. Tente de novo.' });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [shell.phase]);
+
+  const signOut = (workspaceId?: string) => {
+    setActiveWorkspace(null);
+    if (workspaceId) clearWorkspaceStorage(workspaceId);
+    setShell({ phase: 'checking' });
+    // Saída concluída: o listener do login recarrega a página.
+    void signOutPrimarySession().catch(() => window.location.reload());
+  };
+
+  if (shell.phase === 'signedOut') return <AuthGate />;
+
+  if (shell.phase === 'onboarding') {
+    return (
+      <OnboardingView
+        email={shell.email}
+        onDone={(me) => {
+          if (!me) return setShell({ phase: 'loading' });
+          setActiveWorkspace(me.workspace.id);
+          setShell({ phase: 'ready', me });
+        }}
+        onSignOut={() => signOut()}
+      />
+    );
+  }
+
+  if (shell.phase === 'ready') {
+    const workspaceId = shell.me.workspace.id;
+    return (
+      <WorkspaceApp
+        key={workspaceId}
+        me={shell.me}
+        userEmail={userEmail}
+        onSignOut={() => signOut(workspaceId)}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl px-6 py-4 text-sm text-slate-600 space-y-3 max-w-md">
+        {shell.phase === 'error' ? (
+          <>
+            <p role="alert">{shell.message}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShell({ phase: 'loading' })}
+                className="h-10 px-4 rounded-lg bg-[#0B6273] text-white text-sm font-semibold hover:bg-[#084E5C]"
+              >
+                Tentar de novo
+              </button>
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Sair
+              </button>
+            </div>
+          </>
+        ) : (
+          'Carregando aplicativo...'
+        )}
+      </div>
+    </div>
   );
 }

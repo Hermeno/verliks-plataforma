@@ -1,4 +1,5 @@
 import type { FacebookLead } from './facebookLeads';
+import { wsKey } from './workspace';
 
 /**
  * Lead de TESTE para treinar o fluxo (proposta pronta, envio, avisos) sem
@@ -56,7 +57,7 @@ export function buildTestLead(now = new Date()): FacebookLead {
 
 export function loadTestLead(): FacebookLead | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(wsKey(STORAGE_KEY));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as FacebookLead;
     return parsed && typeof parsed.id === 'string' && isTestLead(parsed) ? parsed : null;
@@ -67,8 +68,8 @@ export function loadTestLead(): FacebookLead | null {
 
 export function saveTestLead(lead: FacebookLead | null): void {
   try {
-    if (lead) localStorage.setItem(STORAGE_KEY, JSON.stringify(lead));
-    else localStorage.removeItem(STORAGE_KEY);
+    if (lead) localStorage.setItem(wsKey(STORAGE_KEY), JSON.stringify(lead));
+    else localStorage.removeItem(wsKey(STORAGE_KEY));
   } catch {
     // sem espaço: segue sem guardar
   }

@@ -20,16 +20,20 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isAuthorizedUser() {
-      return isSignedIn() &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email is string &&
-        request.auth.token.email.size() <= 160 &&
-        request.auth.token.email.lower() in [
-          'wagnergoisoficial@gmail.com',
-          'danycleanenpro@gmail.com',
-          'hmacamo@estudantes.unisced.edu.mz'
-        ];
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // A associação (members/{uid}) só é gravada pelo servidor. Este exists substitui
+    // o antigo workspaceExists, então um lote de 10 gravações fica no limite de 20 leituras.
+    function isMember(w) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/workspaces/$(w)/members/$(request.auth.uid));
+    }
+
+    function isOwner(w) {
+      return isMember(w) &&
+        get(/databases/$(database)/documents/workspaces/$(w)/members/$(request.auth.uid)).data.role == 'owner';
     }
 
     function isValidId(id) {
@@ -37,14 +41,6 @@ service cloud.firestore {
         id.size() >= 1 &&
         id.size() <= 128 &&
         id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isValidWorkspaceId(workspaceId) {
-      return isValidId(workspaceId) && workspaceId == 'dany_clean_pro';
-    }
-
-    function workspaceExists(workspaceId) {
-      return exists(/databases/$(database)/documents/workspaces/$(workspaceId));
     }
 
     function isBoundedString(val, maxLen) {
@@ -80,39 +76,25 @@ service cloud.firestore {
     }
 
     // 3. Validation Blueprints
-    function isValidWorkspace(data, workspaceId) {
+    // Perfil da empresa: o servidor cria no cadastro; aqui só valida a atualização da owner.
+    function isValidProfile(data, workspaceId) {
       return data.keys().hasAll([
-          'workspaceId',
-          'name',
-          'ownerEmail',
-          'schemaVersion',
-          'recordVersion',
-          'updatedByEmail',
-          'serverUpdatedAt'
+          'workspaceId', 'businessName', 'senderName', 'state', 'timezone', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'workspaceId',
-          'name',
-          'ownerEmail',
-          'schemaVersion',
-          'recordVersion',
-          'updatedByEmail',
-          'serverUpdatedAt'
+          'workspaceId', 'businessName', 'senderName', 'state', 'timezone', 'zip', 'updatedAt'
         ]) &&
         data.workspaceId == workspaceId &&
-        isNonEmptyString(data.name, 120) &&
-        isNonEmptyString(data.ownerEmail, 160) &&
-        data.ownerEmail.lower() in [
-          'wagnergoisoficial@gmail.com',
-          'danycleanenpro@gmail.com'
-        ] &&
-        data.schemaVersion is int &&
-        data.schemaVersion == 1 &&
-        data.recordVersion is int &&
-        data.recordVersion >= 1 &&
-        isNonEmptyString(data.updatedByEmail, 160) &&
-        data.updatedByEmail.lower() == request.auth.token.email.lower() &&
-        data.serverUpdatedAt == request.time;
+        data.businessName is string &&
+        data.businessName.size() >= 2 &&
+        data.businessName.size() <= 80 &&
+        isNonEmptyString(data.senderName, 40) &&
+        data.state is string &&
+        data.state.matches('^[A-Z]{2}$') &&
+        isNonEmptyString(data.timezone, 64) &&
+        (data.get('zip', null) == null ||
+          (data.zip is string && data.zip.matches('^[0-9]{5}$'))) &&
+        data.updatedAt == request.time;
     }
 
     function isValidPricingSettings(data, workspaceId) {
@@ -326,7 +308,6 @@ service cloud.firestore {
         // Conferimos só os campos que importam. Antes cada campo era conferido
         // um por um e a regra passava do limite de 1000 expressões do Google,
         // então TODA gravação de lead era recusada ("Falha na sincronização").
-        // Quem pode gravar continua igual: só as 2 contas da lista acima.
         hasValidSyncMetadata(data, workspaceId) &&
         isValidId(data.id) &&
         data.id == leadId &&
@@ -555,53 +536,22 @@ service cloud.firestore {
         data.migratedHelperCount >= 0;
     }
 
-    // 4. Connection Health Probe (authenticated startup check only)
-    match /test/connection {
-      allow get: if isAuthorizedUser();
-      allow list, write: if false;
-    }
-
-    // 5. Workspace Root & Subcollections
+    // 4. Workspace Root & Subcollections
+    // members, users, invites, private e qualquer outro caminho ficam sem match de
+    // propósito: valem a negação padrão e só o servidor (Admin SDK) lê e grava ali.
+    // Não pôr curinga recursivo sob /workspaces.
     match /workspaces/{workspaceId} {
-      allow get: if isAuthorizedUser() && isValidWorkspaceId(workspaceId);
-      allow list: if isAuthorizedUser() && existing().workspaceId == 'dany_clean_pro';
-      allow create: if isAuthorizedUser() &&
-        isValidWorkspaceId(workspaceId) &&
-        isValidWorkspace(incoming(), workspaceId) &&
-        incoming().recordVersion == 1;
-      allow update: if isAuthorizedUser() &&
-        isValidWorkspaceId(workspaceId) &&
-        isValidWorkspace(incoming(), workspaceId) &&
-        incoming().workspaceId == existing().workspaceId &&
-        incoming().ownerEmail == existing().ownerEmail &&
-        incoming().recordVersion == existing().recordVersion + 1 &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name',
-          'recordVersion',
-          'updatedByEmail',
-          'serverUpdatedAt'
-        ]);
-      allow delete: if false;
+      // Plano e status vêm daqui; quem grava a raiz é só o servidor.
+      allow get: if isMember(workspaceId);
+      allow list, write: if false;
 
-      match /settings/{settingId} {
-        allow get: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          settingId == 'pricing' &&
-          workspaceExists(workspaceId);
-        allow list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          existing().workspaceId == workspaceId;
-        allow create: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          settingId == 'pricing' &&
+      match /settings/pricing {
+        allow get: if isMember(workspaceId);
+        allow create: if isOwner(workspaceId) &&
           isValidPricingSettings(incoming(), workspaceId) &&
-          workspaceExists(workspaceId) &&
           incoming().recordVersion == 1;
-        allow update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          settingId == 'pricing' &&
+        allow update: if isOwner(workspaceId) &&
           isValidPricingSettings(incoming(), workspaceId) &&
-          workspaceExists(workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().recordVersion == existing().recordVersion + 1 &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -628,58 +578,49 @@ service cloud.firestore {
             'visitaAvulsa',
             'negotiation'
           ]);
-        allow delete: if false;
+        allow list, delete: if false;
+      }
+
+      match /settings/profile {
+        allow get: if isMember(workspaceId);
+        allow update: if isOwner(workspaceId) &&
+          isValidProfile(incoming(), workspaceId);
+        allow list, create, delete: if false;
       }
 
       match /leads/{leadId} {
-        allow get: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          isValidId(leadId) &&
-          workspaceExists(workspaceId);
-        allow list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get: if isMember(workspaceId) &&
+          isValidId(leadId);
+        allow list: if isMember(workspaceId) &&
           existing().workspaceId == workspaceId;
-        allow create: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow create: if isMember(workspaceId) &&
           isValidId(leadId) &&
           isValidLeadQuote(incoming(), workspaceId, leadId) &&
-          workspaceExists(workspaceId) &&
           incoming().recordVersion == 1;
-        allow update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow update: if isMember(workspaceId) &&
           isValidId(leadId) &&
           isValidLeadQuote(incoming(), workspaceId, leadId) &&
-          workspaceExists(workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().id == existing().id &&
           incoming().createdAt == existing().createdAt &&
           incoming().recordVersion == existing().recordVersion + 1;
         // A lista de campos permitidos já é conferida em isValidLeadQuote (hasOnly).
-        allow delete: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          isValidId(leadId) &&
-          workspaceExists(workspaceId);
+        allow delete: if isOwner(workspaceId) &&
+          isValidId(leadId);
       }
 
       match /helpers/{helperId} {
-        allow get: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          isValidId(helperId) &&
-          workspaceExists(workspaceId);
-        allow list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get: if isMember(workspaceId) &&
+          isValidId(helperId);
+        allow list: if isMember(workspaceId) &&
           existing().workspaceId == workspaceId;
-        allow create: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow create: if isMember(workspaceId) &&
           isValidId(helperId) &&
           isValidPotentialHelper(incoming(), workspaceId, helperId) &&
-          workspaceExists(workspaceId) &&
           incoming().recordVersion == 1;
-        allow update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow update: if isMember(workspaceId) &&
           isValidId(helperId) &&
           isValidPotentialHelper(incoming(), workspaceId, helperId) &&
-          workspaceExists(workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().id == existing().id &&
           incoming().savedAt == existing().savedAt &&
@@ -697,67 +638,49 @@ service cloud.firestore {
             'notes',
             'sourceLeadId'
           ]);
-        allow delete: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          isValidId(helperId) &&
-          workspaceExists(workspaceId);
+        allow delete: if isOwner(workspaceId) &&
+          isValidId(helperId);
       }
 
       match /financeJobs/{jobId} {
-        allow get, list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId);
-        allow create, update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get, list: if isMember(workspaceId);
+        allow create, update: if isMember(workspaceId) &&
           isValidId(jobId) &&
-          isValidFinanceJob(incoming(), workspaceId, jobId) &&
-          workspaceExists(workspaceId);
+          isValidFinanceJob(incoming(), workspaceId, jobId);
         // Nada é apagado: casa tirada fica com status "removida".
         allow delete: if false;
       }
 
       match /cashEntries/{entryId} {
-        allow get, list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId);
-        allow create, update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get, list: if isMember(workspaceId);
+        allow create, update: if isMember(workspaceId) &&
           isValidId(entryId) &&
-          isValidCashEntry(incoming(), workspaceId, entryId) &&
-          workspaceExists(workspaceId);
+          isValidCashEntry(incoming(), workspaceId, entryId);
         // Nada é apagado: lançamento tirado fica com status "removido".
         allow delete: if false;
       }
 
       match /helperPayments/{paymentId} {
-        allow get, list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId);
-        allow create, update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get, list: if isMember(workspaceId);
+        allow create, update: if isMember(workspaceId) &&
           isValidId(paymentId) &&
-          isValidHelperPayment(incoming(), workspaceId, paymentId) &&
-          workspaceExists(workspaceId);
+          isValidHelperPayment(incoming(), workspaceId, paymentId);
         // Nada é apagado: pagamento tirado fica com status "removido".
         allow delete: if false;
       }
 
       match /meta/{metaId} {
-        allow get: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
-          metaId == 'sync' &&
-          workspaceExists(workspaceId);
-        allow list: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow get: if isMember(workspaceId) &&
+          metaId == 'sync';
+        allow list: if isMember(workspaceId) &&
           existing().workspaceId == workspaceId;
-        allow create: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow create: if isMember(workspaceId) &&
           metaId == 'sync' &&
           isValidSyncMeta(incoming(), workspaceId) &&
-          workspaceExists(workspaceId) &&
           incoming().recordVersion == 1;
-        allow update: if isAuthorizedUser() &&
-          isValidWorkspaceId(workspaceId) &&
+        allow update: if isMember(workspaceId) &&
           metaId == 'sync' &&
           isValidSyncMeta(incoming(), workspaceId) &&
-          workspaceExists(workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().recordVersion == existing().recordVersion + 1 &&
           incoming().diff(existing()).affectedKeys().hasOnly([
