@@ -5,10 +5,15 @@ export type PlanId = 'inicial' | 'pro';
 export type PlanStatus = 'trialing' | 'active' | 'past_due' | 'canceled';
 export type Feature = 'ai' | 'leadIntake' | 'calendar' | 'team' | 'automations' | 'sms';
 
-// Nomes comerciais ainda por decidir (docs/plataforma/PLANO.md): trocar só aqui.
+// Nomes e preços comerciais decididos a 12/12/2026; os ids internos não mudam.
 export const PLAN_LABELS: Record<PlanId, string> = {
-  inicial: 'Inicial',
-  pro: 'Pro',
+  inicial: 'Essential',
+  pro: 'Professional',
+};
+
+export const PLAN_MONTHLY_PRICE_USD: Record<PlanId, number> = {
+  inicial: 39,
+  pro: 79.99,
 };
 
 export const PLAN_FEATURES: Record<PlanId, readonly Feature[]> = {

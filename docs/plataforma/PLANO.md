@@ -186,3 +186,7 @@ Três princípios: o banco antigo só é lido, nunca alterado; só um servidor d
 - os preços do Google Maps.
 
 Os prazos externos são estimativas das fontes consultadas em 12/12/2026.
+
+## Decisões tomadas
+
+- 12/12/2026: os planos se chamam **Essential (US$ 39/mês)** e **Professional (US$ 79,99/mês)**. No código, os ids internos continuam `inicial` e `pro`; nomes e preços ficam só em `shared/plans.ts`. A análise de mercado fala em três planos, mas só dois foram definidos.
