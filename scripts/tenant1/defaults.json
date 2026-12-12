@@ -1,0 +1,156 @@
+{
+  "commit": "1eeacae",
+  "pricingConfig": {
+    "cityFixedDays": [
+      {
+        "city": "Norwalk",
+        "weekday": "Thursday"
+      },
+      {
+        "city": "Stamford",
+        "weekday": "Thursday"
+      }
+    ],
+    "companyFacts": "Serviços: limpeza residencial recorrente (weekly, every other week, monthly), primeira limpeza, deep cleaning, move-in/move-out (casa vazia), Airbnb entre hóspedes, escritório e pequena loja, pós-obra, organização (sob orçamento). Extras: forno, geladeira e armários por dentro, janelas por dentro, roupa de cama. NÃO fazemos limpeza industrial.\nA limpeza regular inclui: tirar pó, aspirar e passar pano no chão, banheiros (vaso, pia, box, espelho), cozinha (bancada, pia, fogão por cima, eletrodomésticos por fora), micro-ondas por dentro, arrumar camas e tirar o lixo.\nPolíticas: pagamento no dia, depois da limpeza, por Zelle, Venmo ou dinheiro. Cancelamento ou reagendamento sem custo com 3 dias de antecedência; cancelamento com menos de 3 dias tem taxa de $60. Levamos produtos e equipamentos. Pets sem problema (não recolhemos fezes). Aceitamos chave ou código da porta. Avisamos ao chegar e ao terminar. Mais de 2.000 limpezas em Connecticut.",
+    "conditionHeavyPercent": 25,
+    "conditionModeratePercent": 10,
+    "deepCleanRangeMarginPercent": 20,
+    "defaultDayOption1": "Tuesday",
+    "defaultDayOption2": "Thursday",
+    "extras": {
+      "armarios": 40,
+      "forno": 35,
+      "geladeira": 35,
+      "janelaPorUnidade": 15,
+      "roupaDeCama": 10
+    },
+    "googleReviewLink": "",
+    "homeStartAddress": "",
+    "moveInOutPercent": 10,
+    "negotiation": {
+      "competitiveDiscountPercent": 10,
+      "defaultHibernateDate": "2027-03-20",
+      "minimumFloorPercent": 20,
+      "seasonalPromo": {
+        "active": false,
+        "expiresAt": "",
+        "name": "Spring Refresh",
+        "percent": 15
+      },
+      "twoHourPackagePrice": 140
+    },
+    "petOnePrice": 10,
+    "petTwoPlusPrice": 20,
+    "servedCities": [
+      "Stamford",
+      "Norwalk"
+    ],
+    "serviceBaseLocation": "Stamford, CT 06901",
+    "serviceMaxRadiusMiles": 35,
+    "teamWhatsAppNumbers": [],
+    "tiers": [
+      {
+        "deepClean": 240,
+        "id": "1q_1b",
+        "label": "1 quarto, 1 banheiro",
+        "mensal": 150,
+        "primeiraLimpeza": 150,
+        "quinzenal": 110,
+        "refSqFt": 700,
+        "semanal": 100
+      },
+      {
+        "deepClean": 260,
+        "id": "1q_2b",
+        "label": "1 quarto, 2 banheiros",
+        "mensal": 135,
+        "primeiraLimpeza": 160,
+        "quinzenal": 115,
+        "refSqFt": 800,
+        "semanal": 110
+      },
+      {
+        "deepClean": 280,
+        "id": "2q_1b",
+        "label": "2 quartos, 1 banheiro",
+        "mensal": 135,
+        "primeiraLimpeza": 170,
+        "quinzenal": 120,
+        "refSqFt": 900,
+        "semanal": 110
+      },
+      {
+        "deepClean": 320,
+        "id": "2q_2b",
+        "label": "2 quartos, 2 banheiros",
+        "mensal": 150,
+        "primeiraLimpeza": 190,
+        "quinzenal": 130,
+        "refSqFt": 1100,
+        "semanal": 120
+      },
+      {
+        "deepClean": 390,
+        "id": "3q_2b",
+        "label": "3 quartos, 2 banheiros",
+        "mensal": 175,
+        "primeiraLimpeza": 230,
+        "quinzenal": 150,
+        "refSqFt": 1400,
+        "semanal": 135
+      },
+      {
+        "deepClean": 440,
+        "id": "3q_3b",
+        "label": "3 quartos, 3 banheiros",
+        "mensal": 195,
+        "primeiraLimpeza": 260,
+        "quinzenal": 165,
+        "refSqFt": 1700,
+        "semanal": 150
+      },
+      {
+        "deepClean": 490,
+        "id": "4q_2_3b",
+        "label": "4 quartos, 2-3 banheiros",
+        "mensal": 210,
+        "primeiraLimpeza": 290,
+        "quinzenal": 180,
+        "refSqFt": 2000,
+        "semanal": 165
+      },
+      {
+        "deepClean": 700,
+        "id": "5q_3pb",
+        "label": "5 quartos, 3+ banheiros",
+        "mensal": 255,
+        "primeiraLimpeza": 360,
+        "quinzenal": 220,
+        "refSqFt": 2600,
+        "semanal": 200
+      }
+    ],
+    "visitaAvulsa": {
+      "fogaoEForno": 90,
+      "fornoEGeladeira": 125,
+      "geladeira": 90,
+      "soJanelasMinimo": 90
+    }
+  },
+  "promotions": [
+    {
+      "active": true,
+      "amountOff": 0,
+      "expiresAt": "",
+      "firstCleaningOnly": true,
+      "giftEn": "the inside of your fridge",
+      "giftPt": "a geladeira por dentro",
+      "id": "geladeira-por-dentro",
+      "leadsFrom": "2026-12-08",
+      "name": "Geladeira por dentro",
+      "percent": 0,
+      "skipIfExtra": "geladeira",
+      "type": "brinde"
+    }
+  ]
+}

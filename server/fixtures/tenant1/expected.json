@@ -1,0 +1,216 @@
+{
+  "1ª mensagem: quinzenal em Stamford (cidade atendida, dia fixo), com o brinde": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 3-bedroom home in Stamford, first cleaning is $230 and every other week is $150. Plus, the first one includes the inside of your fridge as a gift. We already clean homes in Stamford. Do you prefer Thursday, Dec 17 or Thursday, Dec 24, and what time works best to confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 3 quartos em Stamford, sua primeira limpeza fica $230 e a manutenção quinzenal fica $150 por visita. Na primeira limpeza a geladeira por dentro vai de presente. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 17/12 ou quinta, 24/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: semanal em Norwalk, agenda com cliente de manhã na 1ª quinta": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 2-bedroom home in Norwalk, first cleaning $170, weekly is $110. Plus, the first one includes the inside of your fridge as a gift. We already clean homes in Norwalk. I have an opening Thursday, Dec 17 at 1:00 PM or Thursday, Dec 24 at 9:00 AM. Which works better for you?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 2 quartos em Norwalk, sua primeira limpeza fica $170 e a manutenção semanal fica $110 por visita. Na primeira limpeza a geladeira por dentro vai de presente. Já limpamos casas em Norwalk. Tenho horário disponível em quinta, 17/12 às 13:00 ou quinta, 24/12 às 09:00. Qual funciona melhor para você?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: mensal em Waterbury (cidade não atendida), 4 quartos": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 4-bedroom home in Waterbury, your first cleaning is $290, then $210 a month, or $180 a visit every other week. Plus, the first one includes the inside of your fridge as a gift. Do you prefer Tuesday, Dec 15 or Thursday, Dec 17, and what time works best to confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 4 quartos em Waterbury, sua primeira limpeza fica $290 e as visitas mensais ficam $210, ou $180 por visita se preferir a cada duas semanas. Na primeira limpeza a geladeira por dentro vai de presente. Qual dia e horário você prefere (como terça, 15/12 ou quinta, 17/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: limpeza única em Stamford, 1 quarto": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 1-bedroom home in Stamford, your cleaning total is $150. Plus, it includes the inside of your fridge as a gift. We already clean homes in Stamford. Would you prefer Thursday, Dec 17 or Thursday, Dec 24, and what time works best so I can confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 1 quarto em Stamford, sua limpeza fica $150. Na limpeza a geladeira por dentro vai de presente. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 17/12 ou quinta, 24/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: deep clean em Greenwich: faixa de preço e fotos": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 3-bedroom home, the first cleaning is usually $390 to $470. Plus, the first one includes the inside of your fridge as a gift. Could you send at least 3 photos of the kitchen, bathroom and living room, just as it is? It's only for an exact price. Or I can stop by.\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 3 quartos geralmente fica de $390 a $470 na primeira limpeza. Na primeira limpeza a geladeira por dentro vai de presente. Pode me mandar pelo menos 3 fotos, da cozinha, de um banheiro e da sala? Manda do jeito que está, não precisa arrumar. A gente já viu de tudo. É só para te passar o preço exato. Se preferir, posso passar aí.",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: move-in/move-out em Stamford: geladeira já inclusa, sem brinde": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 2-bedroom home in Stamford, move-in and move-out is $350 (oven, fridge, cabinets, windows included). We already clean homes in Stamford. Do you prefer Thursday, Dec 17 or Thursday, Dec 24, and what time works best to confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 2 quartos em Stamford, a limpeza move-in e move-out fica $350, já incluindo forno, geladeira, armários e janelas por dentro. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 17/12 ou quinta, 24/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: sem quartos e banheiros: mensagem sem preço": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nTo give you the exact price, how many bedrooms and bathrooms does your home have? Would you prefer Tuesday, Dec 15 or Thursday, Dec 17, and what time works best so I can confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara te passar o preço certo, quantos quartos e banheiros tem a sua casa? Qual dia e horário você prefere (como terça, 15/12 ou quinta, 17/12) para eu confirmar a disponibilidade?",
+        "warning": "SEM PREÇO: o formulário não trouxe quartos/banheiros; a mensagem pergunta. Mande o preço quando ela responder",
+        "noPrice": true,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: lead de 07/12, antes da promoção: sem brinde": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-07T20:00:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 3-bedroom home in Stamford, first cleaning is $230 and every other week is $150. We already clean homes in Stamford. Do you prefer Thursday, Dec 10 or Thursday, Dec 17, and what time works best to confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 3 quartos em Stamford, sua primeira limpeza fica $230 e a manutenção quinzenal fica $150 por visita. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 10/12 ou quinta, 17/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: formulário do site, semanal em Norwalk, agenda livre": {
+    "offers": [
+      {
+        "leadId": "site:Formulário do site",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote on our website.\n\nFor your 2-bedroom home in Norwalk, first cleaning is $190 and weekly is $120. Plus, the first one includes the inside of your fridge as a gift. We already clean homes in Norwalk. I have an opening Thursday, Dec 17 at 9:00 AM or Thursday, Dec 24 at 9:00 AM. Which works better for you?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo site.\n\nPara sua casa de 2 quartos em Norwalk, sua primeira limpeza fica $190 e a manutenção semanal fica $120 por visita. Na primeira limpeza a geladeira por dentro vai de presente. Já limpamos casas em Norwalk. Tenho horário disponível em quinta, 17/12 às 09:00 ou quinta, 24/12 às 09:00. Qual funciona melhor para você?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Formulário do site · formulário \"Site · Formulário do site\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: Thumbtack sem telefone (só e-mail)": {
+    "offers": [
+      {
+        "leadId": "site:Thumbtack",
+        "phone": "",
+        "email": "lead.tt@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote on Thumbtack.\n\nFor your 2-bedroom home in Stamford, first cleaning is $170 and every other week is $120. Plus, the first one includes the inside of your fridge as a gift. We already clean homes in Stamford. Do you prefer Thursday, Dec 17 or Thursday, Dec 24, and what time works best to confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo Thumbtack.\n\nPara sua casa de 2 quartos em Stamford, sua primeira limpeza fica $170 e a manutenção quinzenal fica $120 por visita. Na primeira limpeza a geladeira por dentro vai de presente. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 17/12 ou quinta, 24/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Thumbtack · formulário \"Site · Thumbtack\""
+      }
+    ],
+    "problem": ""
+  },
+  "1ª mensagem: anúncio com 15% off na 1ª limpeza": {
+    "offers": [
+      {
+        "leadId": "L1",
+        "phone": "+12035551234",
+        "email": "jane@example.com",
+        "leadName": "Jane Doe",
+        "createdAt": "2026-12-10T07:40:00Z",
+        "textEn": "Hi Jane, this is Dany from Dany Clean Pro. You requested a cleaning quote through our Facebook ad.\n\nFor your 2-bedroom home in Stamford, first cleaning is $162 (15% off) and every other week is $130. Plus, the first one includes the inside of your fridge as a gift. We already clean homes in Stamford. What day and time do you prefer so I can confirm availability?\n\nReply STOP to opt out.",
+        "textPt": "Oi Jane, aqui é a Dany da Dany Clean Pro. Você pediu um orçamento de limpeza pelo nosso anúncio no Facebook.\n\nPara sua casa de 2 quartos em Stamford, sua primeira limpeza fica $162 (15% de desconto) e a manutenção quinzenal fica $130 por visita. Na primeira limpeza a geladeira por dentro vai de presente. Já limpamos casas em Stamford. Qual dia e horário você prefere (como quinta, 17/12 ou quinta, 24/12) para eu confirmar a disponibilidade?",
+        "warning": "",
+        "noPrice": false,
+        "source": "Facebook · formulário \"Quote form\" · anúncio \"C2 | Recorrente\""
+      }
+    ],
+    "problem": ""
+  },
+  "humanizeClientText": [
+    {
+      "text": "Hi Jane, this is Dani from Dany Clean Pro — your deep clean is $230/visit and/or $45/hr. Certainly! Feel free to text me anytime.",
+      "pt": false,
+      "out": "Hi Jane, this is Dany from Dany Clean Pro, your first cleaning is $230 per visit or $45 per hour."
+    },
+    {
+      "text": "Great question! I'd be happy to help with bedrooms/bathrooms, deep-cleaning included , .",
+      "pt": false,
+      "out": "I'd love to help with bedrooms or bathrooms, first cleaning included ."
+    },
+    {
+      "text": "Oi Jane, aqui é a Dani da Dany Clean Pro. A limpeza fica $150/visita e/ou $40/hora — me avisa!",
+      "pt": true,
+      "out": "Oi Jane, aqui é a Dany da Dany Clean Pro. A limpeza fica $150 por visita ou $40 por hora, me avisa!"
+    },
+    {
+      "text": "your first cleaning is $190 and after that $130 every other week. Which day works better for you?",
+      "pt": false,
+      "out": "Your first cleaning is $190 and after that $130 every other week. Which day works better for you?"
+    },
+    {
+      "text": "",
+      "pt": false,
+      "out": ""
+    }
+  ]
+}
