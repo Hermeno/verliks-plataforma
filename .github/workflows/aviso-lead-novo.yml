@@ -12,9 +12,9 @@
 # é só trocar APP_URL. O SMS de teste do aviso agora sai pelo app (lead de TESTE).
 name: Aviso de lead novo
 
+# Na plataforma quem roda é o relógio do servidor (INTERNAL_CLOCK=1). Aqui só à mão:
+# num repositório privado, 5 em 5 minutos gastaria os minutos grátis do GitHub.
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions: {}

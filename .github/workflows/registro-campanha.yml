@@ -13,14 +13,8 @@
 # for o app antigo (AI Studio), também manda a LEAD_ALERT_KEY, que é a chave dele.
 name: Registro diário da campanha
 
+# Relatório da agência da Dany: na plataforma fica só à mão (sem agendamento).
 on:
-  schedule:
-    # ~01:41 em Connecticut (fecha o dia anterior) e de hora em hora das ~07:41
-    # às ~20:41 (leads que chegaram e se já foram respondidos). O GitHub pode
-    # atrasar alguns minutos.
-    - cron: '41 6 * * *'
-    - cron: '41 12-23 * * *'
-    - cron: '41 0-1 * * *'
   workflow_dispatch:
   # A tarefa do Claude pede uma rodada na hora (o agendamento do GitHub atrasa ou pula).
   repository_dispatch:
