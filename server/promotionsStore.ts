@@ -1,12 +1,13 @@
-// Onde ficam as Promoções: Firestore serverOnly/promotions (o navegador não lê nem
-// grava direto; tudo passa pela API com login). Sem Firestore (teste local), fica
-// na memória do servidor.
+// Onde ficam as Promoções: Firestore workspaces/{empresa}/private/promotions (o navegador
+// não lê nem grava direto; tudo passa pela API com login). Sem Firestore (teste local),
+// fica na memória do servidor.
 //
 // Enquanto ninguém salvou nada, vale DEFAULT_PROMOTIONS (o brinde da geladeira de
 // antes), para o comportamento não mudar no dia da publicação.
 
 import type { Firestore } from 'firebase-admin/firestore';
 import { DEFAULT_PROMOTIONS, sanitizePromotions, type PromotionConfig } from './promotionRules.ts';
+import { privateDoc } from './workspaceContext.ts';
 
 const CACHE_MS = 30_000;
 
@@ -32,7 +33,7 @@ function defaultSnapshot(): PromotionsSnapshot {
   };
 }
 
-export function createPromotionsStore(getDb: () => Firestore | null): PromotionsStore {
+export function createPromotionsStore(getDb: () => Firestore | null, wid: string): PromotionsStore {
   let memory: PromotionsSnapshot | null = null;
   let cache: { at: number; snap: PromotionsSnapshot } | null = null;
 
@@ -43,7 +44,7 @@ export function createPromotionsStore(getDb: () => Firestore | null): Promotions
       let snap: PromotionsSnapshot = memory || defaultSnapshot();
       if (db) {
         try {
-          const doc = await db.collection('serverOnly').doc('promotions').get();
+          const doc = await privateDoc(db, wid, 'promotions').get();
           if (doc.exists) {
             const data = (doc.data() || {}) as Record<string, unknown>;
             snap = {
@@ -72,7 +73,7 @@ export function createPromotionsStore(getDb: () => Firestore | null): Promotions
       };
       const db = getDb();
       if (db) {
-        await db.collection('serverOnly').doc('promotions').set({
+        await privateDoc(db, wid, 'promotions').set({
           items: clean,
           updatedAt: snap.updatedAt,
           updatedBy: snap.updatedBy,

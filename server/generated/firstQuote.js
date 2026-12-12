@@ -2214,7 +2214,7 @@ ${homeScopePt}, sua limpeza${extrasPtClause} fica $${finalPrimaryPrice}${promoTa
 }
 
 // src/utils/messengerFormLead.ts
-function buildMessengerFormQuote(formText, config, receivedAt, fallbackName = "", overrides = { origin: "Facebook", adCode: "" }, calendarAvailability = null) {
+function buildMessengerFormQuote(formText, config, receivedAt, fallbackName = "", overrides = { origin: "Facebook", adCode: "" }, calendarAvailability = null, now = /* @__PURE__ */ new Date()) {
   const { payload } = parseLeadLocally(formText);
   if (!payload.nome && fallbackName) payload.nome = fallbackName;
   const base = {
@@ -2234,7 +2234,7 @@ function buildMessengerFormQuote(formText, config, receivedAt, fallbackName = ""
     finalRecurringPrice,
     config.deepCleanRangeMarginPercent,
     config.servedCities,
-    /* @__PURE__ */ new Date(),
+    now,
     config.cityFixedDays,
     calendarAvailability
   );
@@ -3496,9 +3496,9 @@ function buildNewLeadOffers(leads, marks, config, now = Date.now(), calendar = n
         streetAddress: buildStreetAddress(lead)
       };
       const formText = buildLeadTextForParser(lead);
-      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides);
+      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
       const availability = computeLeadAvailability(draft.input, calendar, config, new Date(now));
-      const quote = availability ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability) : draft;
+      const quote = availability ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now)) : draft;
       if (!quote.english.trim()) continue;
       const priceOk = Number.isFinite(quote.finalPrimaryPrice) && quote.finalPrimaryPrice > 0;
       const noPrice = quote.missingHouseSize || !priceOk;

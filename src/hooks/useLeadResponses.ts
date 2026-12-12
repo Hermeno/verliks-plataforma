@@ -118,7 +118,7 @@ export function useLeadResponses(enabled: boolean): LeadResponsesState {
       });
       const data = (await resp.json().catch(() => ({}))) as { smsSent?: number; skipped?: string };
       if (!resp.ok) return null;
-      if (data.smsSent && data.smsSent > 0) return 'Aviso de teste enviado por SMS para a Dany. Em 3 minutos sem "Respondido" chega o 2º aviso.';
+      if (data.smsSent && data.smsSent > 0) return 'Aviso de teste enviado por SMS. Em 3 minutos sem "Respondido" chega o 2º aviso.';
       return data.skipped ? `Sem SMS de teste agora (${data.skipped}). O aviso na tela continua valendo.` : null;
     } catch {
       return null;

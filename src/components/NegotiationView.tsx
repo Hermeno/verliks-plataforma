@@ -60,7 +60,8 @@ interface NegotiationViewProps {
   onSavePotentialHelper: (lead: LeadQuoteRecord) => void;
   onAddHelper: (helper: PotentialHelperRecord) => void;
   onUpdateHelper: (id: string, patch: Partial<PotentialHelperRecord>) => void;
-  onDeleteHelper: (id: string) => void;
+  /** Sem ele (equipe/staff) não aparece o botão de apagar ajudante. */
+  onDeleteHelper?: (id: string) => void;
   /** Aba que abre primeiro (ex.: 'ajudantes' quando vem da Agenda). */
   initialSubTab?: NegotiationSubTab;
   onGoToCalculator: () => void;

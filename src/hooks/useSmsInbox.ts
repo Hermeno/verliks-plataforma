@@ -44,11 +44,13 @@ export function useSmsInbox(enabled: boolean, screenOpen: boolean): SmsInboxStat
   const loadStatus = useCallback(async () => {
     try {
       const resp = await apiFetch('/api/sms/status');
-      if (!resp.ok) return null;
-      const payload = (await resp.json()) as SmsStatus;
+      const payload = (await resp.json().catch(() => ({}))) as SmsStatus & { error?: string };
+      if (!resp.ok) throw new Error(payload.error || 'Não foi possível ler o SMS agora.');
       setStatus(payload);
       return payload;
-    } catch {
+    } catch (err) {
+      // Sem status a tela mostraria "Carregando" para sempre: o erro vai para a tela.
+      setError(err instanceof Error ? err.message : 'Não foi possível ler o SMS agora.');
       return null;
     }
   }, []);

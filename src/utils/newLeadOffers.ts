@@ -101,10 +101,10 @@ export function buildNewLeadOffers(
       };
       const formText = buildLeadTextForParser(lead);
       // 1ª conta sem agenda só para saber cidade/serviço; depois com os horários reais.
-      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides);
+      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
       const availability = computeLeadAvailability(draft.input, calendar, config, new Date(now));
       const quote = availability
-        ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability)
+        ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now))
         : draft;
       if (!quote.english.trim()) continue;
       const priceOk = Number.isFinite(quote.finalPrimaryPrice) && quote.finalPrimaryPrice > 0;

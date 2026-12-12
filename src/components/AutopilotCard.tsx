@@ -16,6 +16,7 @@ import {
 import { apiFetch } from '../utils/apiClient';
 import { formatUsPhone } from '../utils/smsInbox';
 import { useGmailStatus } from '../utils/gmailConnect';
+import { OWNER_ONLY_NOTE } from '../utils/workspace';
 
 type SmsMode = 'off' | 'approve' | 'auto_delay';
 
@@ -91,7 +92,7 @@ const MODE_LABELS: Record<SmsMode, string> = {
 const KIND_LABELS: Record<AutopilotItem['kind'], string> = {
   reply: 'Resposta pronta',
   followup: 'Seguimento pronto',
-  handoff: 'Precisa da Dany',
+  handoff: 'Precisa de você',
   call_request: 'Pediu ligação',
   stop: 'Pediu STOP',
   failed: 'SMS não chegou',
@@ -127,6 +128,8 @@ interface AutopilotCardProps {
   onOpenSmsConversation: (phone: string) => void;
   /** Só informa (para o número no menu): quantas esperam você e se está pausado. */
   onSummary?: (summary: { openCount: number; paused: boolean }) => void;
+  /** Equipe (staff): responde os itens, mas não muda modo, horário, Gmail nem Vapi (rotas só da dona). */
+  readOnly?: boolean;
 }
 
 /**
@@ -134,7 +137,7 @@ interface AutopilotCardProps {
  * seguimentos; aqui a Dany confere e envia com 1 clique, passa para ela mesma
  * ("Eu assumo") ou descarta. "Pausar tudo" para o motor na hora.
  */
-export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation, onSummary }) => {
+export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation, onSummary, readOnly = false }) => {
   const [state, setState] = useState<AutopilotStateDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -169,9 +172,12 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   useEffect(() => {
     if (!enabled) return;
     apiFetch('/api/vapi/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setVapi(d))
-      .catch(() => undefined);
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) setVapi(d);
+        else setVapiMsg(d.error || 'Não consegui ler a ligação da IA agora.');
+      })
+      .catch(() => setVapiMsg('Não consegui ler a ligação da IA agora.'));
   }, [enabled]);
   const saveVapiKey = async (remove = false) => {
     setVapiMsg(null);
@@ -271,7 +277,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   const changeMode = (mode: SmsMode) => {
     if (mode === 'auto_delay') {
       const ok = window.confirm(
-        `Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, ${state?.settings.autoSendDelayMinutes ?? 2} minuto(s) depois de prontas, a QUALQUER hora quando a cliente acabou de escrever. 1ª mensagem, seguimentos e ligação da IA só no horário de envio (${state?.windowLabel || '9h às 20h, seg a sáb'}, lei de CT). Desconto, reclamação, agendamento, "me liga" e STOP continuam com a Dany.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.`
+        `Ligar o modo AUTOMÁTICO?\n\nAs respostas simples vão sair SOZINHAS para as clientes, ${state?.settings.autoSendDelayMinutes ?? 2} minuto(s) depois de prontas, a QUALQUER hora quando a cliente acabou de escrever. 1ª mensagem, seguimentos e ligação da IA só no horário de envio (${state?.windowLabel || '9h às 20h, seg a sáb'}, lei de CT). Desconto, reclamação, agendamento, "me liga" e STOP continuam com você.\n\nVocê pode voltar para "Aprovar com 1 clique" ou "Pausar tudo" a qualquer hora.`
       );
       if (!ok) return;
     }
@@ -315,6 +321,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
   );
   const recent = (state?.items || []).filter((i) => i.status === 'sent').slice(0, 3);
   const paused = Boolean(settings?.paused);
+  const settingsLocked = busy === 'settings' || readOnly;
 
   return (
     <section id="atendimentoAutomatico" className="space-y-4">
@@ -332,7 +339,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 : settings.smsMode === 'approve'
                 ? 'Prepara as respostas. Nada sai sem o seu clique.'
                 : `Cliente escreveu: responde sozinho em ${settings.autoSendDelayMinutes ?? 2} min, a qualquer hora. 1ª mensagem, seguimentos e ligação da IA: só ${state?.windowLabel || '9h às 20h'} (lei de CT).`
-              : 'Carregando…'}
+              : loadError || 'Carregando…'}
           </p>
         </div>
         {settings && (
@@ -340,7 +347,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             type="button"
             id="autopilotPauseAll"
             onClick={() => saveSettings({ paused: !paused })}
-            disabled={busy === 'settings'}
+            disabled={settingsLocked}
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white ${
               paused ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
             } disabled:opacity-50`}
@@ -351,12 +358,13 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
         )}
       </div>
 
-      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loadError && settings && <p className="text-sm text-red-600">{loadError}</p>}
       {state?.problem && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" /> O motor não roda: {state.problem}.
         </p>
       )}
+      {settings && readOnly && <p className="text-xs text-slate-500">{OWNER_ONLY_NOTE}</p>}
       {state && !state.contextUpdatedAt && (
         <p className="text-xs text-slate-500">Enviando os preços e as configurações da calculadora para o motor…</p>
       )}
@@ -368,7 +376,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <select
               id="autopilotMode"
               value={settings.smsMode}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => changeMode(e.target.value as SmsMode)}
               className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             >
@@ -383,17 +391,17 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <input
               type="checkbox"
               checked={settings.ownerAlerts}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ ownerAlerts: e.target.checked })}
             />
-            Me avisar por SMS quando precisar da Dany
+            Me avisar por SMS quando precisar de mim
           </label>
           <label className="inline-flex items-center gap-2">
             <span className="font-medium text-slate-700">Espera antes de enviar:</span>
             <select
               id="autopilotDelay"
               value={settings.autoSendDelayMinutes ?? 2}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ autoSendDelayMinutes: Number(e.target.value) })}
               className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             >
@@ -409,7 +417,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <select
               id="autopilotWindowStart"
               value={settings.windowStartHour ?? 9}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ windowStartHour: Number(e.target.value) })}
               className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             >
@@ -423,7 +431,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <select
               id="autopilotWindowEnd"
               value={settings.windowEndHour ?? 20}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ windowEndHour: Number(e.target.value) })}
               className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             >
@@ -440,7 +448,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <select
               id="autopilotFirstStart"
               value={settings.firstStartHour ?? 9}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ firstStartHour: Number(e.target.value) })}
               className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             >
@@ -460,7 +468,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
             <input
               type="checkbox"
               checked={Boolean(settings.sendOnSunday)}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ sendOnSunday: e.target.checked })}
             />
             Enviar também no domingo
@@ -470,7 +478,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               <input
                 type="checkbox"
                 checked={settings.autoFollowUps}
-                disabled={busy === 'settings'}
+                disabled={settingsLocked}
                 onChange={(e) => saveSettings({ autoFollowUps: e.target.checked })}
               />
               Seguimentos (dia 1, 3, 7) também sozinhos
@@ -489,7 +497,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
 
       {state && (
         <p className="text-xs text-slate-500">
-          Hoje: {state.stats.drafted} preparadas, {state.stats.autoSent} enviadas sozinhas, {state.stats.handoffs} para a Dany
+          Hoje: {state.stats.drafted} preparadas, {state.stats.autoSent} enviadas sozinhas, {state.stats.handoffs} para você
           {state.stats.callRequests ? `, ${state.stats.callRequests} ${state.stats.callRequests === 1 ? 'pediu' : 'pediram'} ligação` : ''}
           {state.stats.stops ? `, ${state.stats.stops} STOP` : ''}.
           {state.lastTickAt ? ` Última verificação ${timeLabel(state.lastTickAt)}.` : ''}
@@ -498,7 +506,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
       )}
 
       {settings && (
-        <div className="rounded-lg border border-slate-200 bg-white/70 p-3 space-y-2 text-sm">
+        <fieldset disabled={readOnly} className="min-w-0 rounded-lg border border-slate-200 bg-white/70 p-3 space-y-2 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <Mail className="w-4 h-4 text-slate-600" />
             <span className="font-medium text-slate-700">E-mail:</span>
@@ -515,7 +523,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 </button>
               </>
             ) : gmail.status && !gmail.status.configured ? (
-              <span className="text-slate-500">Google não configurado no servidor.</span>
+              <span className="text-slate-500">ainda não conectado.</span>
             ) : (
               <button
                 type="button"
@@ -524,7 +532,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 disabled={gmail.busy || !gmail.status}
                 className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
               >
-                Conectar Gmail da Dany Clean Pro
+                Conectar o Gmail da empresa
               </button>
             )}
           </div>
@@ -546,7 +554,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                   await saveSettings({ emailFooterAddress: footerDraft });
                   setFooterDraft(null);
                 }}
-                disabled={busy === 'settings'}
+                disabled={settingsLocked}
                 className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
               >
                 Salvar endereço
@@ -558,7 +566,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               type="checkbox"
               id="autopilotMessenger"
               checked={Boolean(settings.messengerEnabled)}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ messengerEnabled: e.target.checked })}
             />
             <span>
@@ -595,7 +603,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                   {testConfirm ? 'Confirmar ligação de teste' : 'Testar ligação no meu número'}
                 </button>
               </>
-            ) : (
+            ) : vapi && (
               <>
                 <input
                   id="autopilotVapiKey"
@@ -623,7 +631,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               type="checkbox"
               id="autopilotFirstEmail"
               checked={settings.autoFirstEmail !== false}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ autoFirstEmail: e.target.checked })}
             />
             Lead novo com e-mail: a 1ª mensagem vai por e-mail sozinha, na hora, a qualquer hora (1 vez por lead)
@@ -636,7 +644,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               type="checkbox"
               id="autopilotFirstSms"
               checked={Boolean(settings.autoFirstSms)}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ autoFirstSms: e.target.checked })}
             />
             Lead novo com telefone: a 1ª mensagem vai por SMS sozinha, sem clique (9h às 20h; chegou de madrugada, sai às 9h)
@@ -646,7 +654,7 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
               type="checkbox"
               id="autopilotEmailOnFail"
               checked={settings.autoEmailOnSmsFail !== false}
-              disabled={busy === 'settings'}
+              disabled={settingsLocked}
               onChange={(e) => saveSettings({ autoEmailOnSmsFail: e.target.checked })}
             />
             SMS não chegou e o lead tem e-mail: manda o mesmo texto por e-mail sozinho (1 vez por lead)
@@ -660,13 +668,13 @@ export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSms
                 type="checkbox"
                 id="autopilotAutoCall"
                 checked={Boolean(settings.autoCallOnRequest)}
-                disabled={busy === 'settings'}
+                disabled={settingsLocked}
                 onChange={(e) => saveSettings({ autoCallOnRequest: e.target.checked })}
               />
               Quando a cliente pedir ligação, a IA liga sozinha (no horário de envio)
             </label>
           )}
-        </div>
+        </fieldset>
       )}
 
       {actionError && <p className="text-sm text-red-600">{actionError}</p>}

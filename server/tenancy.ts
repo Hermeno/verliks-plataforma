@@ -1,6 +1,7 @@
 // Autenticação por empresa: quem é a usuária (token), de que empresa é membro, com que papel e plano.
 // Contrato em docs/plataforma/FASE1-TAREFAS.md (P1-06). Toda dúvida nega o acesso.
 
+import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
@@ -14,8 +15,20 @@ export interface TenantRequest extends Request {
 
 type Middleware = (req: TenantRequest, res: Response, next: NextFunction) => unknown;
 
-// Empresa nº 1. Até a P1-07/P1-09, o estado global serverOnly/* e as integrações do ambiente são dela.
+// Empresa nº 1: só ela usa as integrações do ambiente (server/integrations.ts).
 export const LEGACY_WORKSPACE_ID = 'dany_clean_pro';
+
+// Contexto da empresa nº 1 para o que não vem de um usuário e só serve a ela (webhook do número do
+// ambiente, relatório da agência).
+export const LEGACY_CONTEXT: WorkspaceContext = {
+  id: LEGACY_WORKSPACE_ID,
+  role: 'owner',
+  plan: 'pro',
+  planStatus: 'active',
+  features: featuresFor('pro', 'active'),
+};
+
+export const inLegacyWorkspace: Middleware = (_req, _res, next) => runInWorkspace(LEGACY_CONTEXT, next);
 
 const TRIAL_MS = 14 * 24 * 60 * 60 * 1000;
 // Ids aleatórios do Firestore e o dany_clean_pro; barra ou ponto mudariam o caminho do documento.
@@ -96,14 +109,13 @@ export function requireFeature(feature: Feature): Middleware {
   };
 }
 
-// Provisório: a rota ainda lê ou grava o estado global (serverOnly/*, caches e integrações do ambiente),
-// que é da empresa nº 1. Sai de cada rota quando a P1-07 a P1-09 a passar para a empresa do contexto.
-export const requireLegacyWorkspace: Middleware = (req, res, next) => {
-  if (req.workspace?.id !== LEGACY_WORKSPACE_ID) {
-    return fail(res, 403, 'not_available', 'Este recurso ainda não está disponível para a sua empresa.');
-  }
-  next();
-};
+/** Chave das chamadas de máquina (agendador, relatório da agência): 16+ caracteres, comparada em tempo constante. */
+export function isValidSecret(expected: string, received: unknown): boolean {
+  if (expected.length < 16 || typeof received !== 'string' || !received) return false;
+  const a = crypto.createHash('sha256').update(expected).digest();
+  const b = crypto.createHash('sha256').update(received.trim()).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 class AlreadyHasWorkspace extends Error {}
 

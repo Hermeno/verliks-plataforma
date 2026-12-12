@@ -1,22 +1,20 @@
-// Leads do site danycleanpro.com (formulário, chat, ligação pela IA, SMS,
+// Leads do site da empresa (formulário, chat, ligação pela IA, SMS,
 // Thumbtack, manuais) para a mesma lista dos leads do Facebook.
 //
 // O banco do site continua guardando os leads; aqui só LEMOS, pela rota
 // /api/leads-feed do site, que exige uma chave. Se o site estiver fora do ar ou
 // a chave errada, os leads do Facebook continuam aparecendo normalmente.
 //
-// Variáveis de ambiente:
-//   SITE_LEADS_FEED_KEY  a mesma chave que está no Netlify como LEADS_FEED_KEY.
-//                        Se não existir, usa LEAD_ALERT_KEY (o AI Studio só
-//                        guarda 10 secrets, então dá para reaproveitar).
-//   SITE_LEADS_FEED_URL  opcional, padrão https://danycleanpro.com/api/leads-feed
+// Endereço e chave vêm das integrações da empresa (server/integrations.ts). A nº 1 usa
+// SITE_LEADS_FEED_KEY (a mesma do Netlify, LEADS_FEED_KEY) e SITE_LEADS_FEED_URL do ambiente.
 //
 // Sem "parameter properties", enum ou namespace: o servidor publicado roda com
 // `node server.ts` (só remove tipos) e essa sintaxe derruba o app.
 
 import type { FacebookLeadDto, FacebookLeadAnswer } from './facebookLeads.ts';
+import { currentIntegrations } from './integrations.ts';
+import { currentWorkspace, perWorkspace } from './workspaceContext.ts';
 
-const DEFAULT_FEED_URL = 'https://danycleanpro.com/api/leads-feed';
 const CACHE_MS = 60_000;
 const TIMEOUT_MS = 8_000;
 
@@ -39,9 +37,8 @@ interface SiteLeadRow {
 }
 
 export function getSiteLeadsConfig() {
-  const key = (process.env.SITE_LEADS_FEED_KEY || process.env.LEAD_ALERT_KEY || '').trim();
-  const url = (process.env.SITE_LEADS_FEED_URL || DEFAULT_FEED_URL).trim();
-  return { configured: Boolean(key), key, url };
+  const { key, url } = currentIntegrations().siteFeed;
+  return { configured: Boolean(key && url), key, url };
 }
 
 /** Nome curto da origem, em português, para mostrar no cartão. */
@@ -94,10 +91,12 @@ export function normalizeSiteLead(row: SiteLeadRow): FacebookLeadDto | null {
   };
 }
 
-let cache: { key: string; at: number; leads: FacebookLeadDto[] } | null = null;
+// Leads do site da empresa do pedido, por 1 min (só para não chamar o site a cada pedido).
+const feedCaches = perWorkspace(() => ({ value: null as { key: string; at: number; leads: FacebookLeadDto[] } | null }));
+const feedCache = () => feedCaches(currentWorkspace().id);
 
 export function clearSiteLeadsCache() {
-  cache = null;
+  feedCache().value = null;
 }
 
 /**
@@ -111,8 +110,9 @@ export async function loadSiteLeads(
   if (!cfg.configured) return { configured: false, leads: [], error: null };
   const days = Math.min(60, Math.max(1, Math.round(options.days || 14)));
   const cacheKey = `${cfg.url}|${days}`;
-  if (!options.force && cache && cache.key === cacheKey && Date.now() - cache.at < CACHE_MS) {
-    return { configured: true, leads: cache.leads, error: null };
+  const cache = feedCache();
+  if (!options.force && cache.value && cache.value.key === cacheKey && Date.now() - cache.value.at < CACHE_MS) {
+    return { configured: true, leads: cache.value.leads, error: null };
   }
   try {
     const resp = await fetch(`${cfg.url}?days=${days}`, {
@@ -132,7 +132,7 @@ export async function loadSiteLeads(
     const leads = (Array.isArray(payload.leads) ? payload.leads : [])
       .map(normalizeSiteLead)
       .filter((l): l is FacebookLeadDto => Boolean(l));
-    cache = { key: cacheKey, at: Date.now(), leads };
+    cache.value = { key: cacheKey, at: Date.now(), leads };
     return { configured: true, leads, error: null };
   } catch (err) {
     console.warn('Leads do site: falha ao ler:', err instanceof Error ? err.message : err);

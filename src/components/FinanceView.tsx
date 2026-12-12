@@ -342,7 +342,7 @@ export function FinanceView({
         <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500">
           {cloud === 'nuvem' ? (
             <>
-              <Cloud className="w-3.5 h-3.5 text-emerald-600" /> Salvo na nuvem: Wagner e Dani veem o mesmo.
+              <Cloud className="w-3.5 h-3.5 text-emerald-600" /> Salvo na nuvem: aparece igual em todos os aparelhos.
             </>
           ) : cloud === 'conectando' ? (
             <>

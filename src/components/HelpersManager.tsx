@@ -7,7 +7,8 @@ interface HelpersManagerProps {
   helpers: PotentialHelperRecord[];
   onAddHelper: (helper: PotentialHelperRecord) => void;
   onUpdateHelper: (id: string, patch: Partial<PotentialHelperRecord>) => void;
-  onDeleteHelper: (id: string) => void;
+  /** Sem ele (equipe/staff) os botões de apagar somem: só a dona apaga. */
+  onDeleteHelper?: (id: string) => void;
 }
 
 interface HelperDraft {
@@ -158,9 +159,11 @@ export const HelpersManager: React.FC<HelpersManagerProps> = ({
                     >
                       <UserMinus className="w-4 h-4" />
                     </IconButton>
-                    <IconButton label="Apagar" danger onClick={() => onDeleteHelper(helper.id)}>
-                      <Trash2 className="w-4 h-4" />
-                    </IconButton>
+                    {onDeleteHelper && (
+                      <IconButton label="Apagar" danger onClick={() => onDeleteHelper(helper.id)}>
+                        <Trash2 className="w-4 h-4" />
+                      </IconButton>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1 text-[11px]">
@@ -223,9 +226,11 @@ export const HelpersManager: React.FC<HelpersManagerProps> = ({
                       <span className="ml-2 text-xs text-slate-500">· {helper.city}</span>
                     )}
                   </div>
-                  <IconButton label="Apagar candidato" danger onClick={() => onDeleteHelper(helper.id)}>
-                    <Trash2 className="w-4 h-4" />
-                  </IconButton>
+                  {onDeleteHelper && (
+                    <IconButton label="Apagar candidato" danger onClick={() => onDeleteHelper(helper.id)}>
+                      <Trash2 className="w-4 h-4" />
+                    </IconButton>
+                  )}
                 </div>
                 <input
                   type="text"

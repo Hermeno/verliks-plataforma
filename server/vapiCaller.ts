@@ -2,60 +2,64 @@
 //
 // A chave privada da Vapi NÃO vai nos Secrets (o AI Studio está com os 10 cheios):
 // o Wagner cola uma vez no cartão do atendimento e ela fica CRIPTOGRAFADA no
-// Firestore do servidor (serverOnly/vapiCaller), com a mesma criptografia da agenda.
+// Firestore da empresa (private/vapiCaller), com a mesma criptografia da agenda.
 // Nunca volta para o navegador.
 
 import { decrypt, encrypt, getServerFirestore } from './googleCalendarOAuth.ts';
+import { integrationsFor } from './integrations.ts';
+import { privateDoc } from './workspaceContext.ts';
 
 const CALL_ENDPOINT = 'https://api.vapi.ai/call';
-/** Assistente "Dany Clean Pro" e número 218 que já atendem as ligações. */
-export const DEFAULT_ASSISTANT_ID = 'c7d33dd4-3da6-4ef9-8297-45034e513fd7';
-export const DEFAULT_PHONE_NUMBER_ID = 'ae7807db-40ab-4bfa-ab82-aeb7929da19e';
+const NOT_AVAILABLE = 'A ligação pela IA não está disponível para a sua empresa.';
 
 interface StoredVapi {
   encryptedApiKey: string;
-  assistantId: string;
-  phoneNumberId: string;
+  keyId: string;
   savedBy: string;
   savedAt: string;
 }
 
-function ref() {
+function ref(wid: string) {
   const db = getServerFirestore();
   if (!db) throw new Error('Firestore do servidor indisponível.');
-  return db.collection('serverOnly').doc('vapiCaller');
+  return privateDoc(db, wid, 'vapiCaller');
 }
 
-async function read(): Promise<StoredVapi | null> {
-  const snap = await ref().get();
+async function read(wid: string): Promise<StoredVapi | null> {
+  const snap = await ref(wid).get();
   const data = (snap.exists ? snap.data() : null) as Partial<StoredVapi> | null;
   return data?.encryptedApiKey ? (data as StoredVapi) : null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function getVapiStatus(): Promise<{ configured: boolean; hasKey: boolean; savedAt: string | null }> {
-  if (!getServerFirestore()) return { configured: false, hasKey: false, savedAt: null };
-  const stored = await read().catch(() => null);
+/** Assistente e número da Vapi nas integrações da empresa; sem eles não há ligação pela IA. */
+async function vapiIds(wid: string) {
+  const { vapi } = await integrationsFor(wid);
+  return UUID.test(vapi.assistantId) && UUID.test(vapi.phoneNumberId) ? vapi : null;
+}
+
+export async function getVapiStatus(wid: string): Promise<{ configured: boolean; hasKey: boolean; savedAt: string | null }> {
+  if (!getServerFirestore() || !(await vapiIds(wid))) return { configured: false, hasKey: false, savedAt: null };
+  const stored = await read(wid).catch(() => null);
   return { configured: true, hasKey: Boolean(stored), savedAt: stored?.savedAt || null };
 }
 
-export async function saveVapiKey(input: { apiKey: string; savedBy: string; assistantId?: string; phoneNumberId?: string }): Promise<void> {
+export async function saveVapiKey(wid: string, input: { apiKey: string; savedBy: string }): Promise<void> {
   const key = (input.apiKey || '').trim();
   if (!UUID.test(key)) throw new Error('A chave privada da Vapi tem o formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.');
-  const assistantId = UUID.test(input.assistantId || '') ? input.assistantId! : DEFAULT_ASSISTANT_ID;
-  const phoneNumberId = UUID.test(input.phoneNumberId || '') ? input.phoneNumberId! : DEFAULT_PHONE_NUMBER_ID;
-  await ref().set({
-    encryptedApiKey: encrypt(key),
-    assistantId,
-    phoneNumberId,
+  if (!(await vapiIds(wid))) throw new Error(NOT_AVAILABLE);
+  const { encrypted, keyId } = encrypt(key);
+  await ref(wid).set({
+    encryptedApiKey: encrypted,
+    keyId,
     savedBy: input.savedBy,
     savedAt: new Date().toISOString(),
   } satisfies StoredVapi);
 }
 
-export async function removeVapiKey(): Promise<void> {
-  await ref().delete().catch(() => undefined);
+export async function removeVapiKey(wid: string): Promise<void> {
+  await ref(wid).delete().catch(() => undefined);
 }
 
 export type CallReason = 'callback' | 'form';
@@ -136,7 +140,7 @@ export function withOutboundRules(model: VapiModel, rules: string): VapiModel {
   return { ...model, messages };
 }
 
-export async function placeVapiCall(input: {
+export async function placeVapiCall(wid: string, input: {
   phone: string;
   name: string;
   summary: string;
@@ -144,19 +148,22 @@ export async function placeVapiCall(input: {
   origin?: string;
   service?: string;
 }): Promise<{ callId: string }> {
-  const stored = await read();
+  const ids = await vapiIds(wid);
+  if (!ids) throw new Error(NOT_AVAILABLE);
+  const stored = await read(wid);
   if (!stored) throw new Error('Falta colar a chave da Vapi no cartão do atendimento.');
   if (!/^\+1\d{10}$/.test(input.phone)) throw new Error('Número da cliente inválido para ligação.');
   const reason = input.reason || 'callback';
-  const apiKey = decrypt(stored.encryptedApiKey);
+  const apiKey = decrypt(stored.encryptedApiKey, stored.keyId);
+  if (apiKey === null) throw new Error('A chave da Vapi precisa ser colada de novo no cartão do atendimento.');
   const rules = buildOutboundCallRules(reason, describeLeadSource(input.origin || ''), input.summary.slice(0, 1500));
-  const model = await loadAssistantModel(apiKey, stored.assistantId);
+  const model = await loadAssistantModel(apiKey, ids.assistantId);
   const call = (withModel: boolean) => fetch(CALL_ENDPOINT, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      assistantId: stored.assistantId,
-      phoneNumberId: stored.phoneNumberId,
+      assistantId: ids.assistantId,
+      phoneNumberId: ids.phoneNumberId,
       customer: { number: input.phone, ...(input.name ? { name: input.name.slice(0, 40) } : {}) },
       assistantOverrides: {
         firstMessage: buildCallFirstMessage(input.name, reason, input.origin || '', input.service || ''),

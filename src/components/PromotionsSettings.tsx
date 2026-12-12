@@ -44,7 +44,7 @@ function newPromotion(index: number): PromotionConfig {
  * brinde e desconto (1ª mensagem, SMS, Messenger, Copiloto e o atendimento
  * automático). Sem promoção ativa, nenhuma mensagem cita brinde ou desconto.
  */
-export const PromotionsSettings: React.FC = () => {
+export const PromotionsSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const state = usePromotions();
   const [draft, setDraft] = useState<PromotionConfig[]>(state.promotions);
   const [dirty, setDirty] = useState(false);
@@ -300,7 +300,7 @@ export const PromotionsSettings: React.FC = () => {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      {!readOnly && <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={handleSave}
@@ -318,7 +318,7 @@ export const PromotionsSettings: React.FC = () => {
         {state.isDefault && !dirty && (
           <span className="text-xs text-slate-500">Usando o padrão (geladeira por dentro). Salve para guardar na nuvem.</span>
         )}
-      </div>
+      </div>}
     </section>
   );
 };

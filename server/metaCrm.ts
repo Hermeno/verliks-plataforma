@@ -11,26 +11,25 @@
 // action_source = system_generated, user_data.lead_id,
 // custom_data.event_source = crm e custom_data.lead_event_source = nome do CRM.
 //
-// Modos (guardados no Firestore, serverOnly/metaCrm, invisível ao navegador):
+// Modos (guardados no Firestore, workspaces/{empresa}/private/metaCrm, invisível ao navegador):
 //   off   nada é enviado (padrão)
 //   test  vai com test_event_code: aparece só em "Eventos de teste" do
 //         Gerenciador de Eventos, não ensina a campanha e não conta como enviado
 //   live  envio de verdade, uma vez por lead + etapa
 //
-// Variáveis opcionais (o AI Studio aceita só 10 segredos, então há padrões):
-//   META_CRM_DATASET_ID  conjunto de dados (padrão: "Dany cleaning pro")
-//   META_CAPI_TOKEN      token próprio da Conversions API; sem ele usa
-//                        META_PAGE_ACCESS_TOKEN (usuário do sistema)
+// Conjunto de dados e tokens vêm das integrações da empresa (server/integrations.ts; a nº 1 usa
+// META_CRM_DATASET_ID e META_CAPI_TOKEN do ambiente). Sem token próprio da Conversions API,
+// usa o token da Página (usuário do sistema).
 //
 // Sem "parameter properties", enum ou namespace: o servidor publicado roda com
 // `node server.ts` (só remove tipos) e essa sintaxe derruba o app.
 
 import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { currentIntegrations } from './integrations.ts';
+import { privateDoc } from './workspaceContext.ts';
 
 const GRAPH_BASE = (process.env.META_GRAPH_API_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
-/** Conjunto de dados "Dany cleaning pro" do portfólio danycleanpro (público, não é segredo). */
-const DEFAULT_DATASET_ID = '1096937758561129';
 const LEAD_EVENT_SOURCE = 'Dany Clean Pro Calculadora';
 const MAX_SENT_KEYS = 3000;
 const MAX_EVENTS_PER_CALL = 20;
@@ -76,9 +75,8 @@ export function sentKey(leadId: string, stage: MetaCrmStage): string {
 }
 
 export function getMetaCrmConfig() {
-  const datasetId = (process.env.META_CRM_DATASET_ID || DEFAULT_DATASET_ID).trim();
-  const token = (process.env.META_CAPI_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || '').trim();
-  const appSecret = (process.env.META_APP_SECRET || '').trim();
+  const { crmDatasetId: datasetId, capiToken, pageAccessToken, appSecret } = currentIntegrations().meta;
+  const token = capiToken || pageAccessToken;
   const rawVersion = (process.env.META_GRAPH_VERSION || '').trim();
   const version = /^v\d+\.\d+$/.test(rawVersion) ? rawVersion : 'v26.0';
   const missing: string[] = [];
@@ -89,7 +87,7 @@ export function getMetaCrmConfig() {
     token,
     appSecret,
     version,
-    tokenSource: process.env.META_CAPI_TOKEN ? 'META_CAPI_TOKEN' : 'META_PAGE_ACCESS_TOKEN',
+    tokenSource: capiToken ? 'META_CAPI_TOKEN' : 'META_PAGE_ACCESS_TOKEN',
     missing,
     configured: missing.length === 0,
   };
@@ -237,14 +235,14 @@ export interface MetaCrmStore {
 }
 
 /** Firestore com plano B na memória (se o Firestore falhar, o modo volta a "off" ao reiniciar). */
-export function createMetaCrmStore(getDb: () => Firestore | null): MetaCrmStore {
+export function createMetaCrmStore(getDb: () => Firestore | null, wid: string): MetaCrmStore {
   let memory = emptyState();
   return {
     async load() {
       const db = getDb();
       if (!db) return { ...memory, sent: [...memory.sent] };
       try {
-        const snap = await db.collection('serverOnly').doc('metaCrm').get();
+        const snap = await privateDoc(db, wid, 'metaCrm').get();
         if (snap.exists) memory = normalizeState(snap.data());
       } catch (err) {
         console.warn('Meta CRM: Firestore indisponível, usando memória.', err instanceof Error ? err.message : err);
@@ -256,7 +254,7 @@ export function createMetaCrmStore(getDb: () => Firestore | null): MetaCrmStore 
       const db = getDb();
       if (!db) return;
       try {
-        await db.collection('serverOnly').doc('metaCrm').set({ ...memory, updatedAt: new Date().toISOString() });
+        await privateDoc(db, wid, 'metaCrm').set({ ...memory, updatedAt: new Date().toISOString() });
       } catch (err) {
         console.warn('Meta CRM: não foi possível salvar no Firestore.', err instanceof Error ? err.message : err);
       }
@@ -264,12 +262,12 @@ export function createMetaCrmStore(getDb: () => Firestore | null): MetaCrmStore 
   };
 }
 
-// Uma chamada por vez: evita mandar a mesma etapa duas vezes se dois aparelhos
-// mudarem o lead ao mesmo tempo.
-let queue: Promise<unknown> = Promise.resolve();
-function serialize<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(fn, fn);
-  queue = run.catch(() => undefined);
+// Uma chamada por vez em cada loja (cada empresa tem a sua): evita mandar a mesma
+// etapa duas vezes se dois aparelhos mudarem o lead ao mesmo tempo.
+const queues = new WeakMap<MetaCrmStore, Promise<unknown>>();
+function serialize<T>(store: MetaCrmStore, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(store) || Promise.resolve()).then(fn, fn);
+  queues.set(store, run.catch(() => undefined));
   return run;
 }
 
@@ -290,7 +288,7 @@ export function sendCrmEvents(
   events: MetaCrmEventInput[],
   options: { now?: () => number; post?: typeof postCrmEvents; cfg?: MetaCrmConfig } = {}
 ): Promise<SendResult> {
-  return serialize(async () => {
+  return serialize(store, async () => {
     const state = await store.load();
     if (state.mode === 'off' || events.length === 0) return { mode: state.mode, sent: 0, skipped: events.length };
     const cfg = options.cfg || getMetaCrmConfig();
@@ -332,7 +330,7 @@ export function updateCrmSettings(
   store: MetaCrmStore,
   patch: { mode?: unknown; testCode?: unknown }
 ): Promise<MetaCrmState> {
-  return serialize(async () => {
+  return serialize(store, async () => {
     const state = await store.load();
     const next = { ...state };
     if (patch.mode === 'off' || patch.mode === 'test' || patch.mode === 'live') next.mode = patch.mode;

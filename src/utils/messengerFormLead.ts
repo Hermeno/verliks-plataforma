@@ -56,7 +56,8 @@ export function buildMessengerFormQuote(
   receivedAt: string,
   fallbackName = '',
   overrides: Partial<LeadInputState> = { origin: 'Facebook', adCode: '' },
-  calendarAvailability: CalendarAvailabilityResult | null = null
+  calendarAvailability: CalendarAvailabilityResult | null = null,
+  now: Date = new Date()
 ): MessengerFormQuote {
   const { payload } = parseLeadLocally(formText);
   if (!payload.nome && fallbackName) payload.nome = fallbackName;
@@ -77,7 +78,7 @@ export function buildMessengerFormQuote(
     finalRecurringPrice,
     config.deepCleanRangeMarginPercent,
     config.servedCities,
-    new Date(),
+    now,
     config.cityFixedDays,
     calendarAvailability
   );

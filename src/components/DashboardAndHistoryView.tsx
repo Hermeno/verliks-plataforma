@@ -24,6 +24,8 @@ interface DashboardAndHistoryViewProps {
   onGoToCalculator: () => void;
   /** Cartão da Meta: só com o recurso automations (o servidor devolve 402 sem ele). */
   showMetaCrm: boolean;
+  /** Equipe (staff): sem excluir lead e sem mudar o envio para a Meta (só a dona). */
+  readOnly?: boolean;
 }
 
 const STATUS_OPTIONS: QuoteStatus[] = ['Enviado', 'Fechou', 'Perdeu'];
@@ -47,6 +49,7 @@ export const DashboardAndHistoryView: React.FC<
   onOpenNegotiation,
   onGoToCalculator,
   showMetaCrm,
+  readOnly = false,
 }) => {
   const [filterStatus, setFilterStatus] = useState<'Todos' | QuoteStatus>(
     'Todos'
@@ -125,7 +128,7 @@ export const DashboardAndHistoryView: React.FC<
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      {showMetaCrm && <MetaCrmCard records={records} />}
+      {showMetaCrm && <MetaCrmCard records={records} readOnly={readOnly} />}
 
       {/* Faixa executiva de KPIs (elevação única com divisórias finas) */}
       <section className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
@@ -663,14 +666,16 @@ export const DashboardAndHistoryView: React.FC<
                           })}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onDeleteRecord(rec.id)}
-                          aria-label="Excluir registro"
-                          className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRecord(rec.id)}
+                            aria-label="Excluir registro"
+                            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

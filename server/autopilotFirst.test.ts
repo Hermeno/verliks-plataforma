@@ -73,13 +73,14 @@ test('some quando o número ganha conversa por outro caminho', () => {
 });
 
 test('rodada automática não envia a 1ª mensagem sozinha', async () => {
-  const store = createAutopilotStore(() => null);
+  const store = createAutopilotStore(() => null, 'teste');
   await store.update('2026-12-09', (s) => {
     s.settings.smsMode = 'auto_delay';
     applyFirstOffers(s, sanitizeFirstOffers([offer()], norm, () => false), new Set(), now);
   });
   const sent: string[] = [];
   await runAutopilotTick({
+    workspaceId: 'teste',
     store,
     loadThreads: async () => [],
     leadNameFor: async () => '',

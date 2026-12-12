@@ -56,6 +56,8 @@ export interface DraftResult {
 }
 
 export interface AutopilotDeps {
+  /** Empresa da rodada: a trava de uma rodada por vez é de cada empresa. */
+  workspaceId: string;
   store: AutopilotStore;
   loadThreads: (settings: AutopilotState['settings']) => Promise<AutoThread[]>;
   /** Nome do lead pelo telefone (quando a calculadora conhece). */
@@ -118,15 +120,17 @@ function ownerAlertText(item: AutopilotItem): string {
   return `Dany Clean Pro: ${what}. ${who}: ${item.reasons[0] || ''}. Abra a calculadora > Atendimento.`.slice(0, 300);
 }
 
-let running: Promise<TickResult> | null = null;
+const running = new Map<string, Promise<TickResult>>();
 
-/** Uma rodada por vez neste servidor (o agendador e o app podem chamar juntos). */
+/** Uma rodada por vez em cada empresa neste servidor (o agendador e o app podem chamar juntos). */
 export function runAutopilotTick(deps: AutopilotDeps): Promise<TickResult> {
-  if (running) return running.then(() => ({ skipped: 'rodada já em andamento', threads: 0, decisions: 0, drafts: 0, handoffs: 0, autoSent: 0, autoBlocked: 0, errors: 0 }));
-  running = tick(deps).finally(() => {
-    running = null;
+  const current = running.get(deps.workspaceId);
+  if (current) return current.then(() => ({ skipped: 'rodada já em andamento', threads: 0, decisions: 0, drafts: 0, handoffs: 0, autoSent: 0, autoBlocked: 0, errors: 0 }));
+  const run = tick(deps).finally(() => {
+    running.delete(deps.workspaceId);
   });
-  return running;
+  running.set(deps.workspaceId, run);
+  return run;
 }
 
 async function tick(deps: AutopilotDeps): Promise<TickResult> {

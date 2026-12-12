@@ -23,6 +23,7 @@ import { GoogleSignInButton } from './GoogleSignInButton';
 import { ClientRemindersPanel } from './ClientRemindersPanel';
 import { LeadQuoteRecord, PotentialHelperRecord } from '../types/pricing';
 import { TeamSchedulePanel } from './TeamSchedulePanel';
+import { OWNER_ONLY_NOTE } from '../utils/workspace';
 
 interface CalendarViewProps {
   connected: boolean;
@@ -44,6 +45,8 @@ interface CalendarViewProps {
   onOpenSettings: () => void;
   helpers: PotentialHelperRecord[];
   onOpenHelpers: () => void;
+  /** Equipe (staff): conectar e desconectar a agenda é só da dona (o servidor recusa). */
+  readOnly?: boolean;
 }
 
 type PendingAction =
@@ -79,6 +82,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onOpenSettings,
   helpers,
   onOpenHelpers,
+  readOnly = false,
 }) => {
   const [summary, setSummary] = useState('');
   const [date, setDate] = useState(() => getLocalDateString());
@@ -194,9 +198,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="pt-1 flex flex-wrap items-center gap-3">
           <GoogleSignInButton
             onClick={onSignIn}
-            disabled={isLoggingIn}
+            disabled={isLoggingIn || readOnly}
             label={isLoggingIn ? 'Conectando...' : 'Sign in with Google'}
           />
+          {readOnly && <p className="text-xs text-slate-500">{OWNER_ONLY_NOTE}</p>}
         </div>
 
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
@@ -235,6 +240,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             {events.length}{' '}
             {events.length === 1 ? 'compromisso próximo' : 'compromissos próximos'}
           </p>
+          {readOnly && <p className="text-xs text-slate-500">{OWNER_ONLY_NOTE}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -267,7 +273,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:text-red-700 hover:border-red-200 hover:bg-red-50"
+            disabled={readOnly}
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:text-red-700 hover:border-red-200 hover:bg-red-50 disabled:opacity-50 disabled:pointer-events-none"
           >
             <LogOut className="w-4 h-4" />
             <span>Desconectar</span>
@@ -280,7 +287,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <span>{error}</span>
           <GoogleSignInButton
             onClick={onSignIn}
-            disabled={isLoggingIn}
+            disabled={isLoggingIn || readOnly}
             label="Reconectar"
           />
         </div>

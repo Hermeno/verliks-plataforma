@@ -50,6 +50,7 @@ test('rodada manda o 2º aviso uma vez só por lead', async () => {
   await store.merge({ x: { arrivedAt: iso(T0), firstSeenAt: iso(T0), alertedAt: iso(T0) } });
   const sent: string[] = [];
   const deps = {
+    workspaceId: 'teste',
     store,
     phones: ['+12035550101'],
     sendSms: async (_to: string, body: string) => {

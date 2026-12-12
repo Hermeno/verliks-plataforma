@@ -1,11 +1,12 @@
-// Estado do atendimento automático: Firestore serverOnly/autopilot (um documento,
-// o navegador não lê nem grava direto) e o contexto dos leads em
-// serverOnly/autopilotContext. Sem Firestore (teste local) fica na memória.
+// Estado do atendimento automático: Firestore workspaces/{empresa}/private/autopilot (um
+// documento, o navegador não lê nem grava direto) e o contexto dos leads em
+// private/autopilotContext. Sem Firestore (teste local) fica na memória.
 //
 // Sem "parameter properties", enum ou namespace (o servidor roda com `node server.ts`).
 
 import type { Firestore } from 'firebase-admin/firestore';
 import type { AutoActionKind } from './autopilotRules.ts';
+import { privateDoc } from './workspaceContext.ts';
 
 export type SmsMode = 'off' | 'approve' | 'auto_delay';
 
@@ -303,7 +304,7 @@ export interface AutopilotStore {
   writeContext(ctx: AutopilotContext): Promise<void>;
 }
 
-export function createAutopilotStore(getDb: () => Firestore | null): AutopilotStore {
+export function createAutopilotStore(getDb: () => Firestore | null, wid: string): AutopilotStore {
   let memState: unknown = null;
   let memContext: AutopilotContext = { shared: {}, leads: {}, updatedAt: null };
   let queue: Promise<unknown> = Promise.resolve();
@@ -318,7 +319,7 @@ export function createAutopilotStore(getDb: () => Firestore | null): AutopilotSt
     async read(day) {
       const db = getDb();
       if (!db) return normalizeState(memState, day);
-      const snap = await db.collection('serverOnly').doc('autopilot').get();
+      const snap = await privateDoc(db, wid, 'autopilot').get();
       return normalizeState(snap.exists ? snap.data() : null, day);
     },
     update(day, fn) {
@@ -331,7 +332,7 @@ export function createAutopilotStore(getDb: () => Firestore | null): AutopilotSt
           memState = JSON.parse(JSON.stringify(state));
           return { state, result };
         }
-        const ref = db.collection('serverOnly').doc('autopilot');
+        const ref = privateDoc(db, wid, 'autopilot');
         return db.runTransaction(async (tx) => {
           const snap = await tx.get(ref);
           const state = normalizeState(snap.exists ? snap.data() : null, day);
@@ -345,7 +346,7 @@ export function createAutopilotStore(getDb: () => Firestore | null): AutopilotSt
     async readContext() {
       const db = getDb();
       if (!db) return memContext;
-      const snap = await db.collection('serverOnly').doc('autopilotContext').get();
+      const snap = await privateDoc(db, wid, 'autopilotContext').get();
       const data = asRecord(snap.exists ? snap.data() : null);
       return {
         shared: asRecord(data.shared),
@@ -360,7 +361,7 @@ export function createAutopilotStore(getDb: () => Firestore | null): AutopilotSt
         memContext = clean;
         return;
       }
-      await db.collection('serverOnly').doc('autopilotContext').set(clean);
+      await privateDoc(db, wid, 'autopilotContext').set(clean);
     },
   };
 }

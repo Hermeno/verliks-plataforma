@@ -9,7 +9,8 @@
 # O resultado é guardado no ramo "dados-campanha". Depois uma tarefa agendada
 # do Claude abre o cadeado e grava o dia na página do Claude da agência.
 #
-# Usa o mesmo segredo do aviso de lead: LEAD_ALERT_KEY.
+# Segredo: CAMPAIGN_REPORT_KEY, a mesma chave cadastrada no app. Enquanto o APP_URL
+# for o app antigo (AI Studio), também manda a LEAD_ALERT_KEY, que é a chave dele.
 name: Registro diário da campanha
 
 on:
@@ -38,17 +39,20 @@ jobs:
     timeout-minutes: 5
     env:
       APP_URL: https://danycleanpro.ai.studio
+      CAMPAIGN_REPORT_KEY: ${{ secrets.CAMPAIGN_REPORT_KEY }}
       LEAD_ALERT_KEY: ${{ secrets.LEAD_ALERT_KEY }}
     steps:
       - name: Pedir os números trancados à calculadora
         run: |
-          if [ -z "$LEAD_ALERT_KEY" ]; then
-            echo "::error::Falta o segredo LEAD_ALERT_KEY."
+          if [ -z "$CAMPAIGN_REPORT_KEY" ] && [ -z "$LEAD_ALERT_KEY" ]; then
+            echo "::error::Falta o segredo CAMPAIGN_REPORT_KEY."
             exit 1
           fi
+          # x-lead-alert-key só serve ao app antigo; sai quando o APP_URL for o da plataforma.
           status=$(curl -sS -o resposta.json -w '%{http_code}' --max-time 120 \
             --retry 2 --retry-delay 20 --retry-all-errors \
-            "${APP_URL%/}/api/campaign/daily" -H "x-lead-alert-key: $LEAD_ALERT_KEY")
+            "${APP_URL%/}/api/campaign/daily" \
+            -H "x-campaign-report-key: $CAMPAIGN_REPORT_KEY" -H "x-lead-alert-key: $LEAD_ALERT_KEY")
           echo "HTTP $status"
           if [ "$status" != "200" ]; then
             echo "::error::A calculadora não respondeu (HTTP $status)."

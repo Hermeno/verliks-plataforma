@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Clock,
@@ -102,17 +101,16 @@ export const MessengerInboxView: React.FC<MessengerInboxViewProps> = ({ inbox, c
     // marca como lida quando abre ou quando chega mensagem nova na conversa aberta
   }, [selected?.psid, selected?.lastAt, markRead]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (configured === false) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
+        {error || 'O Messenger ainda não está conectado.'}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      {configured === false && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4" /> Falta ligar o Facebook no servidor
-          </p>
-          <p className="mt-1">O Messenger usa o mesmo token dos leads do Facebook (META_PAGE_ACCESS_TOKEN).</p>
-        </div>
-      )}
-
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden grid lg:grid-cols-[320px_1fr] min-h-[520px]">
         <aside className={`border-r border-slate-100 flex-col min-h-0 ${selected ? 'hidden lg:flex' : 'flex'}`}>
           <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
@@ -465,7 +463,7 @@ const MessengerPane: React.FC<{
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-2">
             <p>
               <strong>Lead novo do anúncio:</strong> ela mandou o formulário por aqui. A bolha azul sem texto é a
-              resposta automática do Facebook, a Dany ainda não respondeu.
+              resposta automática do Facebook, você ainda não respondeu.
             </p>
             {onOpenFormLead && (
               <button
@@ -542,7 +540,7 @@ const MessengerPane: React.FC<{
             )}
             {result.needsDaniConfirmation && (
               <p className="text-amber-800">
-                <strong>Confirmar com a Dani antes de responder.</strong> {result.confirmWithDaniReasonPt}
+                <strong>Confirmar antes de responder.</strong> {result.confirmWithDaniReasonPt}
               </p>
             )}
           </div>

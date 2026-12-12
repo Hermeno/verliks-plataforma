@@ -1,8 +1,8 @@
 // E-mail do atendimento pelo Gmail da empresa.
 //
 // Mesmo jeito da agenda: a Dany conecta o Gmail UMA vez (janela do Google), o
-// servidor guarda o refresh token CRIPTOGRAFADO em serverOnly/gmailSender e
-// manda e-mail pela API do Gmail. Só a permissão "enviar e-mail" (gmail.send):
+// servidor guarda o refresh token CRIPTOGRAFADO em private/gmailSender da empresa
+// e manda e-mail pela API do Gmail. Só a permissão "enviar e-mail" (gmail.send):
 // o app não lê a caixa de entrada. Nenhum Secret novo (usa o mesmo cliente OAuth).
 
 import {
@@ -12,7 +12,10 @@ import {
   getOAuthConfig,
   getServerFirestore,
   postToken,
+  tenantSecretsKey,
 } from './googleCalendarOAuth.ts';
+import { integrationsFor } from './integrations.ts';
+import { perWorkspace, privateDoc } from './workspaceContext.ts';
 
 export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 export const GMAIL_SCOPES = ['openid', 'email', GMAIL_SEND_SCOPE];
@@ -20,6 +23,7 @@ const SEND_ENDPOINT = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/s
 
 interface StoredGmailGrant {
   encryptedRefreshToken: string;
+  keyId: string;
   senderEmail: string;
   connectedByEmail: string;
   connectedAt: string;
@@ -29,16 +33,17 @@ export class GmailReconnectNeededError extends Error {
   readonly reconnect = true;
 }
 
-let cached: { accessToken: string; expiresAt: number } | null = null;
+// Token de acesso de cada empresa (vale ~1h).
+const accessTokens = perWorkspace(() => ({ cached: null as { accessToken: string; expiresAt: number } | null }));
 
-function storeRef() {
+function storeRef(wid: string) {
   const db = getServerFirestore();
   if (!db) throw new Error('Firestore do servidor indisponível.');
-  return db.collection('serverOnly').doc('gmailSender');
+  return privateDoc(db, wid, 'gmailSender');
 }
 
-async function readGrant(): Promise<StoredGmailGrant | null> {
-  const snap = await storeRef().get();
+async function readGrant(wid: string): Promise<StoredGmailGrant | null> {
+  const snap = await storeRef(wid).get();
   const data = (snap.exists ? snap.data() : null) as Partial<StoredGmailGrant> | null;
   return data?.encryptedRefreshToken ? (data as StoredGmailGrant) : null;
 }
@@ -47,24 +52,30 @@ export function isGmailConfigured(): boolean {
   return Boolean(getOAuthConfig() && getServerFirestore());
 }
 
-export async function getGmailStatus(): Promise<{
+export async function getGmailStatus(wid: string): Promise<{
   configured: boolean;
   connected: boolean;
   senderEmail: string | null;
   clientId: string;
 }> {
   const cfg = getOAuthConfig();
-  if (!cfg || !getServerFirestore()) return { configured: false, connected: false, senderEmail: null, clientId: '' };
-  const grant = await readGrant().catch(() => null);
+  if (!cfg || !getServerFirestore() || !(await integrationsFor(wid)).gmail) {
+    return { configured: false, connected: false, senderEmail: null, clientId: '' };
+  }
+  const grant = await readGrant(wid).catch(() => null);
   return { configured: true, connected: Boolean(grant), senderEmail: grant?.senderEmail || null, clientId: cfg.clientId };
 }
 
 export async function connectGmailWithCode(
+  wid: string,
   code: string,
   options: { connectedByEmail: string; origin: string | null }
 ): Promise<{ senderEmail: string }> {
   const cfg = getOAuthConfig();
   if (!cfg || !getServerFirestore()) throw new Error('Conexão do Google não configurada no servidor.');
+  if (!(await integrationsFor(wid)).gmail) throw new Error('O e-mail pelo Gmail não está disponível para a sua empresa.');
+  // Antes de gastar o código: sem a chave, o refresh token do 1º aceite se perderia.
+  tenantSecretsKey();
   const redirects = ['postmessage'];
   if (options.origin) redirects.push(options.origin);
   let tokens: Awaited<ReturnType<typeof postToken>> = {};
@@ -93,40 +104,48 @@ export async function connectGmailWithCode(
   }
   const senderEmail = emailFromIdToken(tokens.id_token) || '';
   if (!senderEmail) throw new Error('Não consegui ler qual Gmail foi conectado. Tente de novo.');
+  const { encrypted, keyId } = encrypt(tokens.refresh_token);
   const grant: StoredGmailGrant = {
-    encryptedRefreshToken: encrypt(tokens.refresh_token),
+    encryptedRefreshToken: encrypted,
+    keyId,
     senderEmail,
     connectedByEmail: options.connectedByEmail,
     connectedAt: new Date().toISOString(),
   };
-  await storeRef().set(grant);
-  cached = { accessToken: tokens.access_token, expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000 };
+  await storeRef(wid).set(grant);
+  accessTokens(wid).cached = { accessToken: tokens.access_token, expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000 };
   return { senderEmail };
 }
 
-export async function disconnectGmail(): Promise<void> {
-  cached = null;
-  await storeRef().delete().catch(() => undefined);
+export async function disconnectGmail(wid: string): Promise<void> {
+  accessTokens(wid).cached = null;
+  await storeRef(wid).delete().catch(() => undefined);
 }
 
-async function accessToken(): Promise<{ token: string; senderEmail: string }> {
-  const grant = await readGrant();
+async function accessToken(wid: string): Promise<{ token: string; senderEmail: string }> {
+  const grant = await readGrant(wid);
   if (!grant) throw new GmailReconnectNeededError('Gmail ainda não conectado.');
-  if (cached && cached.expiresAt - Date.now() > 60_000) return { token: cached.accessToken, senderEmail: grant.senderEmail };
+  const state = accessTokens(wid);
+  if (state.cached && state.cached.expiresAt - Date.now() > 60_000) return { token: state.cached.accessToken, senderEmail: grant.senderEmail };
   const cfg = getOAuthConfig();
   if (!cfg) throw new GmailReconnectNeededError('Google não configurado.');
+  const refreshToken = decrypt(grant.encryptedRefreshToken, grant.keyId);
+  if (refreshToken === null) {
+    await disconnectGmail(wid);
+    throw new GmailReconnectNeededError('Conecte o Gmail de novo.');
+  }
   const tokens = await postToken({
-    refresh_token: decrypt(grant.encryptedRefreshToken),
+    refresh_token: refreshToken,
     client_id: cfg.clientId,
     client_secret: cfg.clientSecret,
     grant_type: 'refresh_token',
   });
   if (tokens.error === 'invalid_grant') {
-    await disconnectGmail();
+    await disconnectGmail(wid);
     throw new GmailReconnectNeededError('O Google desligou a conexão do Gmail. Conecte de novo.');
   }
   if (tokens.error || !tokens.access_token) throw new Error('Não consegui renovar o acesso ao Gmail agora.');
-  cached = { accessToken: tokens.access_token, expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000 };
+  state.cached = { accessToken: tokens.access_token, expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000 };
   return { token: tokens.access_token, senderEmail: grant.senderEmail };
 }
 
@@ -163,9 +182,12 @@ export function buildRawEmail(input: { from: string; fromName: string; to: strin
   return Buffer.from(lines.join('\r\n'), 'utf8').toString('base64url');
 }
 
-export async function sendGmail(input: { to: string; subject: string; text: string; fromName?: string }): Promise<{ id: string; from: string }> {
+export async function sendGmail(
+  wid: string,
+  input: { to: string; subject: string; text: string; fromName?: string }
+): Promise<{ id: string; from: string }> {
   if (!isValidEmail(input.to)) throw new Error('E-mail da cliente inválido.');
-  const { token, senderEmail } = await accessToken();
+  const { token, senderEmail } = await accessToken(wid);
   const raw = buildRawEmail({
     from: senderEmail,
     fromName: input.fromName || 'Dany Clean Pro',
@@ -181,7 +203,7 @@ export async function sendGmail(input: { to: string; subject: string; text: stri
   const data = (await response.json().catch(() => ({}))) as { id?: string; error?: { message?: string; status?: string } };
   if (!response.ok || !data.id) {
     if (response.status === 401 || response.status === 403) {
-      cached = null;
+      accessTokens(wid).cached = null;
       throw new GmailReconnectNeededError('O Gmail recusou o envio. Conecte o Gmail de novo.');
     }
     throw new Error(`Gmail não enviou: ${data.error?.message || response.status}`);

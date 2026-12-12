@@ -350,7 +350,7 @@ export const SmartScheduleSuggestions: React.FC<SmartScheduleSuggestionsProps> =
     return frame(
       <>
         <p className="text-xs text-slate-600">
-          Conecte o Google Calendar para o sistema achar os dias em que a Dany já
+          Conecte o Google Calendar para o sistema achar os dias em que você já
           atende perto deste cliente (até {SMART_SCHEDULE_MAX_RADIUS_MILES} milhas).
         </p>
         <GoogleSignInButton

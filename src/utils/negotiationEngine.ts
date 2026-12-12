@@ -508,7 +508,7 @@ export function validateNegotiationCompliance(
       englishMessage
     )
   ) {
-    violations.push('Não diga que a Dany limpa pessoalmente. Escreva "my team, trained by me".');
+    violations.push('Não diga que você limpa pessoalmente. Escreva "my team, trained by me".');
   }
 
   if (

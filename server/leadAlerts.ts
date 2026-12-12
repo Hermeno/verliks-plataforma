@@ -1,28 +1,22 @@
 // Aviso de LEAD NOVO do Facebook por SMS para o DONO (nunca para a cliente).
 //
-// Como funciona: um verificador de fora (GitHub Actions, a cada ~5 min) chama
-// POST /api/lead-alerts/check com a chave LEAD_ALERT_KEY. O servidor lê os
-// leads recentes na Meta, vê quais ainda não foram avisados e manda um SMS
-// curto pelo Twilio só para os números de LEAD_ALERT_PHONES. Assim o aviso
-// chega mesmo com o app fechado.
-//
-// Variáveis de ambiente (nunca no código, o repo é público):
-//   LEAD_ALERT_KEY     chave longa (16+ caracteres) igual à do GitHub
-//   LEAD_ALERT_PHONES  números que recebem o aviso, separados por vírgula
-//                      ex.: 2035550101, 2035550102
+// Como funciona: a rodada da empresa (agendador em server/scheduler.ts, ou o app
+// aberto) lê os leads recentes na Meta, vê quais ainda não foram avisados e manda
+// um SMS curto pelo Twilio só para os telefones dos avisos da empresa (nas
+// integrações dela; a nº 1 usa LEAD_ALERT_PHONES, ex.: 2035550101, 2035550102).
+// Assim o aviso chega mesmo com o app fechado.
 //
 // Para não avisar duas vezes, os ids já avisados ficam no Firestore
-// (serverOnly/leadAlerts, bloqueado para o navegador). Se o Firestore falhar,
+// (workspaces/{empresa}/private/leadAlerts, fechado para o navegador). Se o Firestore falhar,
 // guarda só na memória do servidor (pode repetir um aviso se ele reiniciar).
-//
-// A resposta do endpoint NÃO traz nome nem telefone: o log do GitHub é público.
 //
 // Sem "parameter properties", enum ou namespace: o servidor publicado roda com
 // `node server.ts` (só remove tipos) e essa sintaxe derruba o app.
 
-import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { FacebookLeadDto } from './facebookLeads.ts';
+import { currentIntegrations } from './integrations.ts';
+import { perWorkspace, privateDoc } from './workspaceContext.ts';
 
 /** Só avisa leads que chegaram nas últimas 3 horas (cobre atrasos do verificador). */
 export const ALERT_LOOKBACK_MS = 3 * 60 * 60_000;
@@ -30,7 +24,6 @@ export const ALERT_LOOKBACK_MS = 3 * 60 * 60_000;
 export const MAX_DETAILED_ALERTS = 3;
 const MAX_STORED_IDS = 300;
 const MIN_CHECK_INTERVAL_MS = 45_000;
-const MIN_TEST_INTERVAL_MS = 10 * 60_000;
 const MAX_PHONES = 5;
 
 export function parseAlertPhones(raw: string, normalize: (p: string) => string): string[] {
@@ -43,21 +36,9 @@ export function parseAlertPhones(raw: string, normalize: (p: string) => string):
   return out;
 }
 
+/** Telefones dos avisos da empresa do pedido. */
 export function getLeadAlertConfig(normalize: (p: string) => string) {
-  const key = (process.env.LEAD_ALERT_KEY || '').trim();
-  const phones = parseAlertPhones(process.env.LEAD_ALERT_PHONES || '', normalize);
-  const missing: string[] = [];
-  if (key.length < 16) missing.push('LEAD_ALERT_KEY (16+ caracteres)');
-  if (phones.length === 0) missing.push('LEAD_ALERT_PHONES');
-  return { key, phones, missing, configured: missing.length === 0 };
-}
-
-/** Compara a chave sem vazar tempo de comparação. */
-export function isValidAlertKey(expected: string, received: unknown): boolean {
-  if (!expected || typeof received !== 'string' || !received) return false;
-  const a = crypto.createHash('sha256').update(expected).digest();
-  const b = crypto.createHash('sha256').update(received.trim()).digest();
-  return crypto.timingSafeEqual(a, b);
+  return { phones: parseAlertPhones(currentIntegrations().alertPhones, normalize) };
 }
 
 /** Leads recentes que ainda não foram avisados, do mais antigo para o mais novo. */
@@ -137,7 +118,7 @@ export function createMemoryStore(): AlertStore {
 }
 
 /** Firestore com plano B na memória (não deixa de avisar se o Firestore falhar). */
-export function createFirestoreStore(getDb: () => Firestore | null): AlertStore {
+export function createFirestoreStore(getDb: () => Firestore | null, wid: string): AlertStore {
   const fallback = createMemoryStore();
   let warned = false;
   const warn = (err: unknown) => {
@@ -150,7 +131,7 @@ export function createFirestoreStore(getDb: () => Firestore | null): AlertStore 
       const db = getDb();
       if (!db) return fallback.load();
       try {
-        const snap = await db.collection('serverOnly').doc('leadAlerts').get();
+        const snap = await privateDoc(db, wid, 'leadAlerts').get();
         const data = snap.exists ? (snap.data() as { ids?: unknown }) : {};
         const ids = Array.isArray(data.ids) ? data.ids.filter((x): x is string => typeof x === 'string') : [];
         const mem = await fallback.load();
@@ -165,7 +146,7 @@ export function createFirestoreStore(getDb: () => Firestore | null): AlertStore 
       const db = getDb();
       if (!db) return;
       try {
-        await db.collection('serverOnly').doc('leadAlerts').set({ ids, updatedAt: new Date().toISOString() });
+        await privateDoc(db, wid, 'leadAlerts').set({ ids, updatedAt: new Date().toISOString() });
       } catch (err) {
         warn(err);
       }
@@ -176,6 +157,8 @@ export function createFirestoreStore(getDb: () => Firestore | null): AlertStore 
 // ---------- verificação ----------
 
 export interface LeadAlertDeps {
+  /** Empresa da verificação: a trava e o intervalo mínimo são de cada empresa. */
+  workspaceId: string;
   phones: string[];
   loadLeads: () => Promise<FacebookLeadDto[]>;
   sendSms: (to: string, body: string) => Promise<void>;
@@ -193,27 +176,21 @@ export interface LeadAlertResult {
   skipped?: string;
 }
 
-let lastCheckAt = 0;
-let lastResult: LeadAlertResult | null = null;
-let running: Promise<LeadAlertResult> | null = null;
-let lastTestAt = 0;
-
-/** Só para os testes automáticos. */
-export function resetLeadAlertState() {
-  lastCheckAt = 0;
-  lastResult = null;
-  running = null;
-  lastTestAt = 0;
-}
+const alertState = perWorkspace(() => ({
+  lastCheckAt: 0,
+  lastResult: null as LeadAlertResult | null,
+  running: null as Promise<LeadAlertResult> | null,
+}));
 
 export async function runLeadAlertCheck(deps: LeadAlertDeps): Promise<LeadAlertResult> {
   const now = (deps.now || Date.now)();
+  const state = alertState(deps.workspaceId);
   // Chamadas seguidas (ou alguém insistindo com a chave) não geram SMS repetido.
-  if (running) return running;
-  if (lastResult && now - lastCheckAt < MIN_CHECK_INTERVAL_MS) {
-    return { ...lastResult, skipped: 'verificado há menos de 1 minuto' };
+  if (state.running) return state.running;
+  if (state.lastResult && now - state.lastCheckAt < MIN_CHECK_INTERVAL_MS) {
+    return { ...state.lastResult, skipped: 'verificado há menos de 1 minuto' };
   }
-  running = (async () => {
+  state.running = (async () => {
     const leads = await deps.loadLeads();
     const stored = await deps.store.load();
     const alerted = new Set(stored);
@@ -252,37 +229,13 @@ export async function runLeadAlertCheck(deps: LeadAlertDeps): Promise<LeadAlertR
     console.log(
       `Aviso de lead: ${leads.length} leads lidos, ${fresh.length} novos, ${smsSent} SMS enviados, ${smsFailed} falhas.`
     );
-    lastCheckAt = now;
-    lastResult = result;
+    state.lastCheckAt = now;
+    state.lastResult = result;
     return result;
   })();
   try {
-    return await running;
+    return await state.running;
   } finally {
-    running = null;
+    state.running = null;
   }
-}
-
-/** SMS de teste para conferir se os números recebem (no máximo 1 a cada 10 min). */
-export async function sendLeadAlertTest(deps: Pick<LeadAlertDeps, 'phones' | 'sendSms' | 'now'>) {
-  const now = (deps.now || Date.now)();
-  if (now - lastTestAt < MIN_TEST_INTERVAL_MS) {
-    return { smsSent: 0, smsFailed: 0, skipped: 'teste já enviado há menos de 10 minutos' };
-  }
-  lastTestAt = now;
-  let smsSent = 0;
-  let smsFailed = 0;
-  for (const phone of deps.phones) {
-    try {
-      await deps.sendSms(
-        phone,
-        'Dany Clean Pro: teste do aviso de lead. Quando chegar lead novo do Facebook, você recebe um SMS assim.'
-      );
-      smsSent++;
-    } catch (err) {
-      smsFailed++;
-      console.error(`Aviso de lead (teste): falha para ***${phone.slice(-4)}:`, err instanceof Error ? err.message : err);
-    }
-  }
-  return { smsSent, smsFailed };
 }

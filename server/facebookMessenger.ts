@@ -19,6 +19,7 @@
 import crypto from 'crypto';
 import { getMetaConfig, graphGet, MetaApiError, resolvePageAccess } from './facebookLeads.ts';
 import type { MetaConfig } from './facebookLeads.ts';
+import { currentWorkspace, perWorkspace } from './workspaceContext.ts';
 
 const GRAPH_BASE = (process.env.META_GRAPH_API_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
 const CACHE_MS = 15_000;
@@ -148,10 +149,12 @@ export function normalizeConversation(conv: GraphConversation, pageId: string, n
   };
 }
 
-let threadsCache: { at: number; pageId: string; threads: MessengerThreadDto[] } | null = null;
+// Conversas da empresa do pedido, por 15 s (só para não chamar a Meta a cada pedido).
+const threadCaches = perWorkspace(() => ({ value: null as { at: number; pageId: string; threads: MessengerThreadDto[] } | null }));
+const threadsCache = () => threadCaches(currentWorkspace().id);
 
 export function clearMessengerCache() {
-  threadsCache = null;
+  threadsCache().value = null;
 }
 
 /** Lê as conversas recentes do Messenger da Página (até 20 mensagens cada). */
@@ -159,8 +162,9 @@ export async function loadMessengerThreads(force = false): Promise<{ threads: Me
   const cfg = getMetaConfig();
   if (!cfg.configured) throw new MetaApiError('Messenger não configurado.', 503, null);
   const access = await resolvePageAccess(cfg);
-  if (!force && threadsCache && threadsCache.pageId === access.pageId && Date.now() - threadsCache.at < CACHE_MS) {
-    return { threads: threadsCache.threads, pageName: access.pageName };
+  const cache = threadsCache();
+  if (!force && cache.value && cache.value.pageId === access.pageId && Date.now() - cache.value.at < CACHE_MS) {
+    return { threads: cache.value.threads, pageName: access.pageName };
   }
   // A Caixa de Entrada da Meta separa as conversas em pastas: as marcadas
   // como "Concluído", as de "Outros" e os pedidos de mensagem novos não
@@ -190,7 +194,7 @@ export async function loadMessengerThreads(force = false): Promise<{ threads: Me
     .filter((t): t is MessengerThreadDto => t !== null)
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt))
     .slice(0, 40);
-  threadsCache = { at: now, pageId: access.pageId, threads };
+  cache.value = { at: now, pageId: access.pageId, threads };
   return { threads, pageName: access.pageName };
 }
 

@@ -2,20 +2,20 @@
 //
 // Fluxo: o navegador pede um "código" ao Google (janela de login, uma vez só),
 // o servidor troca esse código por um refresh token e o guarda CRIPTOGRAFADO no
-// Firestore (coleção bloqueada para o navegador pelas regras). Depois disso o
-// servidor entrega ao app, quando ele abre, um token de acesso novo (vale ~1h),
-// sem janela e sem clique. O refresh token nunca sai do servidor.
+// Firestore da empresa (private/googleCalendar, fechado para o navegador). Depois
+// disso o servidor entrega ao app, quando ele abre, um token de acesso novo (vale
+// ~1h), sem janela e sem clique. O refresh token nunca sai do servidor.
 //
 // Precisa da variável GOOGLE_OAUTH_CLIENT_SECRET (segredo do mesmo cliente OAuth
-// usado no app). Sem ela tudo continua como antes (conexão manual).
+// usado no app) e da TENANT_SECRETS_KEY (cifra os segredos de cada empresa).
+// Sem o segredo do Google tudo continua como antes (conexão manual).
 
 import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { perWorkspace, privateDoc } from './workspaceContext.ts';
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
-const STORE_COLLECTION = 'serverOnly';
-const STORE_DOC = 'googleCalendar';
 
 export const CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
@@ -24,6 +24,7 @@ export const CALENDAR_SCOPES = [
 
 interface StoredCalendarGrant {
   encryptedRefreshToken: string;
+  keyId: string;
   connectedByEmail: string;
   calendarEmail: string | null;
   scope: string;
@@ -48,8 +49,11 @@ interface OAuthConfig {
 // O Firestore único do servidor (getDb do server.ts), injetado no início.
 let getDb: () => Firestore | null = () => null;
 let defaultClientId = '';
-let cachedToken: CalendarAccessToken | null = null;
-let pendingRefresh: Promise<CalendarAccessToken> | null = null;
+// Token de acesso de cada empresa (vale ~1h) e a renovação em andamento.
+const accessTokens = perWorkspace(() => ({
+  cached: null as CalendarAccessToken | null,
+  pending: null as Promise<CalendarAccessToken> | null,
+}));
 
 export function initCalendarOAuth(options: { clientId: string; getDb: () => Firestore | null }): void {
   defaultClientId = (options.clientId || '').trim();
@@ -71,59 +75,62 @@ export function getCalendarOAuthClientId(): string {
   return getOAuthConfig()?.clientId || '';
 }
 
-// ---------- criptografia (AES-256-GCM, chave derivada do segredo) ----------
+// ---------- segredos das empresas (AES-256-GCM com a TENANT_SECRETS_KEY) ----------
+// O keyId gravado junto diz que chave cifrou: com outra chave, pede para reconectar.
 
-function encryptionKey(): Buffer {
-  const explicit = (process.env.CALENDAR_TOKEN_ENCRYPTION_KEY || '').trim();
-  const base = explicit || getOAuthConfig()?.clientSecret || '';
-  if (!base) throw new Error('Segredo do Google não configurado.');
-  return crypto.createHash('sha256').update(`dany-calendar:${base}`).digest();
+/** A chave da plataforma (32 bytes em base64) e o id dela. Sem chave válida, lança erro. */
+export function tenantSecretsKey(): { key: Buffer; keyId: string } {
+  const key = Buffer.from((process.env.TENANT_SECRETS_KEY || '').trim(), 'base64');
+  if (key.length !== 32) {
+    throw new Error('TENANT_SECRETS_KEY ausente ou inválida: use 32 bytes em base64 (openssl rand -base64 32).');
+  }
+  return { key, keyId: crypto.createHash('sha256').update(key).digest('hex').slice(0, 16) };
 }
 
-export function encrypt(plain: string): string {
+/** Grave os dois campos: o texto cifrado e o keyId. */
+export function encrypt(plain: string): { encrypted: string; keyId: string } {
+  const { key, keyId } = tenantSecretsKey();
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return ['v1', iv.toString('base64'), tag.toString('base64'), data.toString('base64')].join('.');
+  return { encrypted: ['v1', iv.toString('base64'), tag.toString('base64'), data.toString('base64')].join('.'), keyId };
 }
 
-export function decrypt(payload: string): string {
+/** null se foi cifrado com outra chave ou está estragado: a empresa precisa conectar de novo. */
+export function decrypt(payload: string, keyId: unknown): string | null {
+  const { key, keyId: currentKeyId } = tenantSecretsKey();
+  if (keyId !== currentKeyId) return null;
   const [version, ivB64, tagB64, dataB64] = payload.split('.');
-  if (version !== 'v1' || !ivB64 || !tagB64 || !dataB64) {
-    throw new Error('Formato de token inválido.');
+  if (version !== 'v1' || !ivB64 || !tagB64 || !dataB64) return null;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
   }
-  const decipher = crypto.createDecipheriv(
-    'aes-256-gcm',
-    encryptionKey(),
-    Buffer.from(ivB64, 'base64')
-  );
-  decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(dataB64, 'base64')),
-    decipher.final(),
-  ]).toString('utf8');
 }
 
-// ---------- armazenamento ----------
+// ---------- armazenamento (um documento por empresa) ----------
 
-function storeRef() {
+function storeRef(wid: string) {
   const db = getDb();
   if (!db) throw new Error('Firestore do servidor indisponível.');
-  return db.collection(STORE_COLLECTION).doc(STORE_DOC);
+  return privateDoc(db, wid, 'googleCalendar');
 }
 
-async function readGrant(): Promise<StoredCalendarGrant | null> {
-  const snap = await storeRef().get();
+async function readGrant(wid: string): Promise<StoredCalendarGrant | null> {
+  const snap = await storeRef(wid).get();
   if (!snap.exists) return null;
   const data = snap.data() as Partial<StoredCalendarGrant> | undefined;
   if (!data?.encryptedRefreshToken) return null;
   return data as StoredCalendarGrant;
 }
 
-async function deleteGrant(): Promise<void> {
-  cachedToken = null;
-  await storeRef().delete().catch(() => undefined);
+async function deleteGrant(wid: string): Promise<void> {
+  accessTokens(wid).cached = null;
+  await storeRef(wid).delete().catch(() => undefined);
 }
 
 // ---------- conversa com o Google ----------
@@ -188,6 +195,7 @@ async function fetchCalendarEmail(accessToken: string): Promise<string | null> {
  * "postmessage"; se o Google recusar, tenta a origem da página.
  */
 export async function connectCalendarWithCode(
+  wid: string,
   code: string,
   options: { connectedByEmail: string; origin: string | null }
 ): Promise<CalendarAccessToken> {
@@ -195,6 +203,8 @@ export async function connectCalendarWithCode(
   if (!cfg || !getDb()) {
     throw new Error('Conexão permanente da agenda não configurada no servidor.');
   }
+  // Antes de gastar o código: sem a chave, o refresh token do 1º aceite se perderia.
+  tenantSecretsKey();
 
   const redirectCandidates = ['postmessage'];
   if (options.origin) redirectCandidates.push(options.origin);
@@ -237,35 +247,36 @@ export async function connectCalendarWithCode(
   const calendarEmail =
     emailFromIdToken(tokens.id_token) || (await fetchCalendarEmail(tokens.access_token));
 
+  const { encrypted, keyId } = encrypt(tokens.refresh_token);
   const grant: StoredCalendarGrant = {
-    encryptedRefreshToken: encrypt(tokens.refresh_token),
+    encryptedRefreshToken: encrypted,
+    keyId,
     connectedByEmail: options.connectedByEmail,
     calendarEmail,
     scope: tokens.scope || '',
     connectedAt: new Date().toISOString(),
   };
-  await storeRef().set(grant);
+  await storeRef(wid).set(grant);
 
-  cachedToken = {
+  const token = {
     accessToken: tokens.access_token,
     expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000,
     calendarEmail,
   };
-  return cachedToken;
+  accessTokens(wid).cached = token;
+  return token;
 }
 
-async function refreshAccessToken(): Promise<CalendarAccessToken> {
+async function refreshAccessToken(wid: string): Promise<CalendarAccessToken> {
   const cfg = getOAuthConfig();
   if (!cfg) throw new CalendarReconnectNeededError('Agenda não configurada.');
 
-  const grant = await readGrant();
+  const grant = await readGrant(wid);
   if (!grant) throw new CalendarReconnectNeededError('Agenda ainda não conectada.');
 
-  let refreshToken: string;
-  try {
-    refreshToken = decrypt(grant.encryptedRefreshToken);
-  } catch {
-    await deleteGrant();
+  const refreshToken = decrypt(grant.encryptedRefreshToken, grant.keyId);
+  if (refreshToken === null) {
+    await deleteGrant(wid);
     throw new CalendarReconnectNeededError('Conecte a agenda de novo.');
   }
 
@@ -278,7 +289,7 @@ async function refreshAccessToken(): Promise<CalendarAccessToken> {
 
   if (tokens.error === 'invalid_grant') {
     // Acesso removido, senha trocada ou app em modo "Teste" (expira em 7 dias).
-    await deleteGrant();
+    await deleteGrant(wid);
     throw new CalendarReconnectNeededError(
       'O Google desligou a conexão da agenda. Conecte de novo.'
     );
@@ -294,25 +305,26 @@ async function refreshAccessToken(): Promise<CalendarAccessToken> {
   };
 }
 
-/** Token de acesso válido por pelo menos ~5 minutos. */
-export async function getCalendarAccessToken(forceRefresh = false): Promise<CalendarAccessToken> {
-  if (!forceRefresh && cachedToken && cachedToken.expiresAt - Date.now() > 5 * 60 * 1000) {
-    return cachedToken;
+/** Token de acesso da empresa, válido por pelo menos ~5 minutos. */
+export async function getCalendarAccessToken(wid: string, forceRefresh = false): Promise<CalendarAccessToken> {
+  const state = accessTokens(wid);
+  if (!forceRefresh && state.cached && state.cached.expiresAt - Date.now() > 5 * 60 * 1000) {
+    return state.cached;
   }
-  if (!pendingRefresh) {
-    pendingRefresh = refreshAccessToken()
+  if (!state.pending) {
+    state.pending = refreshAccessToken(wid)
       .then((token) => {
-        cachedToken = token;
+        state.cached = token;
         return token;
       })
       .finally(() => {
-        pendingRefresh = null;
+        state.pending = null;
       });
   }
-  return pendingRefresh;
+  return state.pending;
 }
 
-export async function getCalendarConnectionStatus(): Promise<{
+export async function getCalendarConnectionStatus(wid: string): Promise<{
   configured: boolean;
   connected: boolean;
   calendarEmail: string | null;
@@ -321,7 +333,7 @@ export async function getCalendarConnectionStatus(): Promise<{
   if (!isCalendarOAuthConfigured()) {
     return { configured: false, connected: false, calendarEmail: null, connectedAt: null };
   }
-  const grant = await readGrant().catch(() => null);
+  const grant = await readGrant(wid).catch(() => null);
   return {
     configured: true,
     connected: Boolean(grant),
@@ -330,21 +342,23 @@ export async function getCalendarConnectionStatus(): Promise<{
   };
 }
 
-export async function disconnectCalendar(): Promise<void> {
-  const grant = await readGrant().catch(() => null);
+export async function disconnectCalendar(wid: string): Promise<void> {
+  const grant = await readGrant(wid).catch(() => null);
   if (grant) {
     try {
-      const refreshToken = decrypt(grant.encryptedRefreshToken);
-      await fetch(REVOKE_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token: refreshToken }).toString(),
-      });
+      const refreshToken = decrypt(grant.encryptedRefreshToken, grant.keyId);
+      if (refreshToken) {
+        await fetch(REVOKE_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: refreshToken }).toString(),
+        });
+      }
     } catch {
       // Revogar é cortesia; apagar do banco é o que importa.
     }
   }
-  await deleteGrant();
+  await deleteGrant(wid);
 }
 
 /** Firestore do servidor (o getDb do server.ts), para o Gmail e a Vapi. */

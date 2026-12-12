@@ -279,20 +279,18 @@ test('recurso fora do plano, 402 plan_required; o plano é lido a cada pedido', 
   }
 });
 
-test('estado global da empresa nº 1 fica só com ela, mesmo no Pro', async () => {
+test('integrações do ambiente ficam só com a empresa nº 1, mesmo no Pro', async () => {
   await db.doc(`workspaces/${wsB}`).update({ plan: 'pro', planStatus: 'active' });
   const other = await call(base, 'GET', '/api/sms/status', { user: ownerB, ws: wsB });
-  assert.equal(other.status, 403);
-  assert.equal(other.json.code, 'not_available');
-  for (const path of ['/api/promotions', '/api/calendar/status']) {
-    assert.equal((await call(base, 'GET', path, { user: ownerA, ws: wsA })).json.code, 'not_available', path);
-  }
+  assert.equal(other.status, 200);
+  assert.deepEqual([other.json.twilioConfigured, other.json.phoneLast4], [false, '']);
 
   await db.doc('workspaces/dany_clean_pro').set({ workspaceId: 'dany_clean_pro', plan: 'pro', planStatus: 'active' });
   await db.doc(`workspaces/dany_clean_pro/members/${outsider.uid}`).set({ uid: outsider.uid, role: 'owner' });
   const legacy = await call(base, 'GET', '/api/sms/status', { user: outsider, ws: 'dany_clean_pro' });
   assert.equal(legacy.status, 200);
   assert.equal(typeof legacy.json.twilioConfigured, 'boolean');
+  assert.notEqual(legacy.json.phoneLast4, '', 'o número do ambiente é o da nº 1');
 });
 
 test('contexto da empresa: fora do pedido lança erro; pedidos intercalados de A e B não se misturam', async () => {

@@ -199,10 +199,18 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
     });
   };
 
-  if (!status) {
+  if (!status || !status.twilioConfigured) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 flex items-center gap-2">
-        <Loader2 className="w-4 h-4 animate-spin" /> Carregando conversas…
+        {status ? (
+          'O SMS ainda não está conectado.'
+        ) : error ? (
+          error
+        ) : (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" /> Carregando conversas…
+          </>
+        )}
       </div>
     );
   }
@@ -251,9 +259,7 @@ export const SmsInboxView: React.FC<SmsInboxViewProps> = ({
           <div className="flex-1 overflow-y-auto">
             {threads.length === 0 && (
               <p className="p-5 text-sm text-slate-500">
-                {status.twilioConfigured
-                  ? 'Nenhuma mensagem ainda. Quando uma cliente mandar SMS para o número do negócio, a conversa aparece aqui.'
-                  : 'As conversas aparecem aqui depois que o Twilio for ligado no servidor.'}
+                Nenhuma mensagem ainda. Quando uma cliente mandar SMS para o número do negócio, a conversa aparece aqui.
               </p>
             )}
             {threads.map((t) => {
@@ -488,24 +494,16 @@ const NewConversationForm: React.FC<{
 };
 
 const SetupNotice: React.FC<{ status: NonNullable<SmsInboxState['status']> }> = ({ status }) => {
-  if (status.twilioConfigured && status.claudeConfigured) return null;
+  if (status.claudeConfigured) return null;
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1.5">
       <p className="font-semibold flex items-center gap-2">
         <AlertTriangle className="w-4 h-4" /> Falta ligar no servidor
       </p>
-      {!status.twilioConfigured && (
-        <p>
-          Twilio (receber e enviar SMS): configure {status.missing.join(', ')} nas variáveis de
-          ambiente do servidor.
-        </p>
-      )}
-      {!status.claudeConfigured && (
-        <p>
-          Claude (sugestões de resposta): configure ANTHROPIC_API_KEY nas variáveis de ambiente do
-          servidor.
-        </p>
-      )}
+      <p>
+        Claude (sugestões de resposta): configure ANTHROPIC_API_KEY nas variáveis de ambiente do
+        servidor.
+      </p>
       <p className="text-xs text-amber-800">
         As chaves ficam só no servidor, nunca no código. Enquanto isso, nenhuma mensagem é enviada.
       </p>
@@ -1053,7 +1051,7 @@ const ConversationPane: React.FC<ConversationPaneProps> = ({
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>
-              <strong>Confirmar com a Dani antes de responder.</strong>{' '}
+              <strong>Confirmar antes de responder.</strong>{' '}
               {result.confirmWithDaniReasonPt || 'A pergunta da cliente não está nos Fatos da Empresa.'}{' '}
               O Claude não escreveu resposta para não inventar. Se quiser, escreva você mesmo abaixo.
             </span>

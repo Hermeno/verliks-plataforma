@@ -252,7 +252,7 @@ export const ClaudeOrdersPanel: React.FC<ClaudeOrdersPanelProps> = ({
           {savedFlash && <span className="text-xs text-emerald-700">Salvo.</span>}
         </div>
         <p className="text-[11px] text-slate-500">
-          Os dias valem para você e para a Dani (ficam na agenda). O recado escrito fica guardado neste aparelho.
+          Os dias valem para todos (ficam na agenda). O recado escrito fica guardado neste aparelho.
         </p>
       </div>
     </section>

@@ -187,6 +187,7 @@ import {
 } from './utils/firestoreSync';
 import {
   clearWorkspaceStorage,
+  OWNER_ONLY_NOTE,
   setActiveWorkspace,
   type WorkspaceMe,
 } from './utils/workspace';
@@ -216,6 +217,8 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
   // A casca só monta este componente com a conta logada e a empresa ativa.
   const authStatus = { authenticated: true, userEmail };
   const has = (feature: Feature) => me.features.includes(feature);
+  // Equipe (staff) usa o dia a dia; ajustes, conexões e apagar ficam com a dona (o servidor recusa).
+  const isOwner = me.role === 'owner';
   const [businessName, setBusinessName] = useState(me.workspace.businessName);
   useEffect(() => subscribeBusinessName(setBusinessName), []);
   // Cadeado depois de um 402 do servidor; um aviso por recurso, para consultas em segundo plano não repetirem.
@@ -524,10 +527,12 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
   const quotePhoneThread = quotePhoneE164
     ? smsInbox.threads.find((t) => t.phone === quotePhoneE164) ?? null
     : null;
-  const chatBlockedReason: string | null = !smsInbox.status
-    ? 'Carregando o chat SMS…'
+  const chatBlockedReason: string | null = !has('sms')
+    ? `O chat SMS faz parte do plano ${PLAN_LABELS.pro}.`
+    : !smsInbox.status
+    ? smsInbox.error || 'Carregando o chat SMS…'
     : !smsInbox.status.twilioConfigured
-    ? 'O chat SMS ainda não está ligado no servidor (Twilio).'
+    ? 'O SMS ainda não está conectado.'
     : !quotePhoneE164
     ? 'Para enviar pelo chat, preencha um telefone dos EUA válido no lead.'
     : quotePhoneThread?.optedOut
@@ -866,7 +871,11 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
       calendars,
       selectedCalendarId,
       events: calendarEvents,
-      onSignIn: hasCalendar ? handleCalendarSignIn : () => setPlanLockFeature('calendar'),
+      onSignIn: !hasCalendar
+        ? () => setPlanLockFeature('calendar')
+        : isOwner
+        ? handleCalendarSignIn
+        : () => setCalendarError(OWNER_ONLY_NOTE),
       onRefresh: handleRefreshCalendar,
       onCreateEvent: handleCreateCalendarEvent,
       onOpenCalendarTab: () => setActiveTab('agenda'),
@@ -882,6 +891,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
       selectedCalendarId,
       calendarEvents,
       hasCalendar,
+      isOwner,
       handleCalendarSignIn,
       handleRefreshCalendar,
       handleCreateCalendarEvent,
@@ -904,7 +914,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
   );
   useAutopilotContextSync(hasAutomations, history, config, autopilotCalendar);
   useAutopilotNewLeadsSync(hasAutomations, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
-  useQuoteConfigSync(hasAutomations, config);
+  useQuoteConfigSync(hasAutomations && isOwner, config);
 
   // "Recados para o Claude": Manhã e Tarde de cada dia (Não pode / Pode /
   // Pode até N casas), guardados na agenda Google.
@@ -1100,7 +1110,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
     const dateStamp = getLocalDateString();
     const link = document.createElement('a');
     link.href = url;
-    link.download = `dany-clean-pro-backup-${dateStamp}.json`;
+    link.download = `backup-${dateStamp}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2499,7 +2509,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
                     {facebookLeads.error ||
                       (facebookLeads.configured === null && hasAutomations
                         ? 'Carregando os leads...'
-                        : 'Os leads do Facebook e do site ainda não estão ligados neste servidor.')}
+                        : 'Os leads do Facebook e do site ainda não estão conectados.')}
                   </span>
                 </p>
               )}
@@ -2544,6 +2554,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
                   <div className="p-5 sm:p-6">
                     <AutopilotCard
                       enabled={hasAutomations}
+                      readOnly={!isOwner}
                       onOpenSmsConversation={handleOpenAutopilotConversation}
                       onSummary={setAutopilotSummary}
                     />
@@ -2594,7 +2605,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
               onSavePotentialHelper={handleSavePotentialHelper}
               onAddHelper={handleAddHelper}
               onUpdateHelper={handleUpdateHelper}
-              onDeleteHelper={handleDeleteHelper}
+              onDeleteHelper={isOwner ? handleDeleteHelper : undefined}
               initialSubTab={negotiationStartTab}
               onGoToCalculator={() => setActiveTab('calculadora')}
               calendarIntegration={calendarIntegration}
@@ -2631,6 +2642,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
               onOpenSettings={() => setActiveTab('configuracoes')}
               helpers={helpers}
               onOpenHelpers={handleOpenHelpers}
+              readOnly={!isOwner}
             />
           </ErrorBoundary>
         )}
@@ -2719,6 +2731,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
           >
             <DashboardAndHistoryView
               showMetaCrm={hasAutomations}
+              readOnly={!isOwner}
               records={history}
               config={config}
               onUpdateStatus={handleUpdateStatus}
@@ -2742,6 +2755,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
               onDirtyChange={handleDirtyChange}
+              readOnly={!isOwner}
             />
           </ErrorBoundary>
         )}

@@ -16,6 +16,7 @@ import {
 import { HouseTier, PricingConfig } from '../types/pricing';
 import { formatOfficialCityName } from '../utils/cityFormatter';
 import { sanitizeReviewLink } from '../utils/storage';
+import { OWNER_ONLY_NOTE } from '../utils/workspace';
 import { PromotionsSettings } from './PromotionsSettings';
 import {
   WEEKDAY_CHOICES,
@@ -31,6 +32,8 @@ interface SettingsViewProps {
   onExportBackup: () => void;
   onImportBackup: (rawJson: string) => void;
   onDirtyChange: (isDirty: boolean, currentDraft: PricingConfig) => void;
+  /** Equipe (staff): vê tudo, não muda nada (as regras do Firestore também negam). */
+  readOnly?: boolean;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -41,6 +44,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportBackup,
   onImportBackup,
   onDirtyChange,
+  readOnly = false,
 }) => {
   const [draft, setDraft] = useState<PricingConfig>(config);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -139,7 +143,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {isDirty && (
+      {readOnly && <p className="text-sm text-slate-600">{OWNER_ONLY_NOTE}</p>}
+      {isDirty && !readOnly && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-amber-900">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
@@ -185,21 +190,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Download className="w-4 h-4" />
               <span>Exportar backup</span>
             </button>
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 px-4 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 hover:border-[#0B6273] hover:text-[#0B6273] transition-colors whitespace-nowrap"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Importar backup</span>
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handleImportFileChange}
-              className="hidden"
-            />
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-2 h-11 sm:h-10 px-4 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 hover:border-[#0B6273] hover:text-[#0B6273] transition-colors whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Importar backup</span>
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleImportFileChange}
+                  className="hidden"
+                />
+              </>
+            )}
           </div>
         </div>
 
@@ -231,6 +240,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4 sm:space-y-6">
       {/* WhatsApp da equipe (números ficam só neste navegador, nunca no código) */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-3">
         <div className="border-b border-slate-100 pb-3">
@@ -380,7 +390,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <p className="text-xs text-slate-500 mt-0.5">
               A IA só pode afirmar o que está aqui (sem inventar serviços,
               números ou políticas). Se perguntarem algo fora daqui, ela mostra
-              o alerta &ldquo;Confirmar com a Dani&rdquo;.
+              o alerta &ldquo;Confirmar antes de responder&rdquo;.
             </p>
           </div>
           <button
@@ -423,7 +433,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {!readOnly && <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto">
             <button
               type="button"
               onClick={handleRestoreDefaults}
@@ -450,7 +460,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </>
               )}
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Tabela principal sem coluna Mínimo */}
@@ -1348,7 +1358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </section>
 
-        <PromotionsSettings />
+        <PromotionsSettings readOnly={readOnly} />
 
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1463,6 +1473,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </section>
       </div>
+      </fieldset>
     </div>
   );
 };

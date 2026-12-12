@@ -6,11 +6,12 @@ import { createAutopilotStore, emptyState, knownEmailFor, rememberLeadEmail } fr
 import type { AutoThread } from './autopilotRules.ts';
 
 function setup(threads: AutoThread[], at: string) {
-  const store = createAutopilotStore(() => null);
+  const store = createAutopilotStore(() => null, 'teste');
   const sent: { to: string; text: string }[] = [];
   const alerts: string[] = [];
   let clock = new Date(at);
   const deps: AutopilotDeps = {
+    workspaceId: 'teste',
     store,
     loadThreads: async () => threads,
     leadNameFor: async () => 'Ann Smith',

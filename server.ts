@@ -48,6 +48,7 @@ import {
   getCalendarConnectionStatus,
   getCalendarOAuthClientId,
   initCalendarOAuth,
+  tenantSecretsKey,
 } from './server/googleCalendarOAuth.ts';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import {
@@ -109,13 +110,7 @@ import {
   sendCrmEvents,
   updateCrmSettings,
 } from './server/metaCrm.ts';
-import {
-  createFirestoreStore,
-  getLeadAlertConfig,
-  isValidAlertKey,
-  runLeadAlertCheck,
-  sendLeadAlertTest,
-} from './server/leadAlerts.ts';
+import { createFirestoreStore, getLeadAlertConfig, runLeadAlertCheck } from './server/leadAlerts.ts';
 import {
   buildDaySummary,
   businessDayKey,
@@ -138,13 +133,19 @@ import {
   type OutcomeRecord,
 } from './server/campaignDaily.ts';
 import { respondedFromSignals, type ContactSignal, type LeadContact } from './server/firstResponse.ts';
+import { matchesUnapprovedPromise, sanitizeCompanyFactsForPrompt } from './server/companyFacts.ts';
+import { currentIntegrations, integrationsFor, legacyIntegrations } from './server/integrations.ts';
+import { createScheduler } from './server/scheduler.ts';
 import {
   createTenancy,
+  inLegacyWorkspace,
+  isValidSecret,
+  LEGACY_CONTEXT,
   requireFeature,
-  requireLegacyWorkspace,
   requireOwner,
   type TenantRequest as AuthenticatedRequest,
 } from './server/tenancy.ts';
+import { currentWorkspace, perWorkspace, privateDoc, runInWorkspace } from './server/workspaceContext.ts';
 
 dotenv.config();
 
@@ -184,6 +185,8 @@ if (!hasFirestoreAccess && process.env.NODE_ENV === 'production') {
     'Firestore sem credencial em produção: defina FIREBASE_SERVICE_ACCOUNT_JSON ou GOOGLE_APPLICATION_CREDENTIALS.'
   );
 }
+// Idem para a chave dos segredos das empresas: sem ela, Agenda, Gmail e Vapi só falhariam na hora do uso.
+if (process.env.NODE_ENV === 'production') tenantSecretsKey();
 
 function serviceAccountCredential() {
   try {
@@ -215,12 +218,47 @@ export function getDb(): Firestore | null {
 initCalendarOAuth({ clientId: firebaseAppletConfig.oAuthClientId || '', getDb });
 
 // Cada pedido /api confere token, e-mail verificado, associação e plano (server/tenancy.ts).
-const { requireUser, requireWorkspace, getMe, createWorkspace } = createTenancy(adminAuth, getDb);
+const { requireUser, requireWorkspace: requireMember, getMe, createWorkspace } = createTenancy(adminAuth, getDb);
+// E já chega com as integrações da empresa carregadas: getTwilioConfig e companhia as leem sem esperar.
+const requireWorkspace: typeof requireMember = (req, res, next) =>
+  requireMember(req, res, () =>
+    integrationsFor(currentWorkspace().id).then(
+      () => next(),
+      (err) => {
+        console.error('Integrações: erro ao carregar:', getErrorMessage(err));
+        res.status(503).json({ error: 'Não consegui carregar as integrações da sua empresa agora.', code: 'unavailable' });
+      }
+    )
+  );
 const ai = requireFeature('ai');
 const automations = requireFeature('automations');
 
 app.get('/api/me', requireUser, getMe);
 app.post('/api/workspaces', requireUser, createWorkspace);
+
+// Estado de cada empresa neste servidor: lojas em workspaces/{id}/private e caches e travas em memória.
+const workspaceCtx = perWorkspace((wid) => ({
+  promotions: createPromotionsStore(getDb, wid),
+  autopilot: createAutopilotStore(getDb, wid),
+  leadAlerts: createFirestoreStore(getDb, wid),
+  leadResponses: createFirestoreResponseStore(getDb, wid),
+  metaCrm: createMetaCrmStore(getDb, wid),
+  campaignOutcomes: createOutcomeStore(getDb, wid),
+  smsThreads: null as { at: number; threads: SmsThreadDto[] } | null,
+  lastWebhookAt: null as string | null,
+  smsSendResults: new Map<string, { at: number; payload: Record<string, unknown> }>(),
+  messengerSendResults: new Map<string, { at: number; payload: Record<string, unknown> }>(),
+  autopilotContext: null as { at: number; ctx: AutopilotContext } | null,
+  quoteConfig: null as { at: number; config: unknown | null; updatedAt: string | null } | null,
+  quoteCalendar: null as { at: number; events: unknown[] | null } | null,
+  lastQuoteConfigWarnAt: 0,
+  /** Nome do lead só na memória, para o texto do 2º aviso (nunca vai para o resumo). */
+  leadNames: new Map<string, string>(),
+  leadRound: null as Promise<void> | null,
+  lastTestLeadAlertAt: 0,
+}));
+/** Estado da empresa do pedido (lança erro fora do contexto de uma empresa). */
+const ws = () => workspaceCtx(currentWorkspace().id);
 
 interface PhotoPayload {
   mimeType: string;
@@ -576,12 +614,6 @@ const OBJECTION_PROMPTS: Record<string, string> = {
     'Contato "Fora da minha área": encerre com educação explicando que atualmente atende apenas cidades próximas, agradecendo pelo interesse, assinada como Dany Clean Pro (sem oferecer datas de limpeza).',
 };
 
-const DEFAULT_COMPANY_FACTS = [
-  'Serviços: limpeza residencial recorrente (weekly, every other week, monthly), primeira limpeza, deep cleaning, move-in/move-out (casa vazia), Airbnb entre hóspedes, escritório e pequena loja, pós-obra, organização (sob orçamento). Extras: forno, geladeira e armários por dentro, janelas por dentro, roupa de cama. NÃO fazemos limpeza industrial.',
-  'A limpeza regular inclui: tirar pó, aspirar e passar pano no chão, banheiros (vaso, pia, box, espelho), cozinha (bancada, pia, fogão por cima, eletrodomésticos por fora), micro-ondas por dentro, arrumar camas e tirar o lixo.',
-  'Políticas: pagamento no dia, depois da limpeza, por Zelle, Venmo ou dinheiro. Cancelamento ou reagendamento sem custo com 3 dias de antecedência; cancelamento com menos de 3 dias tem taxa de $60. Levamos produtos e equipamentos. Pets sem problema (não recolhemos fezes). Aceitamos chave ou código da porta. Avisamos ao chegar e ao terminar. Mais de 2.000 limpezas em Connecticut.',
-].join('\n');
-
 function buildFollowUpStepPrompt(
   stepKey: string,
   calendarVerified: boolean,
@@ -690,30 +722,10 @@ function sanitizeSmsMessageText(raw: string, isPortuguese = false): string {
     .trim();
 }
 
-const UNAPPROVED_PROMISE_PATTERNS: RegExp[] = [
-  /\b(?:within|in|up\s+to)\s+24\s*h(?:ours?)?\b|\b24[-\s]?hour\s+(?:guarantee|warranty|re-?clean|reclean|return|touch[-\s]?up)\b/i,
-  /\b(?:(?:come|go|head|swing)\s+back|return)\b[^.!?\n]{0,80}\b(?:fix|correct|redo|re-?clean|reclean|touch\s*up|no\s+(?:extra\s+)?(?:charge|cost)|at\s+no\s+cost|for\s+free|free\s+of\s+charge|without\s+charg(?:e|ing))\b/i,
-  /\b(?:fix|correct|redo|re-?clean|reclean|touch\s*up)\b[^.!?\n]{0,70}\b(?:no\s+(?:extra\s+)?(?:charge|cost)|at\s+no\s+cost|for\s+free|free\s+of\s+charge|without\s+charg(?:e|ing))\b/i,
-  /\b(?:no\s+(?:extra\s+)?(?:charge|cost)|at\s+no\s+cost|for\s+free|free\s+of\s+charge|without\s+charg(?:e|ing))\b[^.!?\n]{0,70}\b(?:come\s+back|return|fix|correct|redo|re-?clean|reclean|touch\s*up)\b/i,
-  /\bfree\s+(?:re-?clean|reclean|touch[-\s]?up|return(?:\s+visit)?)\b/i,
-  /\b(?:satisfaction|service|cleaning|re-?clean|quality|money[-\s]?back)\s+guarantee\b/i,
-  /\bsatisfaction\s+guaranteed\b/i,
-  /\b(?:(?:em\s+)?at[eé]|em|dentro\s+de)\s+24\s*h(?:oras?)?\b|\bgarantia\s+de\s+24\s*h(?:oras?)?\b/i,
-  /\b(?:volt(?:ar|o|amos|aremos)|retorn(?:ar|o|amos|aremos))\b[^.!?\n]{0,80}\b(?:corrigir|arrumar|refazer|sem\s+custo|sem\s+cobrar|nada\s+a\s+mais|gratuit\w*|gr[aá]tis)\b/i,
-  /\b(?:corrigir|arrumar|refazer|re-?limp\w*)\b[^.!?\n]{0,70}\b(?:sem\s+custo|sem\s+cobrar|nada\s+a\s+mais|gratuit\w*|gr[aá]tis)\b/i,
-  /\b(?:sem\s+custo|sem\s+cobrar|gratuit\w*|gr[aá]tis)\b[^.!?\n]{0,70}\b(?:volt(?:ar|o|amos|aremos)|retorn(?:ar|o|amos|aremos)|corrigir|arrumar|refazer|re-?limp\w*)\b/i,
-  /\b(?:re-?limpeza|retorno)\s+(?:gratuit[ao]|gr[aá]tis|sem\s+custo)\b/i,
-  /\bgarantia\s+(?:de\s+satisfa[cç][aã]o|de\s+24\s*h(?:oras?)?|do\s+servi[cç]o|de\s+qualidade|de\s+re-?limpeza)\b/i,
-];
-
 const UNVERIFIED_AVAILABILITY_PATTERNS: RegExp[] = [
   /\b(?:i\s+have\s+(?:an\s+)?openings?|we\s+have\s+(?:an\s+)?openings?|i['’]?m\s+(?:free|available)\s+on|we\s+(?:are|['’]re)\s+(?:free|available)\s+on|spot\s+available|opening\s+(?:is\s+)?available|slot\s+available)\b/i,
   /\b(?:tenho\s+(?:um\s+)?hor[aá]rio\s+dispon[ií]vel|temos\s+(?:um\s+)?hor[aá]rio\s+dispon[ií]vel|tenho\s+vaga|temos\s+vaga|vaga\s+dispon[ií]vel|hor[aá]rio\s+livre|estou\s+dispon[ií]vel\s+em)\b/i,
 ];
-
-function matchesUnapprovedPromise(text: string): boolean {
-  return UNAPPROVED_PROMISE_PATTERNS.some((rx) => rx.test(text));
-}
 
 function matchesUnverifiedAvailability(text: string): boolean {
   return UNVERIFIED_AVAILABILITY_PATTERNS.some((rx) => rx.test(text));
@@ -739,21 +751,6 @@ function buildOwnerOrdersPromptBlock(orders: string): string[] {
     orders,
     '- Se a cliente pedir um dia bloqueado, diga com educação que esse dia não está disponível e ofereça outro. Nunca confirme agendamento sozinho.',
   ];
-}
-
-function sanitizeCompanyFactsForPrompt(rawFacts: string): string {
-  const source = (rawFacts || '').trim() || DEFAULT_COMPANY_FACTS;
-  const sentences = source
-    .split(/(?<=[.!?\n])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const kept = sentences.filter(
-    (s) => !/\b24\s*h(?:oras?|ours?)?\b/i.test(s) && !matchesUnapprovedPromise(s)
-  );
-  return (kept.join(' ').trim() || DEFAULT_COMPANY_FACTS)
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s+\./g, '.')
-    .trim();
 }
 
 function stripClauseFromSentence(sentence: string): string {
@@ -1314,7 +1311,7 @@ async function negotiationMessageHandler(req: Request, res: Response) {
     return res.status(500).json({ error: message });
   }
 }
-app.post('/api/generate-negotiation-message', requireWorkspace, ai, requireLegacyWorkspace, negotiationMessageHandler);
+app.post('/api/generate-negotiation-message', requireWorkspace, ai, negotiationMessageHandler);
 
 interface CopilotHistoryTurnInput {
   createdAt?: string;
@@ -1734,7 +1731,7 @@ async function copilotReplyHandler(req: Request, res: Response) {
     return res.status(500).json({ error: message });
   }
 }
-app.post('/api/copilot-reply', requireWorkspace, ai, requireLegacyWorkspace, copilotReplyHandler);
+app.post('/api/copilot-reply', requireWorkspace, ai, copilotReplyHandler);
 
 // ==========================================
 // Google Maps Platform + resumo da região pelo Claude
@@ -1884,10 +1881,11 @@ interface DriveLegResult {
   minutes: number | null;
 }
 
-const driveCache = new Map<
-  string,
-  { at: number; miles: number | null; minutes: number | null; ok: boolean }
->();
+// Trajetos já calculados, por empresa: o "at" volta na resposta e contaria que outra empresa pediu o mesmo trajeto.
+const driveCaches = perWorkspace(
+  () => new Map<string, { at: number; miles: number | null; minutes: number | null; ok: boolean }>()
+);
+const driveCache = () => driveCaches(currentWorkspace().id);
 
 function normalizeDriveAddress(raw: unknown): string {
   return typeof raw === 'string'
@@ -1903,11 +1901,12 @@ function rememberDrive(
   key: string,
   value: { miles: number | null; minutes: number | null; ok: boolean }
 ): void {
-  if (driveCache.size >= DRIVE_CACHE_MAX_ENTRIES) {
-    const oldest = driveCache.keys().next().value;
-    if (oldest !== undefined) driveCache.delete(oldest);
+  const cache = driveCache();
+  if (cache.size >= DRIVE_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
   }
-  driveCache.set(key, { at: Date.now(), ...value });
+  cache.set(key, { at: Date.now(), ...value });
 }
 
 interface SmsFirstMessageBody {
@@ -2022,7 +2021,7 @@ app.post('/api/maps/drive-times', requireWorkspace, async (req, res) => {
   const missing: string[] = [];
   const now = Date.now();
   for (const origin of origins) {
-    const cached = driveCache.get(driveCacheKey(origin, destination));
+    const cached = driveCache().get(driveCacheKey(origin, destination));
     if (cached && now - cached.at < DRIVE_CACHE_TTL_MS) {
       results.push({ origin, destination, ...cached });
     } else {
@@ -2367,15 +2366,11 @@ function smsKeyword(body: string): string {
   return (body || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
 }
 
+/** Twilio da empresa do pedido (server/integrations.ts). */
 function getTwilioConfig() {
-  const accountSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
-  const authToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
-  const apiKeySid = (process.env.TWILIO_API_KEY_SID || '').trim();
-  const apiKeySecret = (process.env.TWILIO_API_KEY_SECRET || '').trim();
-  // Número do Twilio da empresa (público, é quem manda os SMS). O AI Studio
-  // aceita poucos segredos, então fica como padrão; TWILIO_PHONE_NUMBER troca.
-  const phoneNumber = normalizeUsPhone(process.env.TWILIO_PHONE_NUMBER || '+12183575938');
-  const messagingServiceSid = (process.env.TWILIO_MESSAGING_SERVICE_SID || '').trim();
+  const { accountSid, authToken, apiKeySid, apiKeySecret, messagingServiceSid } = currentIntegrations().twilio;
+  // Número da empresa na Twilio (público, é quem manda os SMS).
+  const phoneNumber = normalizeUsPhone(currentIntegrations().twilio.phoneNumber);
   const useApiKey = Boolean(apiKeySid && apiKeySecret);
   const missing: string[] = [];
   if (!/^AC[0-9a-fA-F]{32}$/.test(accountSid)) missing.push('TWILIO_ACCOUNT_SID');
@@ -2443,6 +2438,8 @@ async function twilioRequest<T>(
   init: { method?: 'GET' | 'POST'; form?: Record<string, string> } = {}
 ): Promise<T> {
   const cfg = getTwilioConfig();
+  // Empresa sem Twilio nunca chama a Twilio (nem com a conta de outra).
+  if (!cfg.configured) throw new Error(`SMS não configurado no servidor: falta ${cfg.missing.join(', ')}.`);
   const auth = Buffer.from(`${cfg.basicUser}:${cfg.basicPass}`).toString('base64');
   const response = await fetch(`${TWILIO_API_BASE}${pathAndQuery}`, {
     method: init.method || 'GET',
@@ -2528,13 +2525,12 @@ function buildSmsThreads(resources: TwilioMessageResource[], ownNumber: string):
   return threads;
 }
 
-let smsThreadsCache: { at: number; threads: SmsThreadDto[] } | null = null;
 const SMS_CACHE_MS = 8_000;
-let lastWebhookAt: string | null = null;
 
 async function loadSmsThreads(force = false): Promise<SmsThreadDto[]> {
-  if (!force && smsThreadsCache && Date.now() - smsThreadsCache.at < SMS_CACHE_MS) {
-    return smsThreadsCache.threads;
+  const state = ws();
+  if (!force && state.smsThreads && Date.now() - state.smsThreads.at < SMS_CACHE_MS) {
+    return state.smsThreads.threads;
   }
   const cfg = getTwilioConfig();
   const [inbound, outbound] = await Promise.all([
@@ -2542,7 +2538,7 @@ async function loadSmsThreads(force = false): Promise<SmsThreadDto[]> {
     listTwilioMessages({ From: cfg.phoneNumber }, 200),
   ]);
   const threads = buildSmsThreads([...inbound, ...outbound], cfg.phoneNumber);
-  smsThreadsCache = { at: Date.now(), threads };
+  state.smsThreads = { at: Date.now(), threads };
   return threads;
 }
 
@@ -2612,37 +2608,44 @@ function isValidTwilioRequest(req: Request, authToken: string): boolean {
 
 // Webhook do Twilio (SMS recebido). Não responde nada à cliente:
 // STOP/START/HELP já são respondidos automaticamente pelo Twilio.
+// A empresa é a dona do número que recebeu (To); por enquanto só o número do ambiente, o da nº 1.
 app.post('/api/sms', (req, res) => {
-  const cfg = getTwilioConfig();
-  if (!cfg.authToken) {
-    return res.status(503).type('text/plain').send('SMS webhook not configured');
+  const to = normalizeUsPhone((req.body as Record<string, unknown>)?.To);
+  if (!to || to !== normalizeUsPhone(legacyIntegrations().twilio.phoneNumber)) {
+    return res.status(404).type('text/plain').send('Unknown number');
   }
-  if (!isValidTwilioRequest(req, cfg.authToken)) {
-    console.warn('Webhook /api/sms recusado: assinatura X-Twilio-Signature inválida.');
-    return res.status(403).type('text/plain').send('Invalid signature');
-  }
-  const from = normalizeUsPhone((req.body as Record<string, unknown>)?.From);
-  const keyword = smsKeyword(String((req.body as Record<string, unknown>)?.Body || ''));
-  lastWebhookAt = new Date().toISOString();
-  smsThreadsCache = null;
-  console.log(
-    `SMS recebido de ***${from.slice(-4)}${
-      SMS_OPT_OUT_KEYWORDS.has(keyword)
-        ? ' (STOP: opt-out)'
-        : SMS_OPT_IN_KEYWORDS.has(keyword)
-        ? ' (START: opt-in)'
-        : SMS_HELP_KEYWORDS.has(keyword)
-        ? ' (HELP)'
-        : ''
-    }`
-  );
-  return res
-    .status(200)
-    .type('text/xml')
-    .send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+  return runInWorkspace(LEGACY_CONTEXT, () => {
+    const cfg = getTwilioConfig();
+    if (!cfg.authToken) {
+      return res.status(503).type('text/plain').send('SMS webhook not configured');
+    }
+    if (!isValidTwilioRequest(req, cfg.authToken)) {
+      console.warn('Webhook /api/sms recusado: assinatura X-Twilio-Signature inválida.');
+      return res.status(403).type('text/plain').send('Invalid signature');
+    }
+    const from = normalizeUsPhone((req.body as Record<string, unknown>)?.From);
+    const keyword = smsKeyword(String((req.body as Record<string, unknown>)?.Body || ''));
+    ws().lastWebhookAt = new Date().toISOString();
+    ws().smsThreads = null;
+    console.log(
+      `SMS recebido de ***${from.slice(-4)}${
+        SMS_OPT_OUT_KEYWORDS.has(keyword)
+          ? ' (STOP: opt-out)'
+          : SMS_OPT_IN_KEYWORDS.has(keyword)
+          ? ' (START: opt-in)'
+          : SMS_HELP_KEYWORDS.has(keyword)
+          ? ' (HELP)'
+          : ''
+      }`
+    );
+    return res
+      .status(200)
+      .type('text/xml')
+      .send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+  });
 });
 
-app.get('/api/sms/status', requireWorkspace, automations, requireLegacyWorkspace, (req, res) => {
+app.get('/api/sms/status', requireWorkspace, automations, (req, res) => {
   const cfg = getTwilioConfig();
   return res.json({
     twilioConfigured: cfg.configured,
@@ -2652,13 +2655,13 @@ app.get('/api/sms/status', requireWorkspace, automations, requireLegacyWorkspace
     webhookSignatureCheck: Boolean(cfg.authToken),
     suggestedWebhookUrl:
       (process.env.TWILIO_WEBHOOK_URL || '').trim() || `${req.protocol}://${req.get('host')}/api/sms`,
-    lastWebhookAt,
+    lastWebhookAt: ws().lastWebhookAt,
     claudeConfigured: isClaudeConfigured(),
     claudeModel: CLAUDE_MODEL,
   });
 });
 
-app.get('/api/sms/threads', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.get('/api/sms/threads', requireWorkspace, automations, async (req, res) => {
   const cfg = getTwilioConfig();
   if (!cfg.configured) {
     return res.json({ configured: false, missing: cfg.missing, threads: [] });
@@ -2676,9 +2679,8 @@ app.get('/api/sms/threads', requireWorkspace, automations, requireLegacyWorkspac
 // Idempotência: um mesmo clique (clientRequestId) nunca gera dois SMS.
 /** Fora do horário, ainda pode responder quem escreveu há até 2 h (conversa iniciada pela cliente). */
 const MANUAL_REPLY_GRACE_MS = 2 * 60 * 60_000;
-const smsSendResults = new Map<string, { at: number; payload: Record<string, unknown> }>();
 
-app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/sms/send', requireWorkspace, automations, async (req: AuthenticatedRequest, res) => {
   const cfg = getTwilioConfig();
   if (!cfg.configured) {
     return res.status(503).json({
@@ -2711,6 +2713,7 @@ app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace,
   const requestId =
     typeof body.clientRequestId === 'string' ? body.clientRequestId.slice(0, 80) : '';
   const now = Date.now();
+  const { smsSendResults } = ws();
   for (const [key, entry] of smsSendResults) {
     if (now - entry.at > 10 * 60_000) smsSendResults.delete(key);
   }
@@ -2731,7 +2734,7 @@ app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace,
 
     // Horário de envio (lei de CT): fora dele, só resposta a quem escreveu nas últimas 2 h.
     const nowDate = new Date(now);
-    const sendWindow = windowFromSettings((await autopilotStore.read(autopilotDay(nowDate))).settings);
+    const sendWindow = windowFromSettings((await ws().autopilot.read(autopilotDay(nowDate))).settings);
     if (!isWithinSendingWindow(nowDate, sendWindow)) {
       const lastIn = recentDtos.length ? Date.parse(recentDtos[recentDtos.length - 1].at) : NaN;
       const recentReply = Number.isFinite(lastIn) && now - lastIn <= MANUAL_REPLY_GRACE_MS;
@@ -2749,7 +2752,7 @@ app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace,
         const who = req.authenticatedUser?.email || 'usuário';
         const iso = nowDate.toISOString();
         const id = `manual-${to.replace(/\D/g, '')}-${now}`;
-        await autopilotStore.update(autopilotDay(nowDate), (s) => {
+        await ws().autopilot.update(autopilotDay(nowDate), (s) => {
           for (const it of Object.values(s.items)) {
             if (it.phone === to && it.status === 'draft' && it.scheduledBy) {
               it.status = 'superseded';
@@ -2794,7 +2797,7 @@ app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace,
       `/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`,
       { method: 'POST', form }
     );
-    smsThreadsCache = null;
+    ws().smsThreads = null;
     const payload = {
       ok: true,
       message: {
@@ -2817,13 +2820,13 @@ app.post('/api/sms/send', requireWorkspace, automations, requireLegacyWorkspace,
 
 // Leads do formulário instantâneo do Facebook: o app busca na Meta quando está
 // aberto (sem webhook, então o endereço do app pode mudar sem problema).
-app.get('/api/facebook-leads/status', requireWorkspace, automations, requireLegacyWorkspace, (_req, res) => {
+app.get('/api/facebook-leads/status', requireWorkspace, automations, (_req, res) => {
   const cfg = getMetaConfig();
   return res.json({ configured: cfg.configured, missing: cfg.missing, hasPageId: Boolean(cfg.pageId) });
 });
 
-// Os leads do site (danycleanpro.com) entram na mesma lista: um CRM só.
-app.get('/api/facebook-leads', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+// Os leads do site da empresa entram na mesma lista: um CRM só.
+app.get('/api/facebook-leads', requireWorkspace, automations, async (req, res) => {
   const cfg = getMetaConfig();
   const force = req.query.refresh === '1';
   const days = Number(req.query.days) || undefined;
@@ -2875,7 +2878,7 @@ app.get('/api/facebook-leads', requireWorkspace, automations, requireLegacyWorks
 
 // Messenger da Página do Facebook: o app busca as conversas na Meta quando
 // está aberto (sem webhook). Responder só com clique e dentro de 24 h.
-app.get('/api/messenger/threads', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.get('/api/messenger/threads', requireWorkspace, automations, async (req, res) => {
   const cfg = getMetaConfig();
   if (!cfg.configured) {
     return res.json({ configured: false, missing: cfg.missing, threads: [] });
@@ -2896,9 +2899,7 @@ app.get('/api/messenger/threads', requireWorkspace, automations, requireLegacyWo
   }
 });
 
-const messengerSendResults = new Map<string, { at: number; payload: Record<string, unknown> }>();
-
-app.post('/api/messenger/send', requireWorkspace, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/messenger/send', requireWorkspace, automations, async (req: AuthenticatedRequest, res) => {
   const cfg = getMetaConfig();
   if (!cfg.configured) {
     return res.status(503).json({ error: 'O Messenger ainda não está ligado no servidor.' });
@@ -2922,6 +2923,7 @@ app.post('/api/messenger/send', requireWorkspace, automations, requireLegacyWork
   }
   const requestId = typeof body.clientRequestId === 'string' ? body.clientRequestId.slice(0, 80) : '';
   const now = Date.now();
+  const { messengerSendResults } = ws();
   for (const [key, entry] of messengerSendResults) {
     if (now - entry.at > 10 * 60_000) messengerSendResults.delete(key);
   }
@@ -2953,12 +2955,6 @@ app.post('/api/messenger/send', requireWorkspace, automations, requireLegacyWork
   }
 });
 
-// Aviso de LEAD NOVO por SMS para o dono (nunca para a cliente). Quem chama é
-// o verificador do GitHub Actions a cada ~5 min, com a chave LEAD_ALERT_KEY.
-// A resposta só traz contagens: o log do GitHub é público.
-const leadAlertStore = createFirestoreStore(getDb);
-const promotionsStore = createPromotionsStore(getDb);
-
 /** Promoção que vale para o lead deste pedido (Configurações > Promoções). */
 async function promotionForBody(body: {
   leadCreatedAt?: unknown;
@@ -2966,7 +2962,7 @@ async function promotionForBody(body: {
   extrasIncluded?: unknown;
 }): Promise<PromotionConfig | null> {
   try {
-    const { promotions } = await promotionsStore.load();
+    const { promotions } = await ws().promotions.load();
     const service = typeof body.serviceType === 'string' ? body.serviceType : '';
     const extras = Array.isArray(body.extrasIncluded)
       ? body.extrasIncluded.filter((e): e is string => typeof e === 'string')
@@ -2985,9 +2981,9 @@ async function promotionForBody(body: {
 }
 
 // Promoções (Configurações > Promoções): o app lê e salva por aqui.
-app.get('/api/promotions', requireWorkspace, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/promotions', requireWorkspace, async (_req, res) => {
   try {
-    const snap = await promotionsStore.load(true);
+    const snap = await ws().promotions.load(true);
     return res.json({ ...snap, max: MAX_PROMOTIONS });
   } catch (err) {
     console.error('Erro ao ler promoções:', err);
@@ -2995,7 +2991,7 @@ app.get('/api/promotions', requireWorkspace, requireLegacyWorkspace, async (_req
   }
 });
 
-app.put('/api/promotions', requireWorkspace, requireOwner, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.put('/api/promotions', requireWorkspace, requireOwner, async (req: AuthenticatedRequest, res) => {
   const raw = (req.body || {}) as { promotions?: unknown };
   if (!Array.isArray(raw.promotions)) {
     return res.status(400).json({ error: 'Lista de promoções inválida.' });
@@ -3014,7 +3010,7 @@ app.put('/api/promotions', requireWorkspace, requireOwner, requireLegacyWorkspac
     });
   }
   try {
-    const snap = await promotionsStore.save(clean, req.authenticatedUser?.email || '');
+    const snap = await ws().promotions.save(clean, req.authenticatedUser?.email || '');
     console.log(`Promoções salvas por ${req.authenticatedUser?.email || 'usuário'} (${clean.length}, ativas ${clean.filter((p) => p.active).length})`);
     return res.json({ ...snap, max: MAX_PROMOTIONS });
   } catch (err) {
@@ -3022,7 +3018,6 @@ app.put('/api/promotions', requireWorkspace, requireOwner, requireLegacyWorkspac
     return res.status(500).json({ error: 'Não consegui salvar as promoções agora. Tente de novo.' });
   }
 });
-const metaCrmStore = createMetaCrmStore(getDb);
 
 async function sendOwnerAlertSms(to: string, text: string) {
   const cfg = getTwilioConfig();
@@ -3040,13 +3035,11 @@ async function sendOwnerAlertSms(to: string, text: string) {
 // prepara a resposta e a Dany envia. Só envia sozinho se alguém ligar o modo
 // automático nas configurações do cartão. Ver server/autopilot.ts.
 // ==========================================================
-const autopilotStore = createAutopilotStore(getDb);
-let autopilotContextCache: { at: number; ctx: AutopilotContext } | null = null;
-
 async function getAutopilotContext(): Promise<AutopilotContext> {
-  if (autopilotContextCache && Date.now() - autopilotContextCache.at < 60_000) return autopilotContextCache.ctx;
-  const ctx = await autopilotStore.readContext();
-  autopilotContextCache = { at: Date.now(), ctx };
+  const state = ws();
+  if (state.autopilotContext && Date.now() - state.autopilotContext.at < 60_000) return state.autopilotContext.ctx;
+  const ctx = await state.autopilot.readContext();
+  state.autopilotContext = { at: Date.now(), ctx };
   return ctx;
 }
 
@@ -3076,7 +3069,7 @@ async function sendAutopilotSms(to: string, text: string): Promise<{ sid: string
     method: 'POST',
     form,
   });
-  smsThreadsCache = null;
+  ws().smsThreads = null;
   noteOutboundContactLater({ phone, at: new Date().toISOString(), via: 'sms' });
   return { sid: sent.sid };
 }
@@ -3277,7 +3270,7 @@ async function autopilotPlaceCall(item: AutopilotItem): Promise<{ callId: string
   ]
     .filter(Boolean)
     .join('\n');
-  return placeVapiCall({
+  return placeVapiCall(currentWorkspace().id, {
     phone: item.phone,
     name: item.leadName || lead?.leadName || '',
     summary,
@@ -3307,8 +3300,10 @@ async function sendAutopilotMessage(to: string, text: string): Promise<{ sid: st
 }
 
 function buildAutopilotDeps(): AutopilotDeps {
+  const wid = currentWorkspace().id;
   return {
-    store: autopilotStore,
+    workspaceId: wid,
+    store: workspaceCtx(wid).autopilot,
     loadThreads: async (settings) => {
       const sms = await autopilotLoadThreads();
       return settings.messengerEnabled ? [...sms, ...(await autopilotLoadMessengerThreads())] : sms;
@@ -3336,11 +3331,11 @@ function buildAutopilotDeps(): AutopilotDeps {
       return '';
     },
     sendEmail: async (to, smsText, footer) => {
-      const status = await getGmailStatus();
+      const status = await getGmailStatus(wid);
       if (!status.connected) throw new Error('Gmail não conectado.');
       const blocked = blockingSendIssue(smsText);
       if (blocked) throw new Error(blocked);
-      const sent = await sendGmail({ to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
+      const sent = await sendGmail(wid, { to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
       noteOutboundContactLater({ email: to, at: new Date().toISOString(), via: 'email' });
       console.log(`Atendimento: e-mail automático enviado (${sent.id})`);
       return { id: sent.id };
@@ -3360,25 +3355,8 @@ function autopilotCanRun(): string {
   return '';
 }
 
-// Rodada pelo agendador (GitHub Actions ou Cloud Scheduler), com a mesma chave do aviso de lead.
-// A resposta só tem contagens (o log do GitHub é público).
-app.post('/api/autopilot/tick', async (req, res) => {
-  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
-  if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
-    return res.status(401).json({ error: 'Chave inválida.' });
-  }
-  const problem = autopilotCanRun();
-  if (problem) return res.json({ skipped: problem });
-  try {
-    return res.json(await runAutopilotTick(buildAutopilotDeps()));
-  } catch (err) {
-    console.error('Atendimento automático: erro na rodada:', err);
-    return res.status(500).json({ error: 'Erro na rodada.' });
-  }
-});
-
-// Rodada pedida pelo app aberto (com login).
-app.post('/api/autopilot/tick-app', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+// Rodada pedida pelo app aberto (com login); com o app fechado, quem roda é o agendador (/api/cron/tick).
+app.post('/api/autopilot/tick-app', requireWorkspace, automations, async (_req, res) => {
   const problem = autopilotCanRun();
   if (problem) return res.json({ skipped: problem });
   try {
@@ -3390,10 +3368,10 @@ app.post('/api/autopilot/tick-app', requireWorkspace, automations, requireLegacy
   }
 });
 
-app.get('/api/autopilot/state', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/autopilot/state', requireWorkspace, automations, async (_req, res) => {
   try {
     const now = new Date();
-    const state = await autopilotStore.read(autopilotDay(now));
+    const state = await ws().autopilot.read(autopilotDay(now));
     const items = Object.values(state.items)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, 60);
@@ -3419,10 +3397,10 @@ app.get('/api/autopilot/state', requireWorkspace, automations, requireLegacyWork
   }
 });
 
-app.post('/api/autopilot/settings', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/autopilot/settings', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   try {
     const now = new Date();
-    const { state } = await autopilotStore.update(autopilotDay(now), (s) => {
+    const { state } = await ws().autopilot.update(autopilotDay(now), (s) => {
       s.settings = sanitizeAutopilotSettings({ ...s.settings, ...(req.body || {}) }, s.settings);
       s.settings.updatedAt = now.toISOString();
       s.settings.updatedBy = req.authenticatedUser?.email || null;
@@ -3441,13 +3419,15 @@ app.post('/api/autopilot/settings', requireWorkspace, requireOwner, automations,
   }
 });
 
-app.post('/api/autopilot/items/:id', requireWorkspace, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/autopilot/items/:id', requireWorkspace, automations, async (req: AuthenticatedRequest, res) => {
   const id = String(req.params.id || '').slice(0, 100);
   const body = (req.body || {}) as Record<string, unknown>;
   const action = typeof body.action === 'string' ? body.action : '';
   const now = new Date();
   const day = autopilotDay(now);
   const who = req.authenticatedUser?.email || 'usuário';
+  const wid = currentWorkspace().id;
+  const autopilotStore = workspaceCtx(wid).autopilot;
   try {
     if (action === 'send') {
       if (body.humanConfirmed !== true) {
@@ -3600,7 +3580,7 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, requireLegac
       try {
         if (!text) throw new Error('A mensagem está vazia.');
         if (blocked) throw new Error(blocked);
-        const sent = await sendGmail({ to: claimed.email, subject, text: emailText });
+        const sent = await sendGmail(wid, { to: claimed.email, subject, text: emailText });
         noteOutboundContactLater({ email: claimed.email, at: new Date().toISOString(), via: 'email' });
         await autopilotStore.update(day, (s) => {
           const it = s.items[id];
@@ -3673,7 +3653,7 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, requireLegac
 
 // O app manda o "pedido-base" do Copiloto de cada lead com telefone (preço, cidade,
 // fatos, recados), para o motor responder com as mesmas configurações da calculadora.
-app.post('/api/autopilot/context', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/autopilot/context', requireWorkspace, automations, async (req, res) => {
   const raw = (req.body || {}) as { shared?: unknown; leads?: unknown };
   if (!raw.shared || typeof raw.shared !== 'object' || !Array.isArray(raw.leads)) {
     return res.status(400).json({ error: 'Contexto inválido.' });
@@ -3709,8 +3689,8 @@ app.post('/api/autopilot/context', requireWorkspace, automations, requireLegacyW
   }
   try {
     const ctx: AutopilotContext = { shared, leads, updatedAt: nowIso };
-    await autopilotStore.writeContext(ctx);
-    autopilotContextCache = { at: Date.now(), ctx };
+    await ws().autopilot.writeContext(ctx);
+    ws().autopilotContext = { at: Date.now(), ctx };
     return res.json({ ok: true, leads: Object.keys(leads).length });
   } catch (err) {
     console.error('Atendimento automático: erro ao salvar contexto:', err);
@@ -3723,6 +3703,7 @@ app.post('/api/autopilot/context', requireWorkspace, automations, requireLegacyW
 // fechado (server/firstQuoteServer.ts, mesmo código da calculadora). O envio é
 // da rodada do atendimento automático, com as travas de sempre.
 async function applyFirstOfferList(raw: unknown): Promise<{ created: number; createdLeadIds: string[]; skipped: string | Record<string, string> }> {
+  if (!getTwilioConfig().configured) return { created: 0, createdLeadIds: [], skipped: 'SMS não configurado' };
   const ownerPhones = new Set(getLeadAlertConfig(normalizeUsPhone).phones);
   const offers = sanitizeFirstOffers(
     raw,
@@ -3734,6 +3715,7 @@ async function applyFirstOfferList(raw: unknown): Promise<{ created: number; cre
   const day = autopilotDay(now);
   // Guarda o e-mail de todo lead com telefone (para o e-mail automático quando o SMS não chega).
   const withBoth = offers.filter((o) => o.phone && o.email);
+  const autopilotStore = ws().autopilot;
   if (withBoth.length > 0) {
     await autopilotStore.update(day, (s) => {
       for (const o of withBoth) rememberLeadEmail(s, o.phone, o.email);
@@ -3757,7 +3739,7 @@ async function applyFirstOfferList(raw: unknown): Promise<{ created: number; cre
   return { created: result.created, createdLeadIds: result.createdLeadIds, skipped: result.skipped };
 }
 
-app.post('/api/autopilot/new-leads', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/autopilot/new-leads', requireWorkspace, automations, async (req, res) => {
   try {
     const { created, skipped } = await applyFirstOfferList((req.body || {}).leads);
     return res.json(typeof skipped === 'string' ? { ok: true, created, skipped } : { ok: true, created, skipped });
@@ -3769,17 +3751,17 @@ app.post('/api/autopilot/new-leads', requireWorkspace, automations, requireLegac
 
 // ---------- 1ª mensagem montada pelo SERVIDOR (app fechado) ----------
 // Cópia das Configurações da calculadora: o app manda quando abre/muda.
-// Firestore serverOnly/quoteConfig (o navegador não lê nem grava direto).
-let quoteConfigCache: { at: number; config: unknown | null; updatedAt: string | null } | null = null;
-
+// Firestore private/quoteConfig da empresa (o navegador não lê nem grava direto).
 async function loadQuoteConfig(): Promise<{ config: unknown | null; updatedAt: string | null }> {
-  if (quoteConfigCache && Date.now() - quoteConfigCache.at < 60_000) return quoteConfigCache;
+  const state = ws();
+  const cached = state.quoteConfig;
+  if (cached && Date.now() - cached.at < 60_000) return cached;
   const db = getDb();
-  let config: unknown | null = quoteConfigCache?.config ?? null;
-  let updatedAt: string | null = quoteConfigCache?.updatedAt ?? null;
+  let config: unknown | null = cached?.config ?? null;
+  let updatedAt: string | null = cached?.updatedAt ?? null;
   if (db) {
     try {
-      const doc = await db.collection('serverOnly').doc('quoteConfig').get();
+      const doc = await privateDoc(db, currentWorkspace().id, 'quoteConfig').get();
       if (doc.exists) {
         const data = (doc.data() || {}) as Record<string, unknown>;
         config = typeof data.json === 'string' ? JSON.parse(data.json) : null;
@@ -3789,11 +3771,11 @@ async function loadQuoteConfig(): Promise<{ config: unknown | null; updatedAt: s
       console.warn('1ª mensagem (servidor): não li as Configurações:', err instanceof Error ? err.message : err);
     }
   }
-  quoteConfigCache = { at: Date.now(), config, updatedAt };
-  return quoteConfigCache;
+  state.quoteConfig = { at: Date.now(), config, updatedAt };
+  return state.quoteConfig;
 }
 
-app.post('/api/autopilot/quote-config', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/autopilot/quote-config', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const config = upgradeServerConfig((req.body || {}).config);
   if (!config) return res.status(400).json({ error: 'Configurações inválidas.' });
   const json = JSON.stringify(config);
@@ -3802,13 +3784,13 @@ app.post('/api/autopilot/quote-config', requireWorkspace, requireOwner, automati
   const db = getDb();
   try {
     if (db) {
-      await db.collection('serverOnly').doc('quoteConfig').set({
+      await privateDoc(db, currentWorkspace().id, 'quoteConfig').set({
         json,
         updatedAt,
         updatedBy: req.authenticatedUser?.email || null,
       });
     }
-    quoteConfigCache = { at: Date.now(), config, updatedAt };
+    ws().quoteConfig = { at: Date.now(), config, updatedAt };
     return res.json({ ok: true, updatedAt });
   } catch (err) {
     console.error('1ª mensagem (servidor): erro ao salvar Configurações:', err);
@@ -3816,19 +3798,18 @@ app.post('/api/autopilot/quote-config', requireWorkspace, requireOwner, automati
   }
 });
 
-app.get('/api/autopilot/quote-config', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/autopilot/quote-config', requireWorkspace, automations, async (_req, res) => {
   const { config, updatedAt } = await loadQuoteConfig();
   return res.json({ ok: true, saved: Boolean(config), updatedAt });
 });
 
 // Agenda Google (vaga para propor) lida pelo servidor, guardada 5 min.
-let quoteCalendarCache: { at: number; events: unknown[] | null } | null = null;
-
 async function loadQuoteCalendarEvents(): Promise<unknown[] | null> {
-  if (quoteCalendarCache && Date.now() - quoteCalendarCache.at < 5 * 60_000) return quoteCalendarCache.events;
+  const state = ws();
+  if (state.quoteCalendar && Date.now() - state.quoteCalendar.at < 5 * 60_000) return state.quoteCalendar.events;
   let events: unknown[] | null = null;
   try {
-    const token = await getCalendarAccessToken();
+    const token = await getCalendarAccessToken(currentWorkspace().id);
     const start = new Date();
     start.setUTCHours(0, 0, 0, 0);
     const params = new URLSearchParams({
@@ -3850,29 +3831,28 @@ async function loadQuoteCalendarEvents(): Promise<unknown[] | null> {
   } catch (err) {
     console.warn('1ª mensagem (servidor): agenda fora; vai só com os dias fixos.', err instanceof Error ? err.message : err);
   }
-  quoteCalendarCache = { at: Date.now(), events };
+  state.quoteCalendar = { at: Date.now(), events };
   return events;
 }
-
-let lastQuoteConfigWarnAt = 0;
 
 async function prepareFirstMessagesOnServer(leads: FacebookLeadDto[]) {
   return prepareServerFirstMessages(leads, {
     buildOffers: async (fresh) => {
       const { config } = await loadQuoteConfig();
       if (!config) {
-        if (Date.now() - lastQuoteConfigWarnAt > 60 * 60_000) {
-          lastQuoteConfigWarnAt = Date.now();
+        const state = ws();
+        if (Date.now() - state.lastQuoteConfigWarnAt > 60 * 60_000) {
+          state.lastQuoteConfigWarnAt = Date.now();
           console.warn('1ª mensagem (servidor): abra a calculadora uma vez para mandar as Configurações.');
         }
         return { offers: [], problem: 'configurações da calculadora ainda não chegaram ao servidor' };
       }
-      const [{ promotions }, events] = await Promise.all([promotionsStore.load(), loadQuoteCalendarEvents()]);
+      const [{ promotions }, events] = await Promise.all([ws().promotions.load(), loadQuoteCalendarEvents()]);
       const out = buildServerFirstOffers({ leads: fresh, config, promotions, calendarEvents: events, now: Date.now() });
       return { offers: out.offers, problem: out.problem };
     },
     respondedLeadIds: async () => {
-      const map = await leadResponseStore.load();
+      const map = await ws().leadResponses.load();
       return new Set(Object.entries(map).filter(([, e]) => e?.respondedAt).map(([id]) => id));
     },
     applyOffers: async (offers) => {
@@ -3890,75 +3870,39 @@ async function prepareFirstMessagesOnServer(leads: FacebookLeadDto[]) {
   });
 }
 
-app.post('/api/lead-alerts/check', async (req, res) => {
-  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
-  if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
-    return res.status(401).json({ error: 'Chave inválida.' });
-  }
-  const twilioCfg = getTwilioConfig();
-  const metaCfg = getMetaConfig();
-  const missing = [...alertCfg.missing, ...twilioCfg.missing, ...metaCfg.missing];
-  if (missing.length > 0) {
-    return res.status(503).json({ error: `Aviso de lead não configurado. Falta: ${missing.join(', ')}.` });
-  }
-  // Nunca avisar o próprio número do Twilio.
-  const phones = alertCfg.phones.filter((p) => p !== twilioCfg.phoneNumber);
-  try {
-    if (req.query.test === '1') {
-      const test = await sendLeadAlertTest({ phones, sendSms: sendOwnerAlertSms });
-      return res.json({ ok: true, test: true, phones: phones.length, ...test });
-    }
-    const result = await runLeadAlertCheck({
-      phones,
-      sendSms: sendOwnerAlertSms,
-      store: leadAlertStore,
-      onAlerted: markLeadsAlerted,
-      loadLeads: async () => {
-        const leads = (await loadFacebookLeads({ days: 1, force: true })).leads;
-        // Aproveita a leitura para avisar a Meta de cada lead recebido (etapa
-        // "Raw Lead"), mesmo os que ninguém abriu. Só faz algo no modo "live".
-        void sendCrmEvents(
-          metaCrmStore,
-          leads.filter((l) => isMetaLeadId(l.id)).map((l) => ({ leadId: l.id, stage: 'raw_lead' as const }))
-        ).catch(() => undefined);
-        // Leads do site também avisam (mesmo SMS para a Dany).
-        const site = await loadSiteLeads({ days: 1 }).catch(() => ({ leads: [] as FacebookLeadDto[] }));
-        const all = [...leads, ...site.leads];
-        await registerLeadArrivals(all);
-        // App fechado: o servidor já deixa a 1ª mensagem pronta (a rodada do
-        // atendimento automático envia, com as travas de horário).
-        await prepareFirstMessagesOnServer(all).catch((err) =>
-          console.error('1ª mensagem (servidor): erro:', err instanceof Error ? err.message : err)
-        );
-        return all;
-      },
-    });
-    const noReply = await runNoReplyCheck(noReplyDeps(phones));
-    return res.json({ ok: true, phones: phones.length, ...result, noReplySent: noReply.sent });
-  } catch (err) {
-    const info = describeMetaError(err);
-    console.error('Aviso de lead: erro na verificação:', info.message);
-    return res.status(info.status).json({ error: info.message });
-  }
-});
+/** Leads para o 1º aviso com o app fechado: lê a Meta na hora, avisa a Meta (Raw Lead) e deixa a 1ª mensagem pronta. */
+async function loadLeadsWithAppClosed(): Promise<FacebookLeadDto[]> {
+  const leads = (await loadFacebookLeads({ days: 1, force: true })).leads;
+  // Aproveita a leitura para avisar a Meta de cada lead recebido (etapa
+  // "Raw Lead"), mesmo os que ninguém abriu. Só faz algo no modo "live".
+  void sendCrmEvents(
+    ws().metaCrm,
+    leads.filter((l) => isMetaLeadId(l.id)).map((l) => ({ leadId: l.id, stage: 'raw_lead' as const }))
+  ).catch(() => undefined);
+  // Leads do site também avisam (mesmo SMS para a Dany).
+  const site = await loadSiteLeads({ days: 1 }).catch(() => ({ leads: [] as FacebookLeadDto[] }));
+  const all = [...leads, ...site.leads];
+  await registerLeadArrivals(all);
+  // O servidor já deixa a 1ª mensagem pronta (a rodada do atendimento automático envia, com as travas de horário).
+  await prepareFirstMessagesOnServer(all).catch((err) =>
+    console.error('1ª mensagem (servidor): erro:', err instanceof Error ? err.message : err)
+  );
+  return all;
+}
 
 // ==========================================================
 // "Respondido" + 2º aviso "Lead sem resposta há 3 minutos" + "Resumo do dia".
 // Ver server/leadResponses.ts. Quem faz a rodada (1º aviso, 2º aviso):
-//   - o verificador de fora (/api/lead-alerts/check, com a chave);
-//   - o app aberto, a cada 1 minuto (/api/lead-responses/tick);
-//   - o próprio servidor, a cada 1 minuto enquanto estiver acordado.
+//   - o agendador (/api/cron/tick e o relógio interno; server/scheduler.ts);
+//   - o app aberto, a cada 1 minuto (/api/lead-responses/tick).
 // ==========================================================
-const leadResponseStore = createFirestoreResponseStore(getDb);
-/** Nome do lead só na memória, para o texto do 2º aviso (nunca vai para o resumo). */
-const leadNamesForAlert = new Map<string, string>();
-
 async function registerLeadArrivals(leads: FacebookLeadDto[]) {
-  for (const l of leads) if (l.id && l.name) leadNamesForAlert.set(l.id, l.name);
-  while (leadNamesForAlert.size > 600) {
-    const first = leadNamesForAlert.keys().next().value;
+  const { leadNames, leadResponses: leadResponseStore } = ws();
+  for (const l of leads) if (l.id && l.name) leadNames.set(l.id, l.name);
+  while (leadNames.size > 600) {
+    const first = leadNames.keys().next().value;
     if (first === undefined) break;
-    leadNamesForAlert.delete(first);
+    leadNames.delete(first);
   }
   const map = await leadResponseStore.load();
   const added = registerArrivals(map, leads, Date.now());
@@ -3975,6 +3919,7 @@ async function registerLeadArrivals(leads: FacebookLeadDto[]) {
  * sem precisar do botão "Respondido". Não grava telefone nem e-mail.
  */
 async function noteOutboundContact(signal: ContactSignal): Promise<void> {
+  const leadResponseStore = ws().leadResponses;
   const leads = await loadRecentLeadsForResponses();
   const map = await leadResponseStore.load();
   const patch = respondedFromSignals(leads, [signal], map, Date.now());
@@ -3991,6 +3936,7 @@ function noteOutboundContactLater(signal: ContactSignal) {
 }
 
 async function markLeadsAlerted(ids: string[], atIso: string) {
+  const leadResponseStore = ws().leadResponses;
   const map = await leadResponseStore.load();
   const patch: LeadResponseMap = {};
   for (const id of ids) {
@@ -4007,11 +3953,14 @@ function ownerAlertPhones(): string[] {
 }
 
 function noReplyDeps(phones: string[]) {
+  const wid = currentWorkspace().id;
+  const { leadResponses, leadNames } = workspaceCtx(wid);
   return {
-    store: leadResponseStore,
+    workspaceId: wid,
+    store: leadResponses,
     phones,
     sendSms: sendOwnerAlertSms,
-    nameFor: (id: string) => leadNamesForAlert.get(id) || '',
+    nameFor: (id: string) => leadNames.get(id) || '',
   };
 }
 
@@ -4028,25 +3977,26 @@ async function loadRecentLeadsForResponses(): Promise<FacebookLeadDto[]> {
   return [...fb, ...site];
 }
 
-let leadRoundRunning: Promise<void> | null = null;
-
-/** 1º aviso (lead novo) + 2º aviso (3 minutos), usado pelo app aberto e pelo relógio interno. */
-async function runLeadResponseRound(): Promise<void> {
-  if (leadRoundRunning) return leadRoundRunning;
-  leadRoundRunning = (async () => {
+/** 1º aviso (lead novo) + 2º aviso (3 minutos), usado pelo app aberto e pelo agendador (com o app fechado). */
+async function runLeadResponseRound(appClosed = false): Promise<void> {
+  const state = ws();
+  if (state.leadRound) return state.leadRound;
+  state.leadRound = (async () => {
     const phones = ownerAlertPhones();
-    const alertCfg = getLeadAlertConfig(normalizeUsPhone);
-    if (phones.length > 0 && alertCfg.configured && getMetaConfig().configured) {
+    if (phones.length > 0 && getMetaConfig().configured) {
       await runLeadAlertCheck({
+        workspaceId: currentWorkspace().id,
         phones,
         sendSms: sendOwnerAlertSms,
-        store: leadAlertStore,
+        store: state.leadAlerts,
         onAlerted: markLeadsAlerted,
-        loadLeads: async () => {
-          const leads = await loadRecentLeadsForResponses();
-          await registerLeadArrivals(leads);
-          return leads;
-        },
+        loadLeads: appClosed
+          ? loadLeadsWithAppClosed
+          : async () => {
+              const leads = await loadRecentLeadsForResponses();
+              await registerLeadArrivals(leads);
+              return leads;
+            },
       }).catch((err) => console.error('Aviso de lead (rodada):', err instanceof Error ? err.message : err));
     } else {
       await registerLeadArrivals(await loadRecentLeadsForResponses());
@@ -4054,9 +4004,9 @@ async function runLeadResponseRound(): Promise<void> {
     await runNoReplyCheck(noReplyDeps(phones));
   })();
   try {
-    await leadRoundRunning;
+    await state.leadRound;
   } finally {
-    leadRoundRunning = null;
+    state.leadRound = null;
   }
 }
 
@@ -4073,11 +4023,11 @@ function responsesForApp(map: LeadResponseMap, nowMs: number) {
 }
 
 // App aberto: rodada a cada ~1 minuto.
-app.post('/api/lead-responses/tick', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.post('/api/lead-responses/tick', requireWorkspace, automations, async (_req, res) => {
   try {
     await runLeadResponseRound();
     const now = Date.now();
-    return res.json({ ok: true, ...responsesForApp(await leadResponseStore.load(), now) });
+    return res.json({ ok: true, ...responsesForApp(await ws().leadResponses.load(), now) });
   } catch (err) {
     console.error('Respondido: erro na rodada:', err instanceof Error ? err.message : err);
     return res.status(500).json({ error: 'Não consegui conferir os leads agora.' });
@@ -4085,14 +4035,14 @@ app.post('/api/lead-responses/tick', requireWorkspace, automations, requireLegac
 });
 
 // Botão "Respondido": grava só a PRIMEIRA vez.
-app.post('/api/lead-responses/respond', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/lead-responses/respond', requireWorkspace, automations, async (req, res) => {
   const id = cleanLeadId(req.body?.leadId);
   if (!id) return res.status(400).json({ error: 'Lead inválido.' });
   const createdAt = typeof req.body?.createdAt === 'string' && Number.isFinite(Date.parse(req.body.createdAt))
     ? new Date(Date.parse(req.body.createdAt)).toISOString()
     : null;
   try {
-    const respondedAt = await leadResponseStore.markResponded(
+    const respondedAt = await ws().leadResponses.markResponded(
       id,
       createdAt,
       new Date().toISOString(),
@@ -4106,21 +4056,22 @@ app.post('/api/lead-responses/respond', requireWorkspace, automations, requireLe
 });
 
 // Lead de TESTE: 1º aviso de teste para a Dany e conta os 3 minutos. Nada vai para cliente.
-let lastTestLeadAlertAt = 0;
-app.post('/api/lead-responses/test-lead', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/lead-responses/test-lead', requireWorkspace, automations, async (req, res) => {
   const id = cleanLeadId(req.body?.leadId);
   if (!id || !id.startsWith('teste-')) return res.status(400).json({ error: 'Lead de teste inválido.' });
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
+  const state = ws();
+  const leadResponseStore = state.leadResponses;
   await leadResponseStore.merge({ [id]: { arrivedAt: nowIso, firstSeenAt: nowIso, test: true } });
-  leadNamesForAlert.set(id, 'Teste Cliente');
+  state.leadNames.set(id, 'Teste Cliente');
   const phones = ownerAlertPhones();
   let smsSent = 0;
   let skipped = '';
   if (phones.length === 0) skipped = 'aviso por SMS não configurado';
-  else if (now - lastTestLeadAlertAt < 5 * 60_000) skipped = 'teste já avisado há menos de 5 minutos';
+  else if (now - state.lastTestLeadAlertAt < 5 * 60_000) skipped = 'teste já avisado há menos de 5 minutos';
   else {
-    lastTestLeadAlertAt = now;
+    state.lastTestLeadAlertAt = now;
     for (const phone of phones) {
       try {
         await sendOwnerAlertSms(phone, buildTestArrivalText());
@@ -4134,18 +4085,18 @@ app.post('/api/lead-responses/test-lead', requireWorkspace, automations, require
   return res.json({ ok: true, smsSent, phones: phones.length, skipped: skipped || undefined });
 });
 
-app.post('/api/lead-responses/test-lead/remove', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/lead-responses/test-lead/remove', requireWorkspace, automations, async (req, res) => {
   const id = cleanLeadId(req.body?.leadId);
   if (!id || !id.startsWith('teste-')) return res.status(400).json({ error: 'Lead de teste inválido.' });
-  await leadResponseStore.remove(id);
+  await ws().leadResponses.remove(id);
   return res.json({ ok: true });
 });
 
 // Resumo do dia: SÓ números (sem nome, telefone ou e-mail).
-app.get('/api/lead-responses/summary', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/lead-responses/summary', requireWorkspace, automations, async (_req, res) => {
   try {
     await registerLeadArrivals(await loadRecentLeadsForResponses()).catch(() => undefined);
-    return res.json(buildDaySummary(await leadResponseStore.load(), Date.now()));
+    return res.json(buildDaySummary(await ws().leadResponses.load(), Date.now()));
   } catch (err) {
     console.error('Resumo do dia: erro:', err instanceof Error ? err.message : err);
     return res.status(500).json({ error: 'Não consegui montar o resumo agora.' });
@@ -4153,9 +4104,8 @@ app.get('/api/lead-responses/summary', requireWorkspace, automations, requireLeg
 });
 
 // Registro diário da campanha (caixa de recados da agência). SÓ NÚMEROS.
-// Chamado 1x/dia pelo GitHub Actions com a chave LEAD_ALERT_KEY.
+// Chamado pelo GitHub Actions com a chave própria da empresa nº 1 (CAMPAIGN_REPORT_KEY).
 // ?days=AAAA-MM-DD,AAAA-MM-DD (até 7). Sem days: ontem e hoje (horário de CT).
-const campaignOutcomeStore = createOutcomeStore(getDb);
 
 async function loadOutcomeRecords(): Promise<OutcomeRecord[]> {
   const db = getDb();
@@ -4163,7 +4113,7 @@ async function loadOutcomeRecords(): Promise<OutcomeRecord[]> {
   // Só os campos de situação: nome, telefone, e-mail e endereço nem são lidos.
   const snap = await db
     .collection('workspaces')
-    .doc('dany_clean_pro')
+    .doc(currentWorkspace().id)
     .collection('leads')
     .select('status', 'stage', 'lossReason', 'updatedAt', 'createdAt')
     .get();
@@ -4190,7 +4140,7 @@ async function collectContactSignals(contacts: LeadContact[], responses: LeadRes
     try {
       const snap = await db
         .collection('workspaces')
-        .doc('dany_clean_pro')
+        .doc(currentWorkspace().id)
         .collection('leads')
         .select('phone', 'email', 'firstOutboundAt')
         .get();
@@ -4235,10 +4185,9 @@ async function collectContactSignals(contacts: LeadContact[], responses: LeadRes
   return signals;
 }
 
-app.get('/api/campaign/daily', async (req, res) => {
-  const alertCfg = getLeadAlertConfig(normalizeUsPhone);
-  if (!alertCfg.key || !isValidAlertKey(alertCfg.key, req.get('x-lead-alert-key'))) {
-    return res.status(401).json({ error: 'Chave inválida.' });
+app.get('/api/campaign/daily', inLegacyWorkspace, async (req, res) => {
+  if (!isValidSecret(currentIntegrations().campaignReportKey, req.get('x-campaign-report-key'))) {
+    return res.status(401).json({ error: 'Chave inválida.', code: 'unauthenticated' });
   }
   const now = Date.now();
   const asked = String(req.query.days || '')
@@ -4270,6 +4219,7 @@ app.get('/api/campaign/daily', async (req, res) => {
       email: l.email,
       adName: l.origin === 'site' ? '' : l.adName,
     }));
+    const { leadResponses: leadResponseStore, campaignOutcomes: campaignOutcomeStore } = ws();
     let responses = await leadResponseStore.load();
     const backfill = respondedFromSignals(contacts, await collectContactSignals(contacts, responses), responses, now);
     for (const c of contacts) {
@@ -4300,42 +4250,61 @@ app.get('/api/campaign/daily', async (req, res) => {
   }
 });
 
-// Relógio interno: a cada 1 minuto enquanto o servidor estiver acordado (só com INTERNAL_CLOCK=1).
-if (process.env.INTERNAL_CLOCK === '1') {
-  setInterval(() => {
-    void runLeadResponseRound().catch((err) =>
-      console.error('Respondido (relógio): erro:', err instanceof Error ? err.message : err)
-    );
-  }, 60_000).unref();
+/** Rodada do agendador na empresa do contexto: 1º e 2º aviso de lead e o atendimento automático. */
+async function runScheduledRound(): Promise<void> {
+  await integrationsFor(currentWorkspace().id);
+  // Um passo com erro não segura o outro.
+  const leadError = await runLeadResponseRound(true).then(
+    () => null,
+    (err: unknown) => err
+  );
+  if (!autopilotCanRun()) await runAutopilotTick(buildAutopilotDeps());
+  if (leadError) throw leadError;
 }
+
+/** A rodada de todas as empresas com automações ligadas (server/scheduler.ts); o start.ts a usa no relógio interno. */
+export const cronTick = createScheduler({ getDb, runRound: runScheduledRound });
+
+// Agendador: chamado por um cron de fora com o CRON_SECRET. A resposta só traz contagens.
+app.post('/api/cron/tick', async (req, res) => {
+  if (!isValidSecret((process.env.CRON_SECRET || '').trim(), req.get('x-cron-secret'))) {
+    return res.status(401).json({ error: 'Chave inválida.', code: 'unauthenticated' });
+  }
+  try {
+    return res.json({ ok: true, ...(await cronTick()) });
+  } catch (err) {
+    console.error('Agendador: erro na rodada:', getErrorMessage(err));
+    return res.status(500).json({ error: 'Erro na rodada.', code: 'internal' });
+  }
+});
 
 // Resultado dos leads do Facebook para a Meta (Conversions API para CRM).
 // Só vai o ID do lead da Meta e a etapa. Modo off / test / live no servidor.
-app.get('/api/meta-crm/status', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
-  const state = await metaCrmStore.load();
+app.get('/api/meta-crm/status', requireWorkspace, automations, async (_req, res) => {
+  const state = await ws().metaCrm.load();
   return res.json(publicStatus(state, getMetaCrmConfig()));
 });
 
-app.post('/api/meta-crm/settings', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/meta-crm/settings', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
-  const state = await updateCrmSettings(metaCrmStore, { mode: body.mode, testCode: body.testCode });
+  const state = await updateCrmSettings(ws().metaCrm, { mode: body.mode, testCode: body.testCode });
   console.log(`Meta CRM: modo ${state.mode} por ${req.authenticatedUser?.email || 'usuário'}`);
   return res.json(publicStatus(state, getMetaCrmConfig()));
 });
 
-app.post('/api/meta-crm/events', requireWorkspace, automations, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/meta-crm/events', requireWorkspace, automations, async (req, res) => {
   const events = parseEventInputs((req.body || {}).events);
   if (events.length === 0) return res.status(400).json({ error: 'Nenhuma etapa válida.' });
-  const result = await sendCrmEvents(metaCrmStore, events);
+  const result = await sendCrmEvents(ws().metaCrm, events);
   return res.json(result);
 });
 
 // Teste: manda 1 evento "Raw Lead" do lead do Facebook mais recente com o código
 // de teste. Aparece em Gerenciador de Eventos > Eventos de teste.
-app.post('/api/meta-crm/test', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (_req, res) => {
+app.post('/api/meta-crm/test', requireWorkspace, requireOwner, automations, async (_req, res) => {
   const cfg = getMetaCrmConfig();
   if (!cfg.configured) return res.status(503).json({ error: `Falta: ${cfg.missing.join(', ')}` });
-  const state = await metaCrmStore.load();
+  const state = await ws().metaCrm.load();
   if (!state.testCode) return res.status(400).json({ error: 'Cole primeiro o código de teste da Meta.' });
   try {
     const leads = (await loadFacebookLeads({ days: 7 })).leads.filter((l) => isMetaLeadId(l.id));
@@ -4352,9 +4321,9 @@ app.post('/api/meta-crm/test', requireWorkspace, requireOwner, automations, requ
 // ==========================================================
 // Agenda do Google sempre conectada (refresh token só no servidor)
 // ==========================================================
-app.get('/api/calendar/status', requireWorkspace, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/calendar/status', requireWorkspace, async (_req, res) => {
   try {
-    const status = await getCalendarConnectionStatus();
+    const status = await getCalendarConnectionStatus(currentWorkspace().id);
     return res.json({ ...status, clientId: status.configured ? getCalendarOAuthClientId() : '' });
   } catch (err) {
     console.error('Erro ao ler status da agenda:', err);
@@ -4362,14 +4331,14 @@ app.get('/api/calendar/status', requireWorkspace, requireLegacyWorkspace, async 
   }
 });
 
-app.post('/api/calendar/connect', requireWorkspace, requireOwner, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/calendar/connect', requireWorkspace, requireOwner, async (req: AuthenticatedRequest, res) => {
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   if (!code || code.length > 2048) {
     return res.status(400).json({ error: 'Código do Google ausente.' });
   }
   const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : null;
   try {
-    const token = await connectCalendarWithCode(code, {
+    const token = await connectCalendarWithCode(currentWorkspace().id, code, {
       connectedByEmail: req.authenticatedUser?.email || '',
       origin: originHeader,
     });
@@ -4387,42 +4356,43 @@ app.post('/api/calendar/connect', requireWorkspace, requireOwner, requireLegacyW
 });
 
 // Chave da Vapi (ligação da IA): guardada criptografada no servidor, nunca volta ao navegador.
-app.get('/api/vapi/status', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/vapi/status', requireWorkspace, automations, async (_req, res) => {
   try {
-    return res.json(await getVapiStatus());
+    return res.json(await getVapiStatus(currentWorkspace().id));
   } catch {
     return res.json({ configured: false, hasKey: false, savedAt: null });
   }
 });
 
-app.post('/api/vapi/key', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/vapi/key', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
   try {
+    const wid = currentWorkspace().id;
     if (body.remove === true) {
-      await removeVapiKey();
+      await removeVapiKey(wid);
     } else {
-      await saveVapiKey({ apiKey: typeof body.apiKey === 'string' ? body.apiKey : '', savedBy: req.authenticatedUser?.email || '' });
+      await saveVapiKey(wid, { apiKey: typeof body.apiKey === 'string' ? body.apiKey : '', savedBy: req.authenticatedUser?.email || '' });
     }
     console.log(`Chave da Vapi ${body.remove === true ? 'removida' : 'salva'} por ${req.authenticatedUser?.email || 'usuário'}`);
-    return res.json({ ok: true, ...(await getVapiStatus()) });
+    return res.json({ ok: true, ...(await getVapiStatus(wid)) });
   } catch (err) {
     return res.status(400).json({ error: err instanceof Error ? err.message : 'Não consegui salvar a chave.' });
   }
 });
 
 // Ligação de TESTE da IA para o número que a Dany/Wagner digitar (cliente fictícia "Michael", lead do Facebook).
-app.post('/api/vapi/test-call', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/vapi/test-call', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
   if (body.humanConfirmed !== true) return res.status(400).json({ error: 'Confirme a ligação de teste.' });
   const phone = normalizeUsPhone(typeof body.phone === 'string' ? body.phone : '');
   if (!phone) return res.status(400).json({ error: 'Digite um número dos EUA com 10 dígitos.' });
   const day = autopilotDay(new Date());
-  const sendWindow = windowFromSettings((await autopilotStore.read(day)).settings);
+  const sendWindow = windowFromSettings((await ws().autopilot.read(day)).settings);
   if (!isWithinSendingWindow(new Date(), sendWindow)) {
     return res.status(409).json({ error: `Fora do horário (${describeWindow(sendWindow)}). Teste dentro do horário.` });
   }
   try {
-    const { callId } = await placeVapiCall({
+    const { callId } = await placeVapiCall(currentWorkspace().id, {
       phone,
       name: 'Michael',
       reason: 'form',
@@ -4438,19 +4408,19 @@ app.post('/api/vapi/test-call', requireWorkspace, requireOwner, automations, req
 });
 
 // Gmail da empresa para o e-mail do atendimento (só "enviar", não lê a caixa).
-app.get('/api/gmail/status', requireWorkspace, automations, requireLegacyWorkspace, async (_req, res) => {
+app.get('/api/gmail/status', requireWorkspace, automations, async (_req, res) => {
   try {
-    return res.json(await getGmailStatus());
+    return res.json(await getGmailStatus(currentWorkspace().id));
   } catch {
     return res.json({ configured: false, connected: false, senderEmail: null, clientId: '' });
   }
 });
 
-app.post('/api/gmail/connect', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (req: AuthenticatedRequest, res) => {
+app.post('/api/gmail/connect', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   if (!code || code.length > 2048) return res.status(400).json({ error: 'Código do Google ausente.' });
   try {
-    const result = await connectGmailWithCode(code, {
+    const result = await connectGmailWithCode(currentWorkspace().id, code, {
       connectedByEmail: req.authenticatedUser?.email || '',
       origin: typeof req.headers.origin === 'string' ? req.headers.origin : null,
     });
@@ -4462,14 +4432,14 @@ app.post('/api/gmail/connect', requireWorkspace, requireOwner, automations, requ
   }
 });
 
-app.post('/api/gmail/disconnect', requireWorkspace, requireOwner, automations, requireLegacyWorkspace, async (_req, res) => {
-  await disconnectGmail();
+app.post('/api/gmail/disconnect', requireWorkspace, requireOwner, automations, async (_req, res) => {
+  await disconnectGmail(currentWorkspace().id);
   return res.json({ ok: true });
 });
 
-app.post('/api/calendar/token', requireWorkspace, requireLegacyWorkspace, async (req, res) => {
+app.post('/api/calendar/token', requireWorkspace, async (req, res) => {
   try {
-    const token = await getCalendarAccessToken(req.body?.force === true);
+    const token = await getCalendarAccessToken(currentWorkspace().id, req.body?.force === true);
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
       accessToken: token.accessToken,
@@ -4485,9 +4455,9 @@ app.post('/api/calendar/token', requireWorkspace, requireLegacyWorkspace, async 
   }
 });
 
-app.post('/api/calendar/disconnect', requireWorkspace, requireOwner, requireLegacyWorkspace, async (_req, res) => {
+app.post('/api/calendar/disconnect', requireWorkspace, requireOwner, async (_req, res) => {
   try {
-    await disconnectCalendar();
+    await disconnectCalendar(currentWorkspace().id);
     return res.json({ ok: true });
   } catch (err) {
     console.error('Erro ao desconectar agenda:', err);

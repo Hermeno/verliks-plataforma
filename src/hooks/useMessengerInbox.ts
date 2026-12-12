@@ -107,8 +107,11 @@ export function useMessengerInbox(enabled: boolean, screenOpen: boolean): Messen
           pageName?: string;
           threads?: MessengerThread[];
           error?: string;
+          code?: string;
           fetchedAt?: string;
         };
+        // Não liberado para esta empresa: para de consultar (a tela mostra o motivo).
+        if (payload.code === 'not_available') setConfigured(false);
         if (!resp.ok) throw new Error(payload.error || 'Não foi possível ler o Messenger agora.');
         setConfigured(payload.configured !== false);
         setClaudeConfigured(payload.claudeConfigured === true);

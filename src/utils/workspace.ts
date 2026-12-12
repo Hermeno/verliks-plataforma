@@ -17,6 +17,9 @@ export interface WorkspaceMe {
   features: Feature[];
 }
 
+/** Aviso para staff onde a tela mostra controles que só a dona pode usar. */
+export const OWNER_ONLY_NOTE = 'Só a dona da empresa muda as configurações.';
+
 let activeId: string | null = null;
 
 /** Troca a empresa ativa (null ao sair). O id vem do servidor; ':' ou '/' quebrariam prefixos e caminhos. */

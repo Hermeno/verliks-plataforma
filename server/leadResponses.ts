@@ -11,13 +11,14 @@
 // Nome e telefone NÃO ficam aqui (o resumo do dia é só números). O nome só
 // entra no texto do SMS para a Dany, lido na hora do lead.
 //
-// Fica no Firestore serverOnly/leadResponses (o navegador não lê nem grava
-// direto). Sem Firestore (teste local) fica na memória.
+// Fica no Firestore workspaces/{empresa}/private/leadResponses (o navegador não lê
+// nem grava direto). Sem Firestore (teste local) fica na memória.
 //
 // Sem "parameter properties", enum ou namespace: o servidor publicado roda com
 // `node server.ts` (só remove tipos) e essa sintaxe derruba o app.
 
 import type { Firestore } from 'firebase-admin/firestore';
+import { privateDoc } from './workspaceContext.ts';
 
 /** Segundo aviso: 3 minutos depois do 1º aviso (ou da chegada) sem "Respondido". */
 export const NO_REPLY_AFTER_MS = 3 * 60_000;
@@ -284,7 +285,7 @@ export function createMemoryResponseStore(): LeadResponseStore {
   };
 }
 
-export function createFirestoreResponseStore(getDb: () => Firestore | null): LeadResponseStore {
+export function createFirestoreResponseStore(getDb: () => Firestore | null, wid: string): LeadResponseStore {
   const fallback = createMemoryResponseStore();
   let warned = false;
   const warn = (err: unknown) => {
@@ -292,7 +293,7 @@ export function createFirestoreResponseStore(getDb: () => Firestore | null): Lea
     warned = true;
     console.warn('Respondido: Firestore indisponível, usando memória.', err instanceof Error ? err.message : err);
   };
-  const ref = (db: Firestore) => db.collection('serverOnly').doc('leadResponses');
+  const ref = (db: Firestore) => privateDoc(db, wid, 'leadResponses');
   return {
     async load() {
       const db = getDb();
@@ -366,6 +367,8 @@ export function createFirestoreResponseStore(getDb: () => Firestore | null): Lea
 // ---------- rodada do 2º aviso ----------
 
 export interface NoReplyDeps {
+  /** Empresa da rodada: uma rodada por vez em cada empresa. */
+  workspaceId: string;
   store: LeadResponseStore;
   phones: string[];
   sendSms: (to: string, body: string) => Promise<void>;
@@ -374,11 +377,12 @@ export interface NoReplyDeps {
   now?: () => number;
 }
 
-let noReplyRunning: Promise<{ sent: number; failed: number }> | null = null;
+const noReplyRunning = new Map<string, Promise<{ sent: number; failed: number }>>();
 
 export async function runNoReplyCheck(deps: NoReplyDeps): Promise<{ sent: number; failed: number }> {
-  if (noReplyRunning) return noReplyRunning;
-  noReplyRunning = (async () => {
+  const current = noReplyRunning.get(deps.workspaceId);
+  if (current) return current;
+  const run = (async () => {
     const now = (deps.now || Date.now)();
     const map = await deps.store.load();
     const { due, tooLate } = selectNoReplyDue(map, now);
@@ -406,14 +410,15 @@ export async function runNoReplyCheck(deps: NoReplyDeps): Promise<{ sent: number
     if (due.length > 0) console.log(`2º aviso (sem resposta em 3 min): ${due.length} leads, ${sent} SMS, ${failed} falhas.`);
     return { sent, failed };
   })();
+  noReplyRunning.set(deps.workspaceId, run);
   try {
-    return await noReplyRunning;
+    return await run;
   } finally {
-    noReplyRunning = null;
+    noReplyRunning.delete(deps.workspaceId);
   }
 }
 
 /** Só para os testes automáticos. */
 export function resetNoReplyState() {
-  noReplyRunning = null;
+  noReplyRunning.clear();
 }

@@ -39,10 +39,16 @@ export function useGmailStatus(enabled: boolean) {
   const load = useCallback(async () => {
     try {
       const r = await apiFetch('/api/gmail/status');
-      if (r.status === 404) return setStatus({ configured: false, connected: false, senderEmail: null, clientId: '' });
-      setStatus((await r.json()) as GmailStatus);
+      const data = (await r.json().catch(() => ({}))) as GmailStatus & { error?: string };
+      if (!r.ok) {
+        // 404 = servidor antigo. 403/402/5xx: sem Gmail aqui, com o motivo na tela.
+        setStatus({ configured: false, connected: false, senderEmail: null, clientId: '' });
+        if (r.status !== 404) setError(data.error || 'Não consegui ler o Gmail agora.');
+        return;
+      }
+      setStatus(data);
     } catch {
-      // Fica como está.
+      setError('Não consegui ler o Gmail agora.');
     }
   }, []);
 

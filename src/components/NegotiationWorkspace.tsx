@@ -1256,7 +1256,7 @@ export const NegotiationWorkspace: React.FC<NegotiationWorkspaceProps> = ({
                 </span>
               ) : (
                 <span className="font-semibold text-amber-800">
-                  precisa ser confirmado com a Dani (registro sem recorrente confiável)
+                  precisa ser confirmado (registro sem recorrente confiável)
                 </span>
               )}
             </span>

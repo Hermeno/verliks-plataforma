@@ -4,7 +4,7 @@
 // e-mail, endereço, texto livre, senha ou chave sai daqui. O motivo de perda
 // vira UMA palavra de uma lista fixa (texto livre nunca passa).
 //
-// Quem chama é o GitHub Actions uma vez por dia, com a chave LEAD_ALERT_KEY.
+// Quem chama é o GitHub Actions, com a chave CAMPAIGN_REPORT_KEY (só da empresa nº 1).
 // O GitHub grava o resultado no ramo "dados-campanha" e uma tarefa agendada do
 // Claude copia para a página do Claude (a agência não alcança o ai.studio).
 //
@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { businessDayKey, median, NO_REPLY_AFTER_MS, type LeadResponseMap } from './leadResponses.ts';
+import { privateDoc } from './workspaceContext.ts';
 
 export const AD_C1 = 'C1 Sem julgamento';
 export const AD_C2 = 'C2 Garantia 24h';
@@ -228,9 +229,9 @@ function sanitizeMemory(raw: unknown): OutcomeMemory {
   return out;
 }
 
-export function createOutcomeStore(getDb: () => Firestore | null): OutcomeStore {
+export function createOutcomeStore(getDb: () => Firestore | null, wid: string): OutcomeStore {
   let memory: OutcomeMemory = {};
-  const ref = (db: Firestore) => db.collection('serverOnly').doc('campaignOutcomes');
+  const ref = (db: Firestore) => privateDoc(db, wid, 'campaignOutcomes');
   return {
     async load() {
       const db = getDb();

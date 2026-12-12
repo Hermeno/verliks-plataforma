@@ -10,9 +10,12 @@ import {
   sendMetaCrmTest,
   syncMetaCrmForRecord,
 } from '../utils/metaCrm';
+import { OWNER_ONLY_NOTE } from '../utils/workspace';
 
 interface MetaCrmCardProps {
   records: LeadQuoteRecord[];
+  /** Equipe (staff): só vê; modo e teste são rotas da dona. */
+  readOnly?: boolean;
 }
 
 const MODE_LABELS: Record<MetaCrmMode, string> = {
@@ -27,7 +30,7 @@ const BACKFILL_DAYS = 28;
  * Cartão "Resultados para a Meta": contagem simples dos leads do Facebook e o
  * botão que liga o envio de Fechou / Perdeu para a Meta aprender.
  */
-export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
+export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records, readOnly = false }) => {
   const counts = useMemo(() => countFacebookFunnel(records), [records]);
   const [status, setStatus] = useState<MetaCrmStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -98,6 +101,7 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
   };
 
   const mode = status?.mode || 'off';
+  const locked = busy || !status || readOnly;
   const modeColor =
     mode === 'live' ? 'bg-emerald-600 text-white' : mode === 'test' ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-700';
 
@@ -148,14 +152,13 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
         </p>
 
         {loadError && <p className="text-sm text-rose-700">{loadError}</p>}
-        {status && !status.configured && (
-          <p className="text-sm text-rose-700">Falta no servidor: {status.missing.join(', ')}</p>
-        )}
+        {status && !status.configured && <p className="text-sm text-slate-600">A Meta ainda não está conectada.</p>}
+        {readOnly && <p className="text-xs text-slate-500">{OWNER_ONLY_NOTE}</p>}
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy || !status}
+            disabled={locked}
             onClick={() => void applyMode('off')}
             className={`px-4 py-2 rounded-xl text-sm font-semibold border ${mode === 'off' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-800 border-slate-300'}`}
           >
@@ -163,7 +166,7 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
           </button>
           <button
             type="button"
-            disabled={busy || !status}
+            disabled={locked}
             onClick={() => void applyMode('test')}
             className={`px-4 py-2 rounded-xl text-sm font-semibold border ${mode === 'test' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-800 border-slate-300'}`}
           >
@@ -172,7 +175,7 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
           {confirmLive ? (
             <button
               type="button"
-              disabled={busy || !status}
+              disabled={locked}
               onClick={() => void applyMode('live')}
               className="px-4 py-2 rounded-xl text-sm font-semibold border bg-emerald-600 text-white border-emerald-600"
             >
@@ -181,7 +184,7 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
           ) : (
             <button
               type="button"
-              disabled={busy || !status || mode === 'live'}
+              disabled={locked || mode === 'live'}
               onClick={() => setConfirmLive(true)}
               className={`px-4 py-2 rounded-xl text-sm font-semibold border ${mode === 'live' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-800 border-slate-300'}`}
             >
@@ -195,13 +198,14 @@ export const MetaCrmCard: React.FC<MetaCrmCardProps> = ({ records }) => {
             <input
               type="text"
               value={testCodeDraft}
+              disabled={readOnly}
               onChange={(e) => setTestCodeDraft(e.target.value)}
               placeholder="Código de teste (ex.: TEST12345)"
               className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <button
               type="button"
-              disabled={busy || !testCodeDraft.trim()}
+              disabled={locked || !testCodeDraft.trim()}
               onClick={() => void runTest()}
               className="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0B6273] text-white disabled:opacity-50"
             >

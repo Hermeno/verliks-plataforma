@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildServerFirstOffers, upgradeServerConfig } from './generated/firstQuote.js';
 import { humanizeClientText } from './salesPlaybook.ts';
+import { sanitizeCompanyFactsForPrompt } from './companyFacts.ts';
 import type { FacebookLeadAnswer, FacebookLeadDto } from './facebookLeads.ts';
 
 const dany = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../scripts/tenant1/defaults.json'), 'utf8'));
@@ -122,6 +123,8 @@ test('fatos da empresa: a configuração da Dany passa pelo sanitizador do servi
   assert.deepEqual(JSON.parse(JSON.stringify(upgradeServerConfig(dany.pricingConfig))), dany.pricingConfig);
 });
 
-test('fatos da empresa no prompt (server.ts)', {
-  todo: 'sanitizeCompanyFactsForPrompt só existe dentro do server.ts: ao exportar, comparar com fixtures/tenant1/sanitizeCompanyFactsForPrompt.json',
+test('fatos da empresa no prompt: sanitizeCompanyFactsForPrompt', () => {
+  const { cases } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/tenant1/sanitizeCompanyFactsForPrompt.json'), 'utf8'));
+  assert.ok(cases.length > 0);
+  for (const c of cases) assert.equal(sanitizeCompanyFactsForPrompt(c.input), c.output);
 });

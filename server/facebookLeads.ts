@@ -4,23 +4,23 @@
 // jeito que a aba Conversas SMS lê o Twilio. Assim não precisa de webhook nem
 // de endereço fixo: o endereço do AI Studio pode mudar à vontade.
 //
-// Variáveis de ambiente (nunca no código):
-//   META_PAGE_ACCESS_TOKEN  token com leads_retrieval (de preferência de um
-//                           "usuário do sistema" do Gerenciador de Negócios,
-//                           que não expira)
-//   META_PAGE_ID            ID da Página (obrigatório quando o token é de
-//                           usuário do sistema; opcional se for token da Página)
-//   META_APP_SECRET         opcional: assina as chamadas (appsecret_proof)
-//   META_GRAPH_VERSION      opcional, padrão v26.0
+// Token, Página e segredo do app vêm das integrações da empresa (server/integrations.ts;
+// a nº 1 usa META_PAGE_ACCESS_TOKEN, META_PAGE_ID e META_APP_SECRET do ambiente):
+//   token     com leads_retrieval (de preferência de um "usuário do sistema" do
+//             Gerenciador de Negócios, que não expira)
+//   Página    obrigatória quando o token é de usuário do sistema; opcional se for token da Página
+//   segredo   opcional: assina as chamadas (appsecret_proof)
+// META_GRAPH_VERSION (opcional, padrão v26.0) vale para a plataforma toda.
 //
 // Sem "parameter properties", enum ou namespace: o servidor publicado roda com
 // `node server.ts` (só remove tipos) e essa sintaxe derruba o app.
 
 import crypto from 'crypto';
+import { currentIntegrations } from './integrations.ts';
+import { currentWorkspace, perWorkspace } from './workspaceContext.ts';
 
 const GRAPH_BASE = (process.env.META_GRAPH_API_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
 const DEFAULT_LOOKBACK_DAYS = 14;
-const DEFAULT_META_PAGE_ID = '466854713179419';
 const MAX_LOOKBACK_DAYS = 90;
 const MAX_FORMS = 40;
 const CACHE_MS = 60_000;
@@ -49,7 +49,7 @@ export interface FacebookLeadDto {
   street: string;
   state: string;
   answers: FacebookLeadAnswer[];
-  /** De onde veio: Facebook (padrão) ou o site danycleanpro.com. */
+  /** De onde veio: Facebook (padrão) ou o site da empresa. */
   origin?: 'facebook' | 'site';
   /** Nome curto da origem para o cartão (ex.: "Ligação", "SMS"). */
   originLabel?: string;
@@ -89,11 +89,7 @@ export class MetaApiError extends Error {
 }
 
 export function getMetaConfig() {
-  const token = (process.env.META_PAGE_ACCESS_TOKEN || '').trim();
-  // ID da Página Dany Clean Pro (público). O AI Studio aceita poucos segredos,
-  // então o ID fica como padrão aqui e META_PAGE_ID só serve para trocar.
-  const pageId = (process.env.META_PAGE_ID || DEFAULT_META_PAGE_ID).trim();
-  const appSecret = (process.env.META_APP_SECRET || '').trim();
+  const { pageAccessToken: token, pageId, appSecret } = currentIntegrations().meta;
   const rawVersion = (process.env.META_GRAPH_VERSION || '').trim();
   const version = /^v\d+\.\d+$/.test(rawVersion) ? rawVersion : 'v26.0';
   const missing: string[] = [];
@@ -126,18 +122,25 @@ export async function graphGet<T>(cfg: MetaConfig, token: string, path: string, 
   return payload;
 }
 
+// Caches da empresa do pedido (só para não chamar a Meta a cada pedido; cada empresa tem a sua Página).
+const metaCaches = perWorkspace(() => ({
+  pageToken: null as { source: string; pageId: string; token: string; pageName: string } | null,
+  leads: null as { key: string; at: number; leads: FacebookLeadDto[]; pageName: string } | null,
+  adNames: new Map<string, string>(),
+}));
+const metaCache = () => metaCaches(currentWorkspace().id);
+
 // Token de usuário do sistema -> pede o token da própria Página (mais seguro
 // para ler leads). Se não der, usa o token como veio.
-let pageTokenCache: { source: string; pageId: string; token: string; pageName: string } | null = null;
-
 export async function resolvePageAccess(cfg: MetaConfig): Promise<{ pageId: string; token: string; pageName: string }> {
-  if (pageTokenCache && pageTokenCache.source === cfg.token && pageTokenCache.pageId === (cfg.pageId || 'me')) {
-    return pageTokenCache;
+  const cache = metaCache();
+  if (cache.pageToken && cache.pageToken.source === cfg.token && cache.pageToken.pageId === (cfg.pageId || 'me')) {
+    return cache.pageToken;
   }
   if (!cfg.pageId) {
     const me = await graphGet<{ id: string; name?: string }>(cfg, cfg.token, 'me', { fields: 'id,name' });
     const result = { pageId: me.id, token: cfg.token, pageName: me.name || '' };
-    pageTokenCache = { source: cfg.token, ...result, pageId: 'me' };
+    cache.pageToken = { source: cfg.token, ...result, pageId: 'me' };
     return { ...result };
   }
   let token = cfg.token;
@@ -152,7 +155,7 @@ export async function resolvePageAccess(cfg: MetaConfig): Promise<{ pageId: stri
     // Token já é da Página (não pode pedir access_token): segue com ele.
     if (!(err instanceof MetaApiError)) throw err;
   }
-  pageTokenCache = { source: cfg.token, pageId: cfg.pageId, token, pageName };
+  cache.pageToken = { source: cfg.token, pageId: cfg.pageId, token, pageName };
   return { pageId: cfg.pageId, token, pageName };
 }
 
@@ -227,10 +230,8 @@ export function normalizeLead(lead: GraphLead, formNames: Map<string, string>): 
   return dto;
 }
 
-let leadsCache: { key: string; at: number; leads: FacebookLeadDto[]; pageName: string } | null = null;
-
 export function clearFacebookLeadsCache() {
-  leadsCache = null;
+  metaCache().leads = null;
 }
 
 /** Lê os leads recentes de todos os formulários ativos da Página. */
@@ -241,8 +242,9 @@ export async function loadFacebookLeads(
   if (!cfg.configured) throw new MetaApiError('Leads do Facebook não configurados.', 503, null);
   const days = Math.min(MAX_LOOKBACK_DAYS, Math.max(1, Math.round(options.days || DEFAULT_LOOKBACK_DAYS)));
   const cacheKey = `${cfg.pageId}|${days}`;
-  if (!options.force && leadsCache && leadsCache.key === cacheKey && Date.now() - leadsCache.at < CACHE_MS) {
-    return { leads: leadsCache.leads, pageName: leadsCache.pageName, formsChecked: -1 };
+  const cache = metaCache();
+  if (!options.force && cache.leads && cache.leads.key === cacheKey && Date.now() - cache.leads.at < CACHE_MS) {
+    return { leads: cache.leads.leads, pageName: cache.leads.pageName, formsChecked: -1 };
   }
   const access = await resolvePageAccess(cfg);
   const formsResp = await graphGet<{ data?: GraphForm[] }>(cfg, access.token, `${access.pageId}/leadgen_forms`, {
@@ -282,16 +284,16 @@ export async function loadFacebookLeads(
   for (const lead of results.flat()) unique.set(lead.id, lead);
   const leads = [...unique.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   await fillMissingAdNames(cfg, access.token, leads);
-  leadsCache = { key: cacheKey, at: Date.now(), leads, pageName: access.pageName };
+  cache.leads = { key: cacheKey, at: Date.now(), leads, pageName: access.pageName };
   return { leads, pageName: access.pageName, formsChecked: forms.length };
 }
 
 // Nome do anúncio pelo ID quando a Meta não manda ad_name junto do lead
 // (acontece quando o token lê leads mas não o anúncio). Guarda na memória.
-const adNameCache = new Map<string, string>();
 let adNameWarned = false;
 
 export async function fillMissingAdNames(cfg: MetaConfig, pageToken: string, leads: FacebookLeadDto[]): Promise<void> {
+  const adNameCache = metaCache().adNames;
   for (const l of leads) if (!l.adName && l.adId && adNameCache.has(l.adId)) l.adName = adNameCache.get(l.adId) || '';
   const missing = [...new Set(leads.filter((l) => !l.adName && l.adId).map((l) => l.adId as string))]
     .filter((id) => /^\d{5,25}$/.test(id))
