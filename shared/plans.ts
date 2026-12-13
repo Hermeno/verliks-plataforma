@@ -17,7 +17,7 @@ export const PLAN_MONTHLY_PRICE_USD: Record<PlanId, number> = {
 };
 
 export const PLAN_FEATURES: Record<PlanId, readonly Feature[]> = {
-  inicial: ['ai', 'leadIntake'],
+  inicial: ['ai'],
   pro: ['ai', 'leadIntake', 'calendar', 'team', 'automations', 'sms'],
 };
 

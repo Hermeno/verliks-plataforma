@@ -156,6 +156,17 @@ const __dirname = path.dirname(__filename);
 export const app = express();
 
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// Cabeçalhos básicos de segurança em todas as respostas (API e telas).
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Strict-Transport-Security': 'max-age=31536000',
+  });
+  next();
+});
 app.use(express.json({ limit: '50mb' }));
 // Twilio envia webhooks como application/x-www-form-urlencoded
 app.use('/api/sms', express.urlencoded({ extended: false, limit: '200kb' }));
@@ -233,6 +244,8 @@ const requireWorkspace: typeof requireMember = (req, res, next) =>
   );
 const ai = requireFeature('ai');
 const automations = requireFeature('automations');
+const calendar = requireFeature('calendar');
+const leadIntake = requireFeature('leadIntake');
 
 app.get('/api/me', requireUser, getMe);
 app.post('/api/workspaces', requireUser, createWorkspace);
@@ -2874,13 +2887,13 @@ app.post('/api/sms/send', requireWorkspace, automations, async (req: Authenticat
 
 // Leads do formulário instantâneo do Facebook: o app busca na Meta quando está
 // aberto (sem webhook, então o endereço do app pode mudar sem problema).
-app.get('/api/facebook-leads/status', requireWorkspace, automations, (_req, res) => {
+app.get('/api/facebook-leads/status', requireWorkspace, leadIntake, (_req, res) => {
   const cfg = getMetaConfig();
   return res.json({ configured: cfg.configured, missing: cfg.missing, hasPageId: Boolean(cfg.pageId) });
 });
 
 // Os leads do site da empresa entram na mesma lista: um CRM só.
-app.get('/api/facebook-leads', requireWorkspace, automations, async (req, res) => {
+app.get('/api/facebook-leads', requireWorkspace, leadIntake, async (req, res) => {
   const cfg = getMetaConfig();
   const force = req.query.refresh === '1';
   const days = Number(req.query.days) || undefined;
@@ -4393,7 +4406,7 @@ app.post('/api/meta-crm/test', requireWorkspace, requireOwner, automations, asyn
 // ==========================================================
 // Agenda do Google sempre conectada (refresh token só no servidor)
 // ==========================================================
-app.get('/api/calendar/status', requireWorkspace, async (_req, res) => {
+app.get('/api/calendar/status', requireWorkspace, calendar, async (_req, res) => {
   try {
     const status = await getCalendarConnectionStatus(currentWorkspace().id);
     return res.json({ ...status, clientId: status.configured ? getCalendarOAuthClientId() : '' });
@@ -4403,7 +4416,7 @@ app.get('/api/calendar/status', requireWorkspace, async (_req, res) => {
   }
 });
 
-app.post('/api/calendar/connect', requireWorkspace, requireOwner, async (req: AuthenticatedRequest, res) => {
+app.post('/api/calendar/connect', requireWorkspace, requireOwner, calendar, async (req: AuthenticatedRequest, res) => {
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   if (!code || code.length > 2048) {
     return res.status(400).json({ error: 'Código do Google ausente.' });
@@ -4510,7 +4523,7 @@ app.post('/api/gmail/disconnect', requireWorkspace, requireOwner, automations, a
   return res.json({ ok: true });
 });
 
-app.post('/api/calendar/token', requireWorkspace, async (req, res) => {
+app.post('/api/calendar/token', requireWorkspace, calendar, async (req, res) => {
   try {
     const token = await getCalendarAccessToken(currentWorkspace().id, req.body?.force === true);
     res.setHeader('Cache-Control', 'no-store');
@@ -4528,7 +4541,7 @@ app.post('/api/calendar/token', requireWorkspace, async (req, res) => {
   }
 });
 
-app.post('/api/calendar/disconnect', requireWorkspace, requireOwner, async (_req, res) => {
+app.post('/api/calendar/disconnect', requireWorkspace, requireOwner, calendar, async (_req, res) => {
   try {
     await disconnectCalendar(currentWorkspace().id);
     return res.json({ ok: true });
@@ -4541,4 +4554,14 @@ app.post('/api/calendar/disconnect', requireWorkspace, requireOwner, async (_req
 // /api desconhecida: 404 em JSON, nunca o index.html da SPA (que o start.ts põe depois disto).
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada.', code: 'not_found' });
+});
+
+// JSON malformado, envio grande demais ou exceção solta: sempre {error, code}, nunca a página HTML do Express.
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(err);
+  const type = (err as { type?: unknown } | null)?.type;
+  if (type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON inválido.', code: 'invalid_json' });
+  if (type === 'entity.too.large') return res.status(413).json({ error: 'Envio grande demais.', code: 'too_large' });
+  console.error('Erro não tratado:', getErrorMessage(err));
+  res.status(500).json({ error: 'Erro interno.', code: 'internal' });
 });

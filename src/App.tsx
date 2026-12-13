@@ -528,7 +528,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
     });
   };
   // Leads do formulário instantâneo do Facebook (busca na Meta a cada 2 min).
-  const facebookLeads = useFacebookLeads(hasAutomations);
+  const facebookLeads = useFacebookLeads(has('leadIntake'));
   const leadResponses = useLeadResponses(hasAutomations);
   const [openFacebookLeadId, setOpenFacebookLeadId] = useState<string | null>(null);
   // Orçamento enviado da calculadora para a aba Conversas SMS (texto pronto, sem enviar).
@@ -1881,6 +1881,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
       label: 'Leads novos',
       mobileLabel: 'Novos',
       icon: Inbox,
+      requires: 'leadIntake',
       badgeCount: facebookLeads.pending.length,
       onSelect: () => runWithSettingsGuard(() => setActiveTab('leadsNovos')),
     },
@@ -2518,7 +2519,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
                   <Inbox className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" aria-hidden="true" />
                   <span>
                     {facebookLeads.error ||
-                      (facebookLeads.configured === null && hasAutomations
+                      (facebookLeads.configured === null && has('leadIntake')
                         ? 'Carregando os leads...'
                         : 'Os leads do Facebook e do site ainda não estão conectados.')}
                   </span>

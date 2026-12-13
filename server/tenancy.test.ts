@@ -266,6 +266,10 @@ test('recurso fora do plano, 402 plan_required; o plano é lido a cada pedido', 
   const sms = await call(base, 'GET', '/api/sms/status', { user: ownerA, ws: wsA });
   assert.equal(sms.status, 402);
   assert.deepEqual([sms.json.code, sms.json.feature], ['plan_required', 'automations']);
+  const agenda = await call(base, 'GET', '/api/calendar/status', { user: ownerA, ws: wsA });
+  assert.deepEqual([agenda.status, agenda.json.code, agenda.json.feature], [402, 'plan_required', 'calendar']);
+  const leads = await call(base, 'GET', '/api/facebook-leads', { user: ownerA, ws: wsA });
+  assert.deepEqual([leads.status, leads.json.code, leads.json.feature], [402, 'plan_required', 'leadIntake']);
 
   await db.doc(`workspaces/${wsA}`).update({ planStatus: 'canceled' });
   try {
@@ -277,6 +281,15 @@ test('recurso fora do plano, 402 plan_required; o plano é lido a cada pedido', 
   } finally {
     await db.doc(`workspaces/${wsA}`).update({ planStatus: 'trialing' });
   }
+});
+
+test('JSON malformado, 400 em JSON; cabeçalhos de segurança e sem X-Powered-By', async () => {
+  const r = await fetch(base + '/api/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"mal' });
+  assert.equal(r.status, 400);
+  assert.deepEqual(await r.json(), { error: 'JSON inválido.', code: 'invalid_json' });
+  assert.equal(r.headers.get('x-powered-by'), null);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN');
 });
 
 test('integrações do ambiente ficam só com a empresa nº 1, mesmo no Pro', async () => {
