@@ -1,6 +1,7 @@
 // Empresa ativa neste navegador: os caminhos do Firestore e as chaves do
 // localStorage saem daqui, para os dados de uma empresa nunca caírem em outra.
 import type { Feature, PlanId, PlanStatus } from '../../shared/plans';
+import type { SenderNames } from '../../shared/brand';
 
 /** Resposta de GET /api/me (e de POST /api/workspaces) quando a conta já tem empresa. */
 export interface WorkspaceMe {
@@ -21,13 +22,28 @@ export interface WorkspaceMe {
 export const OWNER_ONLY_NOTE = 'Só a dona da empresa muda as configurações.';
 
 let activeId: string | null = null;
+let activeNames: SenderNames | null = null;
 
 /** Troca a empresa ativa (null ao sair). O id vem do servidor; ':' ou '/' quebrariam prefixos e caminhos. */
 export function setActiveWorkspace(id: string | null): void {
   if (id !== null && !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
     throw new Error('Id de empresa inválido.');
   }
+  if (id !== activeId) activeNames = null;
   activeId = id;
+}
+
+/** Quem assina e o nome da empresa ativa (settings/profile, ao vivo no WorkspaceApp). */
+export function setActiveSenderNames(names: SenderNames): void {
+  if (activeId) activeNames = { senderName: names.senderName.trim(), businessName: names.businessName.trim() };
+}
+
+/** Nomes para os textos das clientes; lança erro sem eles, para nenhum texto sair com o nome de outra empresa ou vazio. */
+export function activeSenderNames(): SenderNames {
+  if (!activeNames?.senderName || !activeNames.businessName) {
+    throw new Error('Cadastre o nome da empresa e quem assina as mensagens.');
+  }
+  return activeNames;
 }
 
 /** Id da empresa ativa; lança erro sem empresa, para nada ser lido ou gravado no lugar errado. */

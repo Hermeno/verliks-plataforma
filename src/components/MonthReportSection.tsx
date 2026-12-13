@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, FileSpreadsheet, FileText, Prin
 import { FinanceJob, formatDollars } from '../utils/financeJobs';
 import type { HelperPayment } from '../utils/helperPayments';
 import type { CashEntry } from '../utils/cashEntries';
+import { activeSenderNames } from '../utils/workspace';
 import {
   buildMonthReport,
   monthKeyOf,
@@ -61,7 +62,7 @@ export function MonthReportSection({ jobs, helperPayments, entries, todayKey }: 
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(monthReportText(r));
+      await navigator.clipboard.writeText(monthReportText(r, activeSenderNames().businessName));
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
@@ -161,7 +162,7 @@ export function MonthReportSection({ jobs, helperPayments, entries, todayKey }: 
           <button
             type="button"
             disabled={empty}
-            onClick={() => setPrintBlocked(!printHtml(monthReportHtml(r)))}
+            onClick={() => setPrintBlocked(!printHtml(monthReportHtml(r, activeSenderNames().businessName)))}
             className="h-11 px-3 rounded-lg bg-[#0B6273] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#09505e] disabled:opacity-40"
           >
             <Printer className="w-4 h-4" /> Imprimir / PDF

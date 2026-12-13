@@ -1,4 +1,5 @@
 import type { Feature } from '../../shared/plans';
+import { PLATFORM_NAME } from '../../shared/brand';
 import { auth, getCurrentFirebaseIdToken } from './firebaseClient';
 import { peekActiveWorkspaceId } from './workspace';
 
@@ -20,7 +21,7 @@ export async function apiFetch(
 ): Promise<Response> {
   const buildHeaders = async (tokenOverride?: string | null) => {
     const headers = new Headers(init.headers);
-    headers.set('X-Requested-With', 'DanyCleanPro');
+    headers.set('X-Requested-With', PLATFORM_NAME);
     const workspaceId = peekActiveWorkspaceId();
     if (workspaceId) headers.set('X-Workspace-Id', workspaceId);
     if (!headers.has('Authorization')) {

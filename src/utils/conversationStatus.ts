@@ -303,7 +303,7 @@ function messengerStatus(
 ): LeadConversationStatus | null {
   const base = { channel: 'messenger' as const, phone: null, psid: thread.psid };
   const closed = isTerminalStage(lead.stage);
-  // A resposta automática do Facebook (sem texto) não é mensagem da Dany.
+  // A resposta automática do Facebook (sem texto) não é mensagem da empresa.
   const lastOut = lastOf(thread.messages.filter((m) => m.direction === 'out' && !m.auto));
   const lastIn = lastOf(thread.messages.filter((m) => m.direction === 'in'));
   if (!lastOut && !lastIn) return null;
@@ -363,7 +363,7 @@ export function getLeadConversationStatus(
     chosen = sms || msg;
   }
 
-  // A Dany às vezes manda do celular dela: se o lead foi marcado como enviado
+  // A dona às vezes manda do celular dela: se o lead foi marcado como enviado
   // bem depois do último registro do app, o estado do app ficou velho.
   const markedOut = lead.lastOutboundAt ? new Date(lead.lastOutboundAt).getTime() : 0;
   const channelNewest = Math.max(

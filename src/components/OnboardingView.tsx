@@ -45,15 +45,9 @@ const LABEL_CLASS = 'block text-sm font-medium text-slate-700';
 const INPUT_CLASS =
   'w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B6273]/25 focus:border-[#0B6273]';
 
-/** Tabela inicial: a de hoje sem os dados da Dany. Os padrões neutros completos vêm numa tarefa seguinte. */
+/** Tabela inicial: a neutra, com a base de atendimento no estado (e ZIP) da empresa. */
 function startingPricing(state: string, zip: string): PricingConfig {
-  return {
-    ...DEFAULT_PRICING_CONFIG,
-    companyFacts: '',
-    servedCities: [],
-    cityFixedDays: [],
-    serviceBaseLocation: zip ? `${state} ${zip}` : state,
-  };
+  return { ...DEFAULT_PRICING_CONFIG, serviceBaseLocation: zip ? `${state} ${zip}` : state };
 }
 
 interface OnboardingViewProps {

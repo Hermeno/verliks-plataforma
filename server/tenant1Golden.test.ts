@@ -13,6 +13,8 @@ import { sanitizeCompanyFactsForPrompt } from './companyFacts.ts';
 import type { FacebookLeadAnswer, FacebookLeadDto } from './facebookLeads.ts';
 
 const dany = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../scripts/tenant1/defaults.json'), 'utf8'));
+// Quem assina e o nome da empresa nº 1, passados como qualquer empresa (o código não tem mais padrão com eles).
+const DANY_NAMES = { senderName: 'Dany', businessName: 'Dany Clean Pro' };
 const expectedFile = path.join(import.meta.dirname, 'fixtures/tenant1/expected.json');
 const update = process.env.UPDATE_GOLDEN === '1';
 const expected = update ? {} : JSON.parse(fs.readFileSync(expectedFile, 'utf8'));
@@ -101,7 +103,7 @@ for (const c of CASES) {
     const now = c.now ?? NOW;
     // O pacote também lê new Date() (dias propostos); em produção ele é igual ao now.
     t.mock.timers.enable({ apis: ['Date'], now });
-    const r = buildServerFirstOffers({ leads: [lead(c.lead)], config: dany.pricingConfig, promotions: dany.promotions, calendarEvents: c.calendar ?? null, now });
+    const r = buildServerFirstOffers({ leads: [lead(c.lead)], config: dany.pricingConfig, promotions: dany.promotions, calendarEvents: c.calendar ?? null, now, names: DANY_NAMES });
     assert.equal(r.offers.length, 1);
     golden(`1ª mensagem: ${c.name}`, r);
   });
@@ -116,7 +118,7 @@ const HUMANIZE: Array<[string, boolean]> = [
 ];
 
 test('humanizeClientText: limpeza final do texto da Dany', () => {
-  golden('humanizeClientText', HUMANIZE.map(([text, pt]) => ({ text, pt, out: humanizeClientText(text, pt) })));
+  golden('humanizeClientText', HUMANIZE.map(([text, pt]) => ({ text, pt, out: humanizeClientText(text, pt, DANY_NAMES) })));
 });
 
 test('fatos da empresa: a configuração da Dany passa pelo sanitizador do servidor sem mudar', () => {

@@ -31,7 +31,7 @@ import {
 } from './server/facebookMessenger.ts';
 import { clearSiteLeadsCache, loadSiteLeads } from './server/siteLeads.ts';
 import {
-  SALES_PLAYBOOK_PROMPT,
+  salesPlaybookPrompt,
   HUMAN_STYLE_RETRY_NOTE,
   findHumanStyleIssues,
   humanizeClientText,
@@ -66,7 +66,7 @@ import { runAutopilotTick, type AutopilotDeps, type DraftResult } from './server
 import { applyFirstOffers, sanitizeFirstOffers, withOptOutNotice } from './server/autopilotFirst.ts';
 import { prepareServerFirstMessages } from './server/firstQuoteServer.ts';
 import { buildServerFirstOffers, upgradeServerConfig } from './server/generated/firstQuote.js';
-import { buildEmailFromSms, emailFooterProblem, FIRST_EMAIL_SUBJECT } from './server/emailRules.ts';
+import { buildEmailFromSms, emailFooterProblem, firstEmailSubject } from './server/emailRules.ts';
 import { getVapiStatus, placeVapiCall, removeVapiKey, saveVapiKey } from './server/vapiCaller.ts';
 import {
   connectGmailWithCode,
@@ -146,6 +146,7 @@ import {
   type TenantRequest as AuthenticatedRequest,
 } from './server/tenancy.ts';
 import { currentWorkspace, perWorkspace, privateDoc, runInWorkspace } from './server/workspaceContext.ts';
+import { escapeRegExp, misspelledSenderName, type SenderNames } from './shared/brand.ts';
 
 dotenv.config();
 
@@ -256,9 +257,45 @@ const workspaceCtx = perWorkspace((wid) => ({
   leadNames: new Map<string, string>(),
   leadRound: null as Promise<void> | null,
   lastTestLeadAlertAt: 0,
+  profile: null as { at: number; value: CompanyProfile } | null,
 }));
 /** Estado da empresa do pedido (lança erro fora do contexto de uma empresa). */
 const ws = () => workspaceCtx(currentWorkspace().id);
+
+/** settings/profile da empresa: quem assina, nome da empresa, estado, ZIP e fuso. */
+interface CompanyProfile extends SenderNames {
+  state: string;
+  zip: string;
+  timezone: string;
+}
+
+/** Perfil da empresa do contexto (1 minuto na memória). Sem documento ou com erro de leitura: campos vazios. */
+async function loadCompanyProfile(): Promise<CompanyProfile> {
+  const state = ws();
+  if (state.profile && Date.now() - state.profile.at < 60_000) return state.profile.value;
+  let value: CompanyProfile = state.profile?.value ?? { senderName: '', businessName: '', state: '', zip: '', timezone: '' };
+  const db = getDb();
+  if (db) {
+    try {
+      const data = (await db.collection('workspaces').doc(currentWorkspace().id).collection('settings').doc('profile').get()).data() || {};
+      const text = (key: string) => (typeof data[key] === 'string' ? data[key].trim() : '');
+      value = { senderName: text('senderName'), businessName: text('businessName'), state: text('state'), zip: text('zip'), timezone: text('timezone') };
+    } catch (err) {
+      console.warn('Perfil da empresa: não li settings/profile:', getErrorMessage(err));
+    }
+  }
+  state.profile = { at: Date.now(), value };
+  return value;
+}
+
+/** Perfil com os nomes de quem assina: sem eles nenhum texto sai para a cliente (falha fechado). */
+async function companyProfile(): Promise<CompanyProfile> {
+  const profile = await loadCompanyProfile();
+  if (!profile.senderName || !profile.businessName) {
+    throw new Error('Cadastre o nome da empresa e quem assina as mensagens antes de usar este recurso.');
+  }
+  return profile;
+}
 
 interface PhotoPayload {
   mimeType: string;
@@ -579,7 +616,7 @@ interface NegotiationMessageRequestBody {
   verifiedSlotsEn?: string[];
   verifiedSlotsPt?: string[];
   companyFacts?: string;
-  /** Recados para o Claude: dias bloqueados/liberados e recado do Wagner/Dany. */
+  /** Recados para o Claude: dias bloqueados/liberados e recado dos donos. */
   ownerOrders?: string;
   previousOutboundMessages?: string[];
   /** Data em que o lead chegou (ISO). Decide se a promoção ativa vale para o lead. */
@@ -594,25 +631,28 @@ interface NegotiationMessageRequestBody {
   } | null;
 }
 
-const OBJECTION_PROMPTS: Record<string, string> = {
-  caro: 'Objeção "Está caro": NÃO baixe o preço de cara; valorize o serviço de limpeza recorrente e que o pagamento é só no dia, depois da limpeza. Só mencione extra de valor ou preço novo se houver CONCESSÃO autorizada abaixo.',
+function objectionPrompt(key: string, { businessName }: SenderNames): string {
+  const prompts: Record<string, string> = {
+  caro: 'Objeção "Está caro": NÃO baixe o preço de cara; valorize o serviço de limpeza recorrente e, se estiver nos FATOS DA EMPRESA, quando a cliente paga. Só mencione extra de valor ou preço novo se houver CONCESSÃO autorizada abaixo.',
   marido_esposa:
     'Objeção "Vou falar com meu marido/esposa": dê uma frase direta facilitando ela mostrar ao cônjuge e conduza para o agendamento.',
   comparando_precos:
-    'Objeção "Estou comparando preços": destaque em 1 frase o cuidado nos detalhes e que o pagamento é no dia, depois da limpeza.',
+    'Objeção "Estou comparando preços": destaque em 1 frase o cuidado nos detalhes e, se estiver nos FATOS DA EMPRESA, quando a cliente paga.',
   eu_te_aviso:
     'Objeção "Eu te aviso": responda com gentileza deixando a porta aberta para o plano recorrente.',
   tem_avaliacoes:
-    'Objeção "Tem avaliações?": confirme que vai enviar prints reais de clientes locais logo em seguida e lembre que o pagamento é só depois da limpeza.',
+    'Objeção "Tem avaliações?": confirme que vai enviar prints reais de clientes locais logo em seguida e, se estiver nos FATOS DA EMPRESA, lembre quando a cliente paga.',
   quanto_por_hora:
     'Objeção "Quanto por hora?": não passe valor por hora avulsa; ofereça o Pacote de 2 Horas com preço fixo informado abaixo, onde a cliente escolhe as prioridades.',
   ja_tenho_alguem:
     'Objeção "Já tenho alguém": agradeça com simpatia e deixe-se à disposição como opção reserva quando precisar.',
   procurando_emprego:
-    'Contato "Estou procurando emprego": resposta educada agradecendo o contato e avisando que salvou o nome e telefone para futuras oportunidades na equipe, assinada como Dany Clean Pro (sem oferecer datas de limpeza).',
+    `Contato "Estou procurando emprego": resposta educada agradecendo o contato e avisando que salvou o nome e telefone para futuras oportunidades na equipe, assinada como ${businessName} (sem oferecer datas de limpeza).`,
   fora_da_area:
-    'Contato "Fora da minha área": encerre com educação explicando que atualmente atende apenas cidades próximas, agradecendo pelo interesse, assinada como Dany Clean Pro (sem oferecer datas de limpeza).',
-};
+    `Contato "Fora da minha área": encerre com educação explicando que atualmente atende apenas cidades próximas, agradecendo pelo interesse, assinada como ${businessName} (sem oferecer datas de limpeza).`,
+  };
+  return prompts[key] || '';
+}
 
 function buildFollowUpStepPrompt(
   stepKey: string,
@@ -635,8 +675,10 @@ function buildFollowUpStepPrompt(
 
 function buildProhibitedCopyRules(
   calendarVerified: boolean,
-  verifiedSlotsLabelEn: string
+  verifiedSlotsLabelEn: string,
+  { senderName }: SenderNames
 ): string[] {
+  const misspelled = misspelledSenderName(senderName);
   const availabilityRule = calendarVerified
     ? `AGENDA CONECTADA E VERIFICADA COM DATA+HORA: ofereça apenas os horários livres verificados (${verifiedSlotsLabelEn}) em primeira pessoa ("I have an opening on ...") e feche com "Which works better for you?". NUNCA escreva "We have openings".`
     : 'AGENDA NÃO VERIFICADA / DESCONECTADA / SEM HORÁRIO CONFIRMADO: PROIBIDO afirmar vaga ou horário disponível ("I have an opening", "I\'m available on", "Tenho horário disponível", "vaga disponível", "We have openings"). Pergunte a preferência de dia e horário da cliente e diga que você vai confirmar a disponibilidade (ex.: "What day and time do you prefer so I can confirm availability?").';
@@ -652,11 +694,13 @@ function buildProhibitedCopyRules(
     'PROIBIDO usar frases robóticas como: "I hope this finds you well", "certainly", "I\'d be delighted", "please don\'t hesitate".',
     'PROIBIDO escrever: licensed, insured, bonded, background-checked, "always in uniform", número de avaliações (ex: "50 reviews"), anos de experiência, "up to", "até X%".',
     'PROIBIDO escrever "deep clean" ou "deep cleaning": para a primeira limpeza escreva "first cleaning". PROIBIDO dar preço fechado de limpeza pesada sem fotos ou visita.',
-    'O nome é sempre "Dany", com Y. PROIBIDO escrever "Dani".',
+    misspelled
+      ? `O nome é sempre "${senderName}", com ${senderName.slice(-1).toUpperCase()}. PROIBIDO escrever "${misspelled}".`
+      : `O nome é sempre "${senderName}", escrito exatamente assim.`,
     'PROIBIDO prometer retornar gratuitamente / sem cobrar em até 24 horas (ex.: "within 24 hours, I\'ll come back to fix it at no extra charge", "voltamos para corrigir sem custo") e PROIBIDO inventar garantias, re-limpezas gratuitas, concessões ou compromissos fora de FATOS DA EMPRESA.',
     'PROIBIDO escrever "biweekly" — sempre escreva "every other week".',
     'Sempre use primeira pessoa ("I", "my"), NUNCA escreva "We have openings".',
-    'PROIBIDO prometer que a Dany limpa pessoalmente ("I clean your home myself", "I clean every home myself", "personally clean"). Se falar de quem limpa, escreva "my team, trained by me".',
+    `PROIBIDO prometer que a ${senderName} limpa pessoalmente ("I clean your home myself", "I clean every home myself", "personally clean"). Se falar de quem limpa, escreva "my team, trained by me".`,
     'PROIBIDO prometer a mesma pessoa ou mesma equipe em toda visita ("same person every visit", "same cleaner", "same team"). Fale do mesmo padrão em toda limpeza ("the same standard every cleaning").',
     'PROIBIDO oferecer chamada de vídeo (video call / FaceTime / Zoom).',
     'NÃO repita frases de efeito nem o mesmo argumento de valor já usado em mensagens anteriores do mesmo lead.',
@@ -678,7 +722,7 @@ function buildValueArgumentsInstruction(
     'ARGUMENTOS DE VALOR PERMITIDOS (escolha EXATAMENTE UM por mensagem, que seja diferente dos já usados no histórico acima):',
     '1) O que a limpeza regular inclui (ex.: dusting, floors, bathrooms, and kitchen surfaces, em texto corrido).',
     cityOption,
-    '3) Mais de 2.000 limpezas em Connecticut (ex.: we\'ve completed over 2,000 cleanings in Connecticut).',
+    '3) Uma prova numérica que esteja nos FATOS DA EMPRESA (ex.: quantas limpezas a empresa já fez). Se não houver nenhuma lá, esta opção está INDISPONÍVEL.',
   ].join('\n');
 }
 
@@ -731,7 +775,7 @@ function matchesUnverifiedAvailability(text: string): boolean {
   return UNVERIFIED_AVAILABILITY_PATTERNS.some((rx) => rx.test(text));
 }
 
-/** Recados do Wagner/Dany (dias "Não pode"/"Pode" e recado escrito). */
+/** Recados dos donos (dias "Não pode"/"Pode" e recado escrito). */
 function sanitizeOwnerOrders(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw
@@ -747,7 +791,7 @@ function buildOwnerOrdersPromptBlock(orders: string): string[] {
   if (!orders) return [];
   return [
     '',
-    'ORDENS DO WAGNER E DA DANI (OS DONOS — OBEDEÇA SEMPRE; VALEM MAIS QUE QUALQUER SUGESTÃO DE DIA ACIMA OU ABAIXO):',
+    'ORDENS DOS DONOS DA EMPRESA (OBEDEÇA SEMPRE; VALEM MAIS QUE QUALQUER SUGESTÃO DE DIA ACIMA OU ABAIXO):',
     orders,
     '- Se a cliente pedir um dia bloqueado, diga com educação que esse dia não está disponível e ofereça outro. Nunca confirme agendamento sozinho.',
   ];
@@ -1064,6 +1108,7 @@ function resolvePricingContextForPrompt(body: NegotiationMessageRequestBody) {
 async function negotiationMessageHandler(req: Request, res: Response) {
   try {
     const body = (req.body || {}) as NegotiationMessageRequestBody;
+    const profile = await companyProfile();
     const clientName = typeof body.clientName === 'string' ? body.clientName.trim().slice(0, 120) : '';
     const firstName = clientName.split(/\s+/)[0] || '';
     const city = typeof body.city === 'string' ? body.city.trim().slice(0, 80) : '';
@@ -1131,17 +1176,18 @@ async function negotiationMessageHandler(req: Request, res: Response) {
 
     const prohibitedRules = buildProhibitedCopyRules(
       calendarVerified,
-      verifiedSlotsLabelEn
+      verifiedSlotsLabelEn,
+      profile
     );
 
     const promptText = [
-      'Gere uma mensagem de WhatsApp/SMS para a Dany Clean Pro (CT, EUA) e sua tradução para português.',
+      `Gere uma mensagem de WhatsApp/SMS para a ${profile.businessName}${profile.state ? ` (${profile.state}, EUA)` : ''} e sua tradução para português.`,
       '',
       'FATOS DA EMPRESA (ÚNICA FONTE VERDADEIRA — PROIBIDO INVENTAR QUALQUER SERVIÇO, NÚMERO OU POLÍTICA FORA DAQUI):',
       companyFacts,
       ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
       '',
-      ...SALES_PLAYBOOK_PROMPT,
+      ...salesPlaybookPrompt(profile),
       '',
       'DADOS DO LEAD (JÁ SABEMOS — NUNCA PERGUNTE DE NOVO):',
       `- Nome: ${firstName || 'não informado'} (nome completo: ${clientName || 'não informado'})`,
@@ -1156,7 +1202,7 @@ async function negotiationMessageHandler(req: Request, res: Response) {
       '',
       `CONTEXTO DE FOLLOW-UP: ${buildFollowUpStepPrompt(stepKey, calendarVerified, verifiedSlotsLabelEn)}`,
       objKey
-        ? `ESTRATÉGIA DA OBJEÇÃO:\n${OBJECTION_PROMPTS[objKey] || ''}`
+        ? `ESTRATÉGIA DA OBJEÇÃO:\n${objectionPrompt(objKey, profile)}`
         : 'Sem objeção selecionada: foque no contexto de follow-up da etapa.',
       '',
       valueArgumentsBlock,
@@ -1197,7 +1243,7 @@ async function negotiationMessageHandler(req: Request, res: Response) {
       portuguese?: string;
     }>({
       system:
-        'Você escreve mensagens comerciais curtas e naturais em inglês americano para a Dany Clean Pro, com tradução fiel em português brasileiro. Só afirme fatos que constam em FATOS DA EMPRESA. Nunca prometa retorno gratuito em 24h nem garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Responda apenas JSON válido até 60 palavras.',
+        `Você escreve mensagens comerciais curtas e naturais em inglês americano para a ${profile.businessName}, com tradução fiel em português brasileiro. Só afirme fatos que constam em FATOS DA EMPRESA. Nunca prometa retorno gratuito em 24h nem garantias. Só afirme vaga ou horário disponível se a agenda estiver verificada; caso contrário pergunte a preferência e diga que vai confirmar disponibilidade. Responda apenas JSON válido até 60 palavras.`,
       content: promptText + extra,
       effort: 'medium',
       maxTokens: 8000,
@@ -1220,11 +1266,11 @@ async function negotiationMessageHandler(req: Request, res: Response) {
     });
     let parsed = await askNegotiation('');
     // Texto humano: se parecer robô, pede ao Claude para refazer uma vez.
-    const negotiationStyleIssues = findHumanStyleIssues(parsed.english ?? '');
+    const negotiationStyleIssues = findHumanStyleIssues(parsed.english ?? '', profile);
     if (negotiationStyleIssues.length > 0) {
       try {
         const retry = await askNegotiation(`\n\n${HUMAN_STYLE_RETRY_NOTE} ${negotiationStyleIssues.join('; ')}.`);
-        if (retry.english && findHumanStyleIssues(retry.english).length < negotiationStyleIssues.length) {
+        if (retry.english && findHumanStyleIssues(retry.english, profile).length < negotiationStyleIssues.length) {
           parsed = retry;
         }
       } catch (retryErr) {
@@ -1259,8 +1305,8 @@ async function negotiationMessageHandler(req: Request, res: Response) {
       const greetingEn = firstName ? `Hi ${firstName},` : 'Hi there,';
       const greetingPt = firstName ? `Oi ${firstName},` : 'Oi,';
       if (isNonClientClosure) {
-        finalEnglish = `${greetingEn} thank you for reaching out to Dany Clean Pro.`;
-        finalPortuguese = `${greetingPt} obrigado por entrar em contato com a Dany Clean Pro.`;
+        finalEnglish = `${greetingEn} thank you for reaching out to ${profile.businessName}.`;
+        finalPortuguese = `${greetingPt} obrigado por entrar em contato com a ${profile.businessName}.`;
       } else if (calendarVerified) {
         finalEnglish = `${greetingEn} just checking in on your cleaning quote${
           city ? ` in ${city}` : ''
@@ -1295,8 +1341,8 @@ async function negotiationMessageHandler(req: Request, res: Response) {
     );
 
     return res.json({
-      english: humanizeClientText(finalEnglish, false),
-      portuguese: humanizeClientText(finalPortuguese, true),
+      english: humanizeClientText(finalEnglish, false, profile),
+      portuguese: humanizeClientText(finalPortuguese, true, profile),
     });
   } catch (err) {
     console.error('Erro ao gerar mensagem de negociação:', err);
@@ -1342,6 +1388,8 @@ async function copilotReplyHandler(req: Request, res: Response) {
         error: 'Cole a mensagem da cliente antes de pedir ajuda ao Copiloto.',
       });
     }
+    const profile = await companyProfile();
+    const owner = profile.senderName;
 
     const clientName = typeof body.clientName === 'string' ? body.clientName.trim().slice(0, 120) : '';
     const firstName = clientName.split(/\s+/)[0] || '';
@@ -1372,7 +1420,7 @@ async function copilotReplyHandler(req: Request, res: Response) {
           isRecurring: false,
           recurringStatus: 'not_applicable' as const,
           priceSummaryText:
-            '- Preço: AINDA NÃO EXISTE ORÇAMENTO para este número (contato novo, sem lead na calculadora). PROIBIDO citar qualquer valor em dólar. Se a cliente pedir preço, peça de forma simples o que falta para orçar (quartos, banheiros e cidade ou ZIP) e diga que a Dany manda o valor exato.',
+            `- Preço: AINDA NÃO EXISTE ORÇAMENTO para este número (contato novo, sem lead na calculadora). PROIBIDO citar qualquer valor em dólar. Se a cliente pedir preço, peça de forma simples o que falta para orçar (quartos, banheiros e cidade ou ZIP) e diga que a ${owner} manda o valor exato.`,
         }
       : pricingCtxRaw;
 
@@ -1400,7 +1448,7 @@ async function copilotReplyHandler(req: Request, res: Response) {
         transcriptLines.push(`${turnLabel} - Cliente: ${turn.clientMessageEn.trim()}`);
       }
       if (turn.sentReplyEn && turn.sentReplyEn.trim()) {
-        transcriptLines.push(`${turnLabel} - Dany (Dany Clean Pro): ${turn.sentReplyEn.trim()}`);
+        transcriptLines.push(`${turnLabel} - ${owner} (${profile.businessName}): ${turn.sentReplyEn.trim()}`);
       }
     });
 
@@ -1466,17 +1514,18 @@ async function copilotReplyHandler(req: Request, res: Response) {
 
     const prohibitedRules = buildProhibitedCopyRules(
       calendarVerified,
-      verifiedSlotsLabelEn
+      verifiedSlotsLabelEn,
+      profile
     );
 
     const promptText = [
-      'Você é o Copiloto comercial da Dany Clean Pro (Connecticut, EUA). Siga EXATAMENTE os Fatos da Empresa e a estrutura obrigatória a/b/c.',
+      `Você é o Copiloto comercial da ${profile.businessName}${profile.state ? ` (${profile.state}, EUA)` : ''}. Siga EXATAMENTE os Fatos da Empresa e a estrutura obrigatória a/b/c.`,
       '',
       'FATOS DA EMPRESA (ÚNICA FONTE VERDADEIRA — A IA SÓ PODE AFIRMAR O QUE ESTÁ AQUI; NUNCA INVENTE SERVIÇO, NÚMERO OU POLÍTICA):',
       companyFacts,
       ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
       '',
-      ...SALES_PLAYBOOK_PROMPT,
+      ...salesPlaybookPrompt(profile),
       '',
       transcriptLines.length > 0
         ? `HISTÓRICO CRONOLÓGICO DA CONVERSA ATÉ AGORA:\n${transcriptLines.join('\n')}`
@@ -1504,20 +1553,20 @@ async function copilotReplyHandler(req: Request, res: Response) {
         ? `\nMENSAGENS JÁ ENVIADAS ANTERIORMENTE (verifique qual argumento de valor já foi usado e NÃO repita argumento nem frase):\n${prevMsgs.map((m, i) => `${i + 1}) ${m}`).join('\n')}`
         : '',
       '',
-      'REGRA CRÍTICA DE VERACIDADE ("Confirmar com a Dany"):',
+      `REGRA CRÍTICA DE VERACIDADE ("Confirmar com a ${owner}"):`,
       '- Antes de gerar qualquer resposta, verifique se TUDO o que a cliente perguntou pode ser respondido usando apenas os FATOS DA EMPRESA e os DADOS/PREÇOS DO LEAD acima.',
       '- Se a cliente perguntou sobre QUALQUER coisa que NÃO está em FATOS DA EMPRESA nem nos dados do lead (ex.: serviço não listado como lavagem de carpete/sofá, pressão externa, calhas, limpeza industrial comercial especial, marcas específicas de produtos, certificado de seguro, garantia de horário exato de chegada, garantia de satisfação ou retorno gratuito/sem custo em até 24h, orçamento de organização/pós-obra sem valor definido, etc.), NÃO INVENTE!',
       pricingCtx.isRecurring && pricingCtx.recurringStatus === 'needs_confirmation'
         ? '- ATENÇÃO ESPECIAL DE PREÇO RECORRENTE: Este lead é antigo e NÃO tem preço recorrente confiável calculado. Se a cliente perguntar quanto custa a visita recorrente (weekly / every other week / monthly / regular price), NÃO use o preço inicial ($' +
           pricingCtx.finalPrimary +
-          ') como recorrente e NÃO invente valor — defina needsDaniConfirmation = true e explique em confirmWithDaniReasonPt que o valor recorrente por visita precisa ser confirmado com a Dany.'
+          `) como recorrente e NÃO invente valor — defina needsDaniConfirmation = true e explique em confirmWithDaniReasonPt que o valor recorrente por visita precisa ser confirmado com a ${owner}.`
         : '',
-      '- Nesse caso, defina needsDaniConfirmation = true, explique em confirmWithDaniReasonPt o que precisa confirmar com a Dany, e retorne replyEnglish = "" e replyPortuguese = "" (vazio).',
-      '- Atenção: se ela perguntar "What services do you offer?" ou "Do you bring your own supplies?" ou sobre pets, pagamento, cancelamento ou o que a limpeza inclui, tudo isso ESTÁ em FATOS DA EMPRESA — então needsDaniConfirmation = false e responda normalmente! Se perguntar sobre garantia ou retorno sem custo em até 24h, isso NÃO está em FATOS DA EMPRESA — defina needsDaniConfirmation = true e NÃO prometa voltar sem cobrar.',
+      `- Nesse caso, defina needsDaniConfirmation = true, explique em confirmWithDaniReasonPt o que precisa confirmar com a ${owner}, e retorne replyEnglish = "" e replyPortuguese = "" (vazio).`,
+      '- Atenção: se ela perguntar "What services do you offer?" ou "Do you bring your own supplies?" ou sobre pets, pagamento, cancelamento ou o que a limpeza inclui e a resposta ESTIVER em FATOS DA EMPRESA, então needsDaniConfirmation = false e responda normalmente! Se perguntar sobre garantia ou retorno sem custo em até 24h, isso NÃO está em FATOS DA EMPRESA — defina needsDaniConfirmation = true e NÃO prometa voltar sem cobrar.',
       '',
       'COMO RESPONDER (quando needsDaniConfirmation = false, TODA MENSAGEM NESTA ORDEM EXATA):',
       `a) Primeiro, responda à pergunta da cliente em UMA ÚNICA frase focada estritamente no serviço específico deste lead ou solicitado por ela (${body.serviceType || 'limpeza residencial recorrente'} para a casa dela). REMOVA e PROÍBA qualquer listagem de serviços ou extras não solicitados (não cite outros tipos de limpeza, Airbnb, escritório, loja, pós-obra, organização ou extras que ela não pediu).`,
-      'b) Em seguida, insira EXATAMENTE UM argumento de valor ligado a ela dentre as opções permitidas acima (o que a limpeza regular inclui, prova na cidade se disponível ou mais de 2.000 limpezas em Connecticut), SEM repetir argumento já usado com este mesmo lead e SEM prometer voltar sem cobrar ou inventar garantias.',
+      'b) Em seguida, insira EXATAMENTE UM argumento de valor ligado a ela dentre as opções permitidas acima (o que a limpeza regular inclui, prova na cidade se disponível ou uma prova numérica dos FATOS DA EMPRESA), SEM repetir argumento já usado com este mesmo lead e SEM prometer voltar sem cobrar ou inventar garantias.',
       closingInstruction,
       '',
       'REGRAS ADICIONAIS:',
@@ -1533,12 +1582,12 @@ async function copilotReplyHandler(req: Request, res: Response) {
       '',
       'INSTRUÇÕES DE SAÍDA (JSON):',
       '- needsDaniConfirmation: boolean (true SOMENTE se faltar informação nos FATOS DA EMPRESA/DADOS DO LEAD).',
-      '- confirmWithDaniReasonPt: se needsDaniConfirmation = true, explique em 1 frase curta o que confirmar com a Dany; senão "".',
+      `- confirmWithDaniReasonPt: se needsDaniConfirmation = true, explique em 1 frase curta o que confirmar com a ${owner}; senão "".`,
       '- clientMessagePt: tradução fiel da última mensagem da cliente para português brasileiro (sem travessão, asterisco, reticências ou emoji).',
       '- realIntentPt: em UMA linha direta, o que a cliente quer ou está sinalizando.',
       '- identifiedObjection: classifique em uma das 9 objeções conhecidas (caro, marido_esposa, comparando_precos, eu_te_aviso, tem_avaliacoes, quanto_por_hora, ja_tenho_alguem, procurando_emprego, fora_da_area) OU "duvida_sem_objeccao".',
       '- recommendedStrategyPt: em UMA linha prática, o argumento de valor escolhido e a estratégia.',
-      '- nextMoveHintPt: em UMA linha curta em português, orientação prática para a Dany.',
+      `- nextMoveHintPt: em UMA linha curta em português, orientação prática para a ${owner}.`,
       '- replyEnglish: se needsDaniConfirmation = true, retorne "". Caso contrário, resposta pronta em inglês americano, NO MÁXIMO 60 PALAVRAS, seguindo rigorosamente a ordem a -> b -> c e todas as regras abaixo:',
       ...prohibitedRules.map((r) => `  * ${r}`),
       '- replyPortuguese: se needsDaniConfirmation = true, retorne "". Caso contrário, tradução fiel da replyEnglish para português brasileiro.',
@@ -1607,14 +1656,14 @@ async function copilotReplyHandler(req: Request, res: Response) {
     // Texto humano: se a resposta parecer robô, pede ao Claude para refazer uma vez.
     const copilotStyleIssues = parsed.needsDaniConfirmation
       ? []
-      : findHumanStyleIssues(parsed.replyEnglish ?? '');
+      : findHumanStyleIssues(parsed.replyEnglish ?? '', profile);
     if (copilotStyleIssues.length > 0) {
       try {
         const retry = await askCopilot(`\n\n${HUMAN_STYLE_RETRY_NOTE} ${copilotStyleIssues.join('; ')}.`);
         if (
           retry.replyEnglish &&
           !retry.needsDaniConfirmation &&
-          findHumanStyleIssues(retry.replyEnglish).length < copilotStyleIssues.length
+          findHumanStyleIssues(retry.replyEnglish, profile).length < copilotStyleIssues.length
         ) {
           parsed = retry;
         }
@@ -1646,7 +1695,7 @@ async function copilotReplyHandler(req: Request, res: Response) {
         needsDaniConfirmation = true;
         confirmWithDaniReasonPt =
           confirmWithDaniReasonPt ||
-          'Este lead não tem preço por visita recorrente calculado com segurança. Confirme o valor recorrente com a Dany antes de enviar.';
+          `Este lead não tem preço por visita recorrente calculado com segurança. Confirme o valor recorrente com a ${owner} antes de enviar.`;
       }
     }
 
@@ -1695,7 +1744,7 @@ async function copilotReplyHandler(req: Request, res: Response) {
       needsDaniConfirmation = true;
       confirmWithDaniReasonPt =
         confirmWithDaniReasonPt ||
-        'A resposta envolve garantia ou retorno sem custo, que não faz parte das políticas aprovadas. Confirme diretamente com a Dany.';
+        `A resposta envolve garantia ou retorno sem custo, que não faz parte das políticas aprovadas. Confirme diretamente com a ${owner}.`;
       finalReplyEn = '';
       finalReplyPt = '';
     }
@@ -1717,8 +1766,8 @@ async function copilotReplyHandler(req: Request, res: Response) {
       identifiedObjection: detectedObj,
       recommendedStrategyPt: safeStrategyPt,
       nextMoveHintPt: safeNextMoveHintPt,
-      replyEnglish: humanizeClientText(finalReplyEn, false),
-      replyPortuguese: humanizeClientText(finalReplyPt, true),
+      replyEnglish: humanizeClientText(finalReplyEn, false, profile),
+      replyPortuguese: humanizeClientText(finalReplyPt, true, profile),
     });
   } catch (err) {
     console.error('Erro no Copiloto:', err);
@@ -1933,15 +1982,17 @@ app.post('/api/sms/first-message', requireWorkspace, automations, async (req, re
     const note = str(body.note, 600);
     const origin = str(body.origin, 64);
     const companyFacts = sanitizeCompanyFactsForPrompt(str(body.companyFacts, 8000));
+    const profile = await companyProfile();
+    const { senderName, businessName } = profile;
 
     const promptText = [
-      'Você escreve a PRIMEIRA mensagem de SMS da Dany Clean Pro (Connecticut, EUA) para um número que ainda não recebeu nada dela.',
+      `Você escreve a PRIMEIRA mensagem de SMS da ${businessName}${profile.state ? ` (${profile.state}, EUA)` : ''} para um número que ainda não recebeu nada dela.`,
       '',
       'FATOS DA EMPRESA (ÚNICA FONTE VERDADEIRA; nunca invente serviço, número ou política):',
       companyFacts,
       ...buildOwnerOrdersPromptBlock(sanitizeOwnerOrders(body.ownerOrders)),
       '',
-      ...SALES_PLAYBOOK_PROMPT,
+      ...salesPlaybookPrompt(profile),
       '',
       'DADOS QUE TEMOS:',
       `- Primeiro nome: ${firstName || 'não informado (não invente nome; comece com "Hi," ou "Hi there,")'}`,
@@ -1950,7 +2001,7 @@ app.post('/api/sms/first-message', requireWorkspace, automations, async (req, re
       `- Recado de quem usa o app sobre esta pessoa: ${note || 'nenhum'}`,
       '',
       'REGRAS DESTA PRIMEIRA MENSAGEM:',
-      '- Comece se apresentando: "Hi <nome>, this is Dany from Dany Clean Pro." (sem nome: "Hi, this is Dany from Dany Clean Pro.").',
+      `- Comece se apresentando: "Hi <nome>, this is ${senderName} from ${businessName}." (sem nome: "Hi, this is ${senderName} from ${businessName}.").`,
       '- Diga em poucas palavras por que está escrevendo, usando só o recado acima. Se não houver recado, diga que está entrando em contato sobre limpeza de casa.',
       '- PROIBIDO citar preço, valor em dólar, desconto, brinde, data ou horário disponível (ainda não existe orçamento).',
       '- Termine com UMA pergunta simples para ela responder (ex.: quantos quartos e banheiros, ou quando ela gostaria da limpeza).',
@@ -1975,10 +2026,10 @@ app.post('/api/sms/first-message', requireWorkspace, automations, async (req, re
       },
     });
 
-    const english = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyEnglish ?? '', false).text, false)
+    const english = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyEnglish ?? '', false).text, false, profile)
       .replace(/\s*reply\s+stop\s+to\s+(opt\s*out|unsubscribe|stop)\.?\s*$/i, '')
       .trim();
-    const portuguese = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyPortuguese ?? '', true).text, true);
+    const portuguese = humanizeClientText(stripUnapprovedReturnPromises(parsed.replyPortuguese ?? '', true).text, true, profile);
     if (!english || /\$\s*\d/.test(english)) {
       return res.status(502).json({
         error: 'O Claude não conseguiu escrever uma primeira mensagem segura agora. Escreva você mesmo ou tente de novo.',
@@ -2122,7 +2173,9 @@ interface MapsLeadContextBody {
 app.post('/api/maps/lead-context', requireWorkspace, ai, async (req, res) => {
   try {
     const body = (req.body || {}) as MapsLeadContextBody;
-    const baseLocation = (body.baseLocation || 'Stamford, CT 06901').trim();
+    const profile = await companyProfile();
+    // Base de atendimento das Configurações; sem ela, o estado e o ZIP do cadastro da empresa.
+    const baseLocation = (body.baseLocation || [profile.state, profile.zip].filter(Boolean).join(' ')).trim();
     const leadParts = [
       (body.leadAddress || '').trim(),
       (body.leadCity || '').trim(),
@@ -2134,14 +2187,15 @@ app.post('/api/maps/lead-context', requireWorkspace, ai, async (req, res) => {
         error: 'Informe ao menos a cidade, ZIP code ou endereço do imóvel.',
       });
     }
+    if (!baseLocation) {
+      return res.status(400).json({ error: 'Preencha a base de atendimento em Configurações.' });
+    }
 
     const leadQueryRaw = leadParts.join(', ');
-    const leadQuery = /\b(CT|Connecticut|USA|United States)\b/i.test(leadQueryRaw)
-      ? leadQueryRaw
-      : `${leadQueryRaw}, CT, USA`;
-    const baseQuery = /\b(CT|Connecticut|USA|United States)\b/i.test(baseLocation)
-      ? baseLocation
-      : `${baseLocation}, CT, USA`;
+    const regionRe = new RegExp(`\\b(${profile.state ? `${escapeRegExp(profile.state)}|` : ''}USA|United States)\\b`, 'i');
+    const withRegion = (q: string) => (regionRe.test(q) ? q : `${q}${profile.state ? `, ${profile.state}` : ''}, USA`);
+    const leadQuery = withRegion(leadQueryRaw);
+    const baseQuery = withRegion(baseLocation);
 
     const maxRadiusMiles =
       typeof body.maxRadiusMiles === 'number' &&
@@ -2210,7 +2264,7 @@ app.post('/api/maps/lead-context', requireWorkspace, ai, async (req, res) => {
     if (isClaudeConfigured()) {
       const groundingPrompt = [
         `Forneça um resumo objetivo em português brasileiro (2 a 3 frases curtas) para uma equipe de limpeza residencial que vai atender um imóvel em "${leadAddressFormatted}".`,
-        `Inclua: (1) perfil geral da região/bairro em Connecticut, (2) principais vias de acesso a partir de ${baseAddressFormatted} (ex.: I-95, Route 15/Merritt Pkwy, Route 7, etc. se aplicável) e (3) ponto de referência ou atenção prática sobre deslocamento/estacionamento.`,
+        `Inclua: (1) perfil geral da região/bairro, (2) principais vias de acesso a partir de ${baseAddressFormatted} (rodovias e estradas principais, se aplicável) e (3) ponto de referência ou atenção prática sobre deslocamento/estacionamento.`,
         distanceMiles !== null && durationMinutes !== null
           ? `Dado já calculado pelo Google Maps (use como verdade, não recalcule): ${distanceMiles} milhas, cerca de ${durationMinutes} minutos de carro.`
           : '',
@@ -2222,7 +2276,7 @@ app.post('/api/maps/lead-context', requireWorkspace, ai, async (req, res) => {
       try {
         const groundingResp = await askClaude({
           system:
-            'Você ajuda a equipe da Dany Clean Pro (limpeza residencial em Connecticut) a se preparar para visitas. Use a pesquisa na web só quando precisar confirmar fatos locais.',
+            `Você ajuda a equipe da ${profile.businessName} (limpeza residencial${profile.state ? ` em ${profile.state}, EUA` : ''}) a se preparar para visitas. Use a pesquisa na web só quando precisar confirmar fatos locais.`,
           content: groundingPrompt,
           effort: 'low',
           maxTokens: 8000,
@@ -2234,9 +2288,9 @@ app.post('/api/maps/lead-context', requireWorkspace, ai, async (req, res) => {
               user_location: {
                 type: 'approximate',
                 city: (body.leadCity || '').trim() || null,
-                region: 'Connecticut',
+                region: profile.state || null,
                 country: 'US',
-                timezone: 'America/New_York',
+                timezone: profile.timezone || null,
               },
             },
           ],
@@ -2703,7 +2757,7 @@ app.post('/api/sms/send', requireWorkspace, automations, async (req: Authenticat
   if (!text) {
     return res.status(400).json({ error: 'A mensagem está vazia.' });
   }
-  const blockedReason = blockingSendIssue(text);
+  const blockedReason = blockingSendIssue(text, await loadCompanyProfile());
   if (blockedReason) {
     return res.status(400).json({ error: blockedReason, blocked: true });
   }
@@ -2914,7 +2968,7 @@ app.post('/api/messenger/send', requireWorkspace, automations, async (req: Authe
   }
   const text = typeof body.text === 'string' ? body.text.replace(/\r\n/g, '\n').trim() : '';
   if (!text) return res.status(400).json({ error: 'A mensagem está vazia.' });
-  const blockedReason = blockingSendIssue(text);
+  const blockedReason = blockingSendIssue(text, await loadCompanyProfile());
   if (blockedReason) {
     return res.status(400).json({ error: blockedReason, blocked: true });
   }
@@ -3019,9 +3073,12 @@ app.put('/api/promotions', requireWorkspace, requireOwner, async (req: Authentic
   }
 });
 
+/** Aviso por SMS para a dona, com o nome da empresa na frente (o número pode servir a mais de uma). */
 async function sendOwnerAlertSms(to: string, text: string) {
   const cfg = getTwilioConfig();
-  const form: Record<string, string> = { To: to, Body: text.slice(0, SMS_MAX_BODY_CHARS) };
+  const { businessName } = await loadCompanyProfile();
+  const body = businessName ? `${businessName}: ${text}` : text;
+  const form: Record<string, string> = { To: to, Body: body.slice(0, SMS_MAX_BODY_CHARS) };
   if (cfg.messagingServiceSid) form.MessagingServiceSid = cfg.messagingServiceSid;
   else form.From = cfg.phoneNumber;
   await twilioRequest<TwilioMessageResource>(`/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`, {
@@ -3032,7 +3089,7 @@ async function sendOwnerAlertSms(to: string, text: string) {
 
 // ==========================================================
 // Atendimento automático (SMS). Nasce no modo "aprovar com 1 clique": o motor
-// prepara a resposta e a Dany envia. Só envia sozinho se alguém ligar o modo
+// prepara a resposta e a dona envia. Só envia sozinho se alguém ligar o modo
 // automático nas configurações do cartão. Ver server/autopilot.ts.
 // ==========================================================
 async function getAutopilotContext(): Promise<AutopilotContext> {
@@ -3047,7 +3104,7 @@ function autopilotDay(date: Date): string {
   return ctDateString(date);
 }
 
-/** Envio do motor (automático ou aprovado pela Dany no cartão). Mesmas travas do envio manual. */
+/** Envio do motor (automático ou aprovado pela dona no cartão). Mesmas travas do envio manual. */
 async function sendAutopilotSms(to: string, text: string): Promise<{ sid: string }> {
   const cfg = getTwilioConfig();
   if (!cfg.configured) throw new Error(`SMS não configurado no servidor: falta ${cfg.missing.join(', ')}.`);
@@ -3056,7 +3113,7 @@ async function sendAutopilotSms(to: string, text: string): Promise<{ sid: string
   if (isTestPhone(phone)) throw new Error('Lead de TESTE: número fictício, o SMS NÃO foi enviado.');
   const body = (text || '').replace(/\r\n/g, '\n').trim();
   if (!body) throw new Error('A mensagem está vazia.');
-  const blocked = blockingSendIssue(body);
+  const blocked = blockingSendIssue(body, await loadCompanyProfile());
   if (blocked) throw new Error(blocked);
   if (body.length > SMS_MAX_BODY_CHARS) throw new Error('Mensagem longa demais.');
   const recentFromClient = await listTwilioMessages({ From: phone, To: cfg.phoneNumber }, 50);
@@ -3114,7 +3171,8 @@ function firstPendingInboundSid(thread: AutoThread): string {
 async function autopilotDraftReply(thread: AutoThread, decision: AutoDecision): Promise<DraftResult> {
   const ctx = await getAutopilotContext();
   const shared = ctx.shared || {};
-  if (typeof shared.companyFacts !== 'string' || !shared.companyFacts.trim()) {
+  // Fatos vazios valem (empresa nova): o prompt diz que não há políticas cadastradas.
+  if (typeof shared.companyFacts !== 'string') {
     throw new Error('A calculadora ainda não mandou as configurações para o motor: abra o app uma vez.');
   }
   const entry = ctx.leads[thread.phone];
@@ -3155,14 +3213,15 @@ async function autopilotDraftReply(thread: AutoThread, decision: AutoDecision): 
   const replyEn = typeof payload.replyEnglish === 'string' ? payload.replyEnglish.trim() : '';
   const replyPt = typeof payload.replyPortuguese === 'string' ? payload.replyPortuguese.trim() : '';
   const needsDany = Boolean(payload.needsDaniConfirmation);
-  const blocked = replyEn ? blockingSendIssue(replyEn) : '';
+  const profile = await loadCompanyProfile();
+  const blocked = replyEn ? blockingSendIssue(replyEn, profile) : '';
   return {
     replyEn: blocked ? '' : replyEn,
     replyPt,
     clientTextPt: typeof payload.clientMessagePt === 'string' ? payload.clientMessagePt : '',
     needsDany: needsDany || Boolean(blocked),
     danyReason: needsDany
-      ? String(payload.confirmWithDaniReasonPt || 'o Copiloto pediu para confirmar com a Dany')
+      ? String(payload.confirmWithDaniReasonPt || `o Copiloto pediu para confirmar com a ${profile.senderName}`)
       : blocked
       ? `a resposta do Copiloto foi barrada: ${blocked}`
       : '',
@@ -3174,7 +3233,7 @@ const FOLLOW_UP_STEP_KEYS: Record<number, string> = { 1: '2', 2: '5', 3: '10' };
 async function autopilotDraftFollowUp(thread: AutoThread, decision: AutoDecision): Promise<DraftResult | null> {
   const ctx = await getAutopilotContext();
   const entry = ctx.leads[thread.phone];
-  // Sem orçamento na calculadora não tem seguimento automático (fica com a Dany).
+  // Sem orçamento na calculadora não tem seguimento automático (fica com a dona).
   if (!entry || typeof ctx.shared?.companyFacts !== 'string') return null;
   const body: Record<string, unknown> = {
     ...entry.body,
@@ -3190,7 +3249,7 @@ async function autopilotDraftFollowUp(thread: AutoThread, decision: AutoDecision
   const { status, payload } = await invokeInternalHandler(negotiationMessageHandler, body);
   if (status !== 200) throw new Error(typeof payload.error === 'string' ? payload.error : `Seguimento respondeu ${status}`);
   const replyEn = typeof payload.english === 'string' ? payload.english.trim() : '';
-  const blocked = replyEn ? blockingSendIssue(replyEn) : 'resposta vazia';
+  const blocked = replyEn ? blockingSendIssue(replyEn, await loadCompanyProfile()) : 'resposta vazia';
   return {
     replyEn: blocked ? '' : replyEn,
     replyPt: typeof payload.portuguese === 'string' ? payload.portuguese.trim() : '',
@@ -3237,7 +3296,7 @@ async function autopilotLoadMessengerThreads(): Promise<AutoThread[]> {
           .map((m) => ({
             sid: m.id,
             direction: m.direction,
-            // Foto sem texto vira "" (o motor passa para a Dany).
+            // Foto sem texto vira "" (o motor passa para a dona).
             body: m.text || '',
             at: m.at,
             status: m.direction === 'in' ? 'received' : 'delivered',
@@ -3277,6 +3336,7 @@ async function autopilotPlaceCall(item: AutopilotItem): Promise<{ callId: string
     reason: item.kind === 'call_request' ? 'callback' : 'form',
     origin: str(b.origin),
     service: str(b.serviceType),
+    names: await companyProfile(),
   });
 }
 
@@ -3287,7 +3347,7 @@ async function sendAutopilotMessage(to: string, text: string): Promise<{ sid: st
   if (!/^\d{5,25}$/.test(psid)) throw new Error('Conversa do Messenger inválida.');
   const body = (text || '').replace(/\r\n/g, '\n').trim();
   if (!body) throw new Error('A mensagem está vazia.');
-  const blocked = blockingSendIssue(body);
+  const blocked = blockingSendIssue(body, await loadCompanyProfile());
   if (blocked) throw new Error(blocked);
   if (body.length > MESSENGER_MAX_CHARS) throw new Error('Mensagem longa demais.');
   try {
@@ -3299,10 +3359,11 @@ async function sendAutopilotMessage(to: string, text: string): Promise<{ sid: st
   }
 }
 
-function buildAutopilotDeps(): AutopilotDeps {
+async function buildAutopilotDeps(): Promise<AutopilotDeps> {
   const wid = currentWorkspace().id;
   return {
     workspaceId: wid,
+    senderName: (await loadCompanyProfile()).senderName,
     store: workspaceCtx(wid).autopilot,
     loadThreads: async (settings) => {
       const sms = await autopilotLoadThreads();
@@ -3333,9 +3394,15 @@ function buildAutopilotDeps(): AutopilotDeps {
     sendEmail: async (to, smsText, footer) => {
       const status = await getGmailStatus(wid);
       if (!status.connected) throw new Error('Gmail não conectado.');
-      const blocked = blockingSendIssue(smsText);
+      const names = await companyProfile();
+      const blocked = blockingSendIssue(smsText, names);
       if (blocked) throw new Error(blocked);
-      const sent = await sendGmail(wid, { to, subject: FIRST_EMAIL_SUBJECT, text: buildEmailFromSms(smsText, footer) });
+      const sent = await sendGmail(wid, {
+        to,
+        subject: firstEmailSubject(names),
+        text: buildEmailFromSms(smsText, footer, names),
+        fromName: names.businessName,
+      });
       noteOutboundContactLater({ email: to, at: new Date().toISOString(), via: 'email' });
       console.log(`Atendimento: e-mail automático enviado (${sent.id})`);
       return { id: sent.id };
@@ -3360,7 +3427,7 @@ app.post('/api/autopilot/tick-app', requireWorkspace, automations, async (_req, 
   const problem = autopilotCanRun();
   if (problem) return res.json({ skipped: problem });
   try {
-    return res.json(await runAutopilotTick(buildAutopilotDeps()));
+    return res.json(await runAutopilotTick(await buildAutopilotDeps()));
   } catch (err) {
     console.error('Atendimento automático: erro na rodada (app):', err);
     const info = describeTwilioError(err);
@@ -3433,7 +3500,7 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, async (req: 
       if (body.humanConfirmed !== true) {
         return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa.' });
       }
-      // Lei de CT: mensagem de venda só das 9h às 20h (seg a sáb), também com o clique da Dany.
+      // Lei de CT: mensagem de venda só das 9h às 20h (seg a sáb), também com o clique da dona.
       const stateNow = await autopilotStore.read(day);
       // 1ª resposta ao formulário pode abrir mais cedo (hora escolhida no cartão); o resto segue 9h.
       const sendWindow = windowForKind(stateNow.items[id]?.kind || '', stateNow.settings);
@@ -3453,9 +3520,9 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, async (req: 
         }
       }
       if (!replyNow && !isWithinSendingWindow(now, sendWindow)) {
-        // Fora do horário: a Dany já confirmou; agenda para sair sozinho quando abrir o horário.
+        // Fora do horário: a dona já confirmou; agenda para sair sozinho quando abrir o horário.
         if (!text) return res.status(400).json({ error: 'A mensagem está vazia.' });
-        const blockedText = blockingSendIssue(text);
+        const blockedText = blockingSendIssue(text, await loadCompanyProfile());
         if (blockedText) return res.status(400).json({ error: blockedText });
         const at = nextWindowOpening(now, sendWindow);
         const { result: scheduled } = await autopilotStore.update(day, (s) => {
@@ -3558,8 +3625,9 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, async (req: 
       if (body.humanConfirmed !== true) {
         return res.status(400).json({ error: 'O envio precisa ser confirmado por uma pessoa.' });
       }
+      const names = await companyProfile();
       const text = typeof body.text === 'string' ? body.text.trim() : '';
-      const subject = typeof body.subject === 'string' && body.subject.trim() ? body.subject.trim().slice(0, 140) : FIRST_EMAIL_SUBJECT;
+      const subject = typeof body.subject === 'string' && body.subject.trim() ? body.subject.trim().slice(0, 140) : firstEmailSubject(names);
       const { result: claimed } = await autopilotStore.update(day, (s) => {
         const it = s.items[id];
         if (!it || it.kind !== 'first' || !it.email) return 'missing';
@@ -3575,12 +3643,12 @@ app.post('/api/autopilot/items/:id', requireWorkspace, automations, async (req: 
       if (claimed === 'already') return res.status(409).json({ error: 'O e-mail deste lead já foi enviado.' });
       if (claimed === 'stopped') return res.status(409).json({ error: 'Esta cliente pediu para não receber e-mail.' });
       if (typeof claimed === 'string') return res.status(400).json({ error: `Antes de enviar: ${claimed.slice(7)}.` });
-      const emailText = buildEmailFromSms(text, claimed.footer);
-      const blocked = blockingSendIssue(text);
+      const emailText = buildEmailFromSms(text, claimed.footer, names);
+      const blocked = blockingSendIssue(text, names);
       try {
         if (!text) throw new Error('A mensagem está vazia.');
         if (blocked) throw new Error(blocked);
-        const sent = await sendGmail(wid, { to: claimed.email, subject, text: emailText });
+        const sent = await sendGmail(wid, { to: claimed.email, subject, text: emailText, fromName: names.businessName });
         noteOutboundContactLater({ email: claimed.email, at: new Date().toISOString(), via: 'email' });
         await autopilotStore.update(day, (s) => {
           const it = s.items[id];
@@ -3847,8 +3915,12 @@ async function prepareFirstMessagesOnServer(leads: FacebookLeadDto[]) {
         }
         return { offers: [], problem: 'configurações da calculadora ainda não chegaram ao servidor' };
       }
-      const [{ promotions }, events] = await Promise.all([ws().promotions.load(), loadQuoteCalendarEvents()]);
-      const out = buildServerFirstOffers({ leads: fresh, config, promotions, calendarEvents: events, now: Date.now() });
+      const [{ promotions }, events, { senderName, businessName }] = await Promise.all([
+        ws().promotions.load(),
+        loadQuoteCalendarEvents(),
+        loadCompanyProfile(),
+      ]);
+      const out = buildServerFirstOffers({ leads: fresh, config, promotions, calendarEvents: events, now: Date.now(), names: { senderName, businessName } });
       return { offers: out.offers, problem: out.problem };
     },
     respondedLeadIds: async () => {
@@ -3879,7 +3951,7 @@ async function loadLeadsWithAppClosed(): Promise<FacebookLeadDto[]> {
     ws().metaCrm,
     leads.filter((l) => isMetaLeadId(l.id)).map((l) => ({ leadId: l.id, stage: 'raw_lead' as const }))
   ).catch(() => undefined);
-  // Leads do site também avisam (mesmo SMS para a Dany).
+  // Leads do site também avisam (mesmo SMS para a dona).
   const site = await loadSiteLeads({ days: 1 }).catch(() => ({ leads: [] as FacebookLeadDto[] }));
   const all = [...leads, ...site.leads];
   await registerLeadArrivals(all);
@@ -4055,7 +4127,7 @@ app.post('/api/lead-responses/respond', requireWorkspace, automations, async (re
   }
 });
 
-// Lead de TESTE: 1º aviso de teste para a Dany e conta os 3 minutos. Nada vai para cliente.
+// Lead de TESTE: 1º aviso de teste para a dona e conta os 3 minutos. Nada vai para cliente.
 app.post('/api/lead-responses/test-lead', requireWorkspace, automations, async (req, res) => {
   const id = cleanLeadId(req.body?.leadId);
   if (!id || !id.startsWith('teste-')) return res.status(400).json({ error: 'Lead de teste inválido.' });
@@ -4258,7 +4330,7 @@ async function runScheduledRound(): Promise<void> {
     () => null,
     (err: unknown) => err
   );
-  if (!autopilotCanRun()) await runAutopilotTick(buildAutopilotDeps());
+  if (!autopilotCanRun()) await runAutopilotTick(await buildAutopilotDeps());
   if (leadError) throw leadError;
 }
 
@@ -4309,7 +4381,7 @@ app.post('/api/meta-crm/test', requireWorkspace, requireOwner, automations, asyn
   try {
     const leads = (await loadFacebookLeads({ days: 7 })).leads.filter((l) => isMetaLeadId(l.id));
     if (leads.length === 0) return res.status(404).json({ error: 'Nenhum lead do Facebook nos últimos 7 dias para testar.' });
-    const result = await postCrmEvents(cfg, [buildCrmEvent({ leadId: leads[0].id, stage: 'raw_lead' }, Date.now())], state.testCode);
+    const result = await postCrmEvents(cfg, [buildCrmEvent({ leadId: leads[0].id, stage: 'raw_lead' }, Date.now(), cfg.sourceName)], state.testCode);
     return res.json({ ok: true, eventsReceived: result.eventsReceived });
   } catch (err) {
     const message = describeMetaCrmError(err);
@@ -4380,7 +4452,7 @@ app.post('/api/vapi/key', requireWorkspace, requireOwner, automations, async (re
   }
 });
 
-// Ligação de TESTE da IA para o número que a Dany/Wagner digitar (cliente fictícia "Michael", lead do Facebook).
+// Ligação de TESTE da IA para o número que a dona digitar (cliente fictícia "Michael", lead do Facebook).
 app.post('/api/vapi/test-call', requireWorkspace, requireOwner, automations, async (req: AuthenticatedRequest, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
   if (body.humanConfirmed !== true) return res.status(400).json({ error: 'Confirme a ligação de teste.' });
@@ -4399,6 +4471,7 @@ app.post('/api/vapi/test-call', requireWorkspace, requireOwner, automations, asy
       origin: 'Facebook',
       service: 'Deep clean',
       summary: 'TEST CALL with a fictional customer.\nService: Deep clean\nHome: 3 bedrooms, 2 bathrooms\nCity: Waterbury\nOpen dates to offer: Thursday morning; Friday afternoon',
+      names: await companyProfile(),
     });
     console.log(`Ligação de teste da IA pedida por ${req.authenticatedUser?.email || 'usuário'} para ***${phone.slice(-4)}`);
     return res.json({ ok: true, callId });

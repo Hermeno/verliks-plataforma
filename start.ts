@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { app, cronTick } from './server.ts';
+import { PLATFORM_NAME } from './shared/brand.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -23,7 +24,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Dany Clean Pro rodando em http://0.0.0.0:${PORT}`);
+  console.log(`${PLATFORM_NAME} rodando em http://0.0.0.0:${PORT}`);
 });
 
 // Relógio interno (INTERNAL_CLOCK=1): a mesma rodada do POST /api/cron/tick, a cada 1 minuto.

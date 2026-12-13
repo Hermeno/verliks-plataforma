@@ -1,8 +1,9 @@
 // Rodar: node --test server/promotionRules.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
-  DEFAULT_PROMOTIONS,
   buildPromotionRule,
   discountedPrice,
   pickPromotionForLead,
@@ -12,21 +13,23 @@ import {
   type PromotionConfig,
 } from './promotionRules.ts';
 
-const fridge = DEFAULT_PROMOTIONS[0];
+// O brinde da geladeira é da empresa nº 1 (o padrão do código é nenhuma promoção).
+const DANY_PROMOTIONS: PromotionConfig[] = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../scripts/tenant1/defaults.json'), 'utf8')).promotions;
+const fridge = DANY_PROMOTIONS[0];
 const now = new Date('2026-12-09T18:00:00Z');
 
-test('padrão mantém o brinde da geladeira de antes', () => {
-  assert.equal(pickPromotionForLead(DEFAULT_PROMOTIONS, { leadCreatedAt: '2026-12-08T06:00:00Z', now })?.id, fridge.id);
-  assert.equal(pickPromotionForLead(DEFAULT_PROMOTIONS, { leadCreatedAt: '2026-12-07T23:00:00Z', now }), null, 'lead antes de 08/12 (CT) não ganha');
-  assert.equal(pickPromotionForLead(DEFAULT_PROMOTIONS, { leadCreatedAt: null, now })?.id, fridge.id, 'lead digitado agora ganha');
+test('brinde da geladeira da empresa nº 1 continua igual', () => {
+  assert.equal(pickPromotionForLead(DANY_PROMOTIONS, { leadCreatedAt: '2026-12-08T06:00:00Z', now })?.id, fridge.id);
+  assert.equal(pickPromotionForLead(DANY_PROMOTIONS, { leadCreatedAt: '2026-12-07T23:00:00Z', now }), null, 'lead antes de 08/12 (CT) não ganha');
+  assert.equal(pickPromotionForLead(DANY_PROMOTIONS, { leadCreatedAt: null, now })?.id, fridge.id, 'lead digitado agora ganha');
   const s = promotionSentence(fridge, { finalPrimary: 200, singleVisit: false });
   assert.equal(s.en, ' Plus, the first one includes the inside of your fridge as a gift.');
   assert.equal(promotionSentence(fridge, { finalPrimary: 200, singleVisit: true }).en, ' Plus, it includes the inside of your fridge as a gift.');
 });
 
 test('geladeira cobrada como extra, move-in/out ou visita avulsa não ganha brinde', () => {
-  assert.equal(pickPromotionForLead(DEFAULT_PROMOTIONS, { now, extrasIncluded: ['geladeira'] }), null);
-  assert.equal(pickPromotionForLead(DEFAULT_PROMOTIONS, { now, isSingleTask: true }), null);
+  assert.equal(pickPromotionForLead(DANY_PROMOTIONS, { now, extrasIncluded: ['geladeira'] }), null);
+  assert.equal(pickPromotionForLead(DANY_PROMOTIONS, { now, isSingleTask: true }), null);
 });
 
 test('promoção desligada, vencida ou incompleta não vale', () => {

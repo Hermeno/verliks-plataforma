@@ -81,6 +81,7 @@ test('rodada automática não envia a 1ª mensagem sozinha', async () => {
   const sent: string[] = [];
   await runAutopilotTick({
     workspaceId: 'teste',
+    senderName: 'Maria',
     store,
     loadThreads: async () => [],
     leadNameFor: async () => '',

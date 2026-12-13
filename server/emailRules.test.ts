@@ -7,12 +7,14 @@ import { applyFirstOffers, sanitizeFirstOffers } from './autopilotFirst.ts';
 import { emptyState } from './autopilotStore.ts';
 
 test('e-mail tira o STOP do SMS e leva endereço e descadastro', () => {
-  const text = buildEmailFromSms('Hi Ann, your first cleaning is $230.\n\nReply STOP to opt out.', '123 Main St, Danbury, CT 06810');
+  const text = buildEmailFromSms('Hi Ann, your first cleaning is $230.\n\nReply STOP to opt out.', '123 Main St, Danbury, CT 06810', { senderName: 'Maria', businessName: 'Brilho Limpezas' });
   assert.ok(!/Reply STOP/.test(text));
   assert.match(text, /\$230/);
   assert.match(text, /123 Main St, Danbury, CT 06810/);
   assert.match(text, /unsubscribe/);
   assert.ok(!text.includes('—'), 'sem travessão');
+  assert.match(text, /\nMaria\nBrilho Limpezas\n/, 'assina com os nomes da empresa');
+  assert.match(text, /\nBrilho Limpezas, 123 Main St/);
 });
 
 test('rodapé vazio ou incompleto bloqueia', () => {

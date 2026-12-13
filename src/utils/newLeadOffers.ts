@@ -14,6 +14,7 @@ import { buildMessengerFormQuote } from './messengerFormLead';
 import { buildFirstSmsDraft, normalizeUsPhone } from './smsInbox';
 import { isTestLead, isTestPhone } from './testLead';
 import { AvailabilityBridge, computeLeadAvailability } from './leadAvailability';
+import type { SenderNames } from '../../shared/brand';
 
 const MAX_AGE_MS = 48 * 60 * 60_000;
 
@@ -77,12 +78,15 @@ function originFor(lead: FacebookLead): LeadOrigin {
 }
 
 export function buildNewLeadOffers(
+  names: SenderNames,
   leads: FacebookLead[],
   marks: Record<string, { mark: FacebookLeadMark; at: string }>,
   config: PricingConfig,
   now = Date.now(),
   calendar: AvailabilityBridge | null = null
 ): NewLeadOffer[] {
+  // Sem quem assina e o nome da empresa, nenhuma 1ª mensagem (nunca sai texto sem assinatura).
+  if (!names.senderName.trim() || !names.businessName.trim()) return [];
   const out: NewLeadOffer[] = [];
   for (const lead of leads) {
     if (isTestLead(lead) || marks[lead.id]?.mark === 'dispensado') continue;
@@ -101,10 +105,10 @@ export function buildNewLeadOffers(
       };
       const formText = buildLeadTextForParser(lead);
       // 1ª conta sem agenda só para saber cidade/serviço; depois com os horários reais.
-      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
+      const draft = buildMessengerFormQuote(names, formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
       const availability = computeLeadAvailability(draft.input, calendar, config, new Date(now));
       const quote = availability
-        ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now))
+        ? buildMessengerFormQuote(names, formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now))
         : draft;
       if (!quote.english.trim()) continue;
       const priceOk = Number.isFinite(quote.finalPrimaryPrice) && quote.finalPrimaryPrice > 0;
@@ -132,7 +136,7 @@ export function buildNewLeadOffers(
           .slice(0, 160),
       });
     } catch {
-      // Lead com dado quebrado: fica para a Dany abrir pela lista de leads.
+      // Lead com dado quebrado: fica para a dona abrir pela lista de leads.
     }
   }
   return out;

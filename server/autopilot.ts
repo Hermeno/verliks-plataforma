@@ -4,7 +4,7 @@
 // 1. lê as conversas do Twilio;
 // 2. decide o que fazer em cada uma (autopilotRules.ts);
 // 3. prepara o rascunho com o Copiloto (mesmas regras, manual e promoções);
-// 4. no modo "aprovar", PARA aqui: a Dany envia com 1 clique;
+// 4. no modo "aprovar", PARA aqui: a dona envia com 1 clique;
 //    no modo automático com espera, envia depois da espera configurada (padrão 2 min) se todas as travas deixarem.
 //
 // Tudo que fala com o mundo (Twilio, Claude, Firestore) entra por `deps`, para dar
@@ -41,7 +41,7 @@ export function autoSendDelayMs(minutes: number | undefined): number {
 export const MAX_DRAFTS_PER_TICK = 6;
 /** Messenger: a Meta só deixa responder até 24 h depois da última mensagem dela (folga de 1 h). */
 export const MESSENGER_REPLY_WINDOW_MS = 23 * 60 * 60_000;
-/** "Enviando" travado há mais que isso vira "precisa da Dany". */
+/** "Enviando" travado há mais que isso vira "precisa da dona". */
 const STUCK_SENDING_MS = 10 * 60_000;
 const MAX_FAIL_EMAILS_PER_TICK = 5;
 /** Se o e-mail falhou (Gmail desconectado...), tenta de novo só depois de 6 h. */
@@ -58,6 +58,8 @@ export interface DraftResult {
 export interface AutopilotDeps {
   /** Empresa da rodada: a trava de uma rodada por vez é de cada empresa. */
   workspaceId: string;
+  /** Quem assina (settings/profile), para os motivos que a dona lê. */
+  senderName: string;
   store: AutopilotStore;
   loadThreads: (settings: AutopilotState['settings']) => Promise<AutoThread[]>;
   /** Nome do lead pelo telefone (quando a calculadora conhece). */
@@ -117,7 +119,7 @@ function ownerAlertText(item: AutopilotItem): string {
       : item.kind === 'failed'
       ? 'SMS NÃO CHEGOU'
       : 'PRECISA DE VOCÊ';
-  return `Dany Clean Pro: ${what}. ${who}: ${item.reasons[0] || ''}. Abra a calculadora > Atendimento.`.slice(0, 300);
+  return `${what}. ${who}: ${item.reasons[0] || ''}. Abra a calculadora > Atendimento.`.slice(0, 300);
 }
 
 const running = new Map<string, Promise<TickResult>>();
@@ -173,7 +175,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
   for (const thread of threads) {
     const decision = decideForThread(thread, now, state.handled[thread.phone] || null);
     if (decision.kind === 'none') continue;
-    // A Dany assumiu: só o STOP continua valendo.
+    // A equipe assumiu: só o STOP continua valendo.
     if (decision.kind !== 'stop' && isTakenOver(state, thread.phone, now)) continue;
     if (decision.kind === 'followup' && state.stopped[thread.phone]) continue;
     // Messenger: sem seguimento (regra das 24 h da Meta) e só responde dentro da janela.
@@ -234,13 +236,13 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
           ? await deps.draftReply(thread, decision)
           : await deps.draftFollowUp(thread, decision);
       handledUpdates[thread.phone] = decision.basedOnSid;
-      if (!draft) continue; // sem orçamento: seguimento fica com a Dany pelo "Mandar hoje"
+      if (!draft) continue; // sem orçamento: seguimento fica com a dona pelo "Mandar hoje"
       base.clientTextPt = draft.clientTextPt.slice(0, 1500);
       if (draft.needsDany || !draft.replyEn.trim()) {
         newItems.push({
           ...base,
           kind: 'handoff',
-          reasons: [draft.danyReason || 'o Copiloto pediu para confirmar com a Dany'],
+          reasons: [draft.danyReason || `o Copiloto pediu para confirmar com a ${deps.senderName}`],
         });
         result.handoffs += 1;
         continue;
@@ -424,7 +426,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
     result.emailsSent = (result.emailsSent || 0) + emailsNow;
   }
 
-  // ---------- 2) envio automático (modo automático) e AGENDADO pela Dany (qualquer modo) ----------
+  // ---------- 2) envio automático (modo automático) e AGENDADO pela dona (qualquer modo) ----------
   const hasScheduled = Object.values((await deps.store.read(day)).items).some((i) => i.status === 'draft' && i.scheduledBy);
   if (settings.smsMode === 'auto_delay' || hasScheduled) {
     const fresh = await deps.store.read(day);
@@ -463,7 +465,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
           if (!it || it.status !== 'draft') return;
           it.autoBlockedReason = block;
           it.updatedAt = now.toISOString();
-          // Fora do horário espera a próxima janela; o resto vira aprovação da Dany.
+          // Fora do horário espera a próxima janela; o resto vira aprovação da dona.
           if (!outOfHours) {
             it.sendAfter = null;
             delete it.scheduledBy;
@@ -590,7 +592,7 @@ async function tick(deps: AutopilotDeps): Promise<TickResult> {
       }
     }
     s.lastTickAt = now.toISOString();
-    s.lastTickSummary = `${result.drafts} rascunho(s), ${result.handoffs} para a Dany, ${result.autoSent} enviado(s) sozinho(s)${result.emailsSent ? `, ${result.emailsSent} e-mail(s) por SMS que não chegou` : ''}`;
+    s.lastTickSummary = `${result.drafts} rascunho(s), ${result.handoffs} para a ${deps.senderName}, ${result.autoSent} enviado(s) sozinho(s)${result.emailsSent ? `, ${result.emailsSent} e-mail(s) por SMS que não chegou` : ''}`;
   });
 
   return result;

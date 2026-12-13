@@ -1,6 +1,6 @@
 // E-mail do atendimento pelo Gmail da empresa.
 //
-// Mesmo jeito da agenda: a Dany conecta o Gmail UMA vez (janela do Google), o
+// Mesmo jeito da agenda: a dona conecta o Gmail UMA vez (janela do Google), o
 // servidor guarda o refresh token CRIPTOGRAFADO em private/gmailSender da empresa
 // e manda e-mail pela API do Gmail. Só a permissão "enviar e-mail" (gmail.send):
 // o app não lê a caixa de entrada. Nenhum Secret novo (usa o mesmo cliente OAuth).
@@ -184,13 +184,13 @@ export function buildRawEmail(input: { from: string; fromName: string; to: strin
 
 export async function sendGmail(
   wid: string,
-  input: { to: string; subject: string; text: string; fromName?: string }
+  input: { to: string; subject: string; text: string; fromName: string }
 ): Promise<{ id: string; from: string }> {
   if (!isValidEmail(input.to)) throw new Error('E-mail da cliente inválido.');
   const { token, senderEmail } = await accessToken(wid);
   const raw = buildRawEmail({
     from: senderEmail,
-    fromName: input.fromName || 'Dany Clean Pro',
+    fromName: input.fromName,
     to: input.to,
     subject: input.subject,
     text: input.text,

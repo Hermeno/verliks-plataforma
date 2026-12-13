@@ -16,7 +16,8 @@ export interface Integrations {
     phoneNumber: string;
     messagingServiceSid: string;
   };
-  meta: { pageAccessToken: string; pageId: string; appSecret: string; capiToken: string; crmDatasetId: string };
+  /** crmSourceName: nome do CRM nos eventos para a Meta (vazio = nome da plataforma). */
+  meta: { pageAccessToken: string; pageId: string; appSecret: string; capiToken: string; crmDatasetId: string; crmSourceName: string };
   siteFeed: { key: string; url: string };
   /** Números que recebem os avisos de lead, separados por vírgula. */
   alertPhones: string;
@@ -29,7 +30,7 @@ export interface Integrations {
 
 const NONE: Integrations = {
   twilio: { accountSid: '', authToken: '', apiKeySid: '', apiKeySecret: '', phoneNumber: '', messagingServiceSid: '' },
-  meta: { pageAccessToken: '', pageId: '', appSecret: '', capiToken: '', crmDatasetId: '' },
+  meta: { pageAccessToken: '', pageId: '', appSecret: '', capiToken: '', crmDatasetId: '', crmSourceName: '' },
   siteFeed: { key: '', url: '' },
   alertPhones: '',
   vapi: { assistantId: '', phoneNumberId: '' },
@@ -57,6 +58,7 @@ export function legacyIntegrations(): Integrations {
       appSecret: env('META_APP_SECRET'),
       capiToken: env('META_CAPI_TOKEN'),
       crmDatasetId: env('META_CRM_DATASET_ID') || '1096937758561129',
+      crmSourceName: 'Dany Clean Pro Calculadora',
     },
     siteFeed: { key: env('SITE_LEADS_FEED_KEY'), url: env('SITE_LEADS_FEED_URL') || 'https://danycleanpro.com/api/leads-feed' },
     alertPhones: env('LEAD_ALERT_PHONES'),

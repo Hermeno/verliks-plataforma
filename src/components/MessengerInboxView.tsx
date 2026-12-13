@@ -21,6 +21,7 @@ import { apiFetch } from '../utils/apiClient';
 import { CopilotApiPayload, toCopilotResult } from '../utils/copilotRequest';
 import { getCurrentOwnerOrders } from '../utils/claudeOrders';
 import { buildMessengerFormQuote, isAutoOutbound, looksLikeFormLead } from '../utils/messengerFormLead';
+import { activeSenderNames } from '../utils/workspace';
 
 const MAX_CHARS = 2000;
 
@@ -239,7 +240,7 @@ const MessengerPane: React.FC<{
   const windowOpen = Boolean(thread.replyUntil && new Date(thread.replyUntil).getTime() > now);
 
   // Mensagens da cliente depois da última resposta da Página. A resposta automática
-  // do Facebook (bolha sem texto) não conta: a cliente continua esperando a Dany.
+  // do Facebook (bolha sem texto) não conta: a cliente continua esperando a resposta.
   const pending = useMemo(() => {
     const out: MessengerMessage[] = [];
     for (let i = thread.messages.length - 1; i >= 0; i--) {
@@ -264,7 +265,7 @@ const MessengerPane: React.FC<{
   const handleFormFirstMessage = (): boolean => {
     if (!formLead) return false;
     try {
-      const quote = buildMessengerFormQuote(formLead.text, config, formLead.at, clientName);
+      const quote = buildMessengerFormQuote(activeSenderNames(), formLead.text, config, formLead.at, clientName);
       if (quote.missingHouseSize || !quote.english.trim() || quote.finalPrimaryPrice <= 0) return false;
       setResult({
         ...toCopilotResult(formLead.text, { replyEnglish: quote.english, replyPortuguese: quote.portuguese }),

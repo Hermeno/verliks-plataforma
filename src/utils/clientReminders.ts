@@ -1,6 +1,7 @@
 import { LeadQuoteRecord } from '../types/pricing';
 import { GoogleCalendarEvent } from './googleCalendarApi';
 import { wsKey } from './workspace';
+import type { SenderNames } from '../../shared/brand';
 
 /**
  * Lembretes para o cliente (versão grátis, sem envio automático).
@@ -296,6 +297,7 @@ export interface ReminderMessageResult {
 }
 
 export function buildReminderMessage(
+  { senderName, businessName }: SenderNames,
   kind: ReminderKind,
   service: ReminderService,
   googleReviewLink: string
@@ -312,7 +314,7 @@ export function buildReminderMessage(
     case 'confirmacao':
       return {
         text:
-          `${hi}, this is Dany from Dany Clean Pro. Just confirming your cleaning ${when}${at}` +
+          `${hi}, this is ${senderName} from ${businessName}. Just confirming your cleaning ${when}${at}` +
           `${service.address ? `, ${service.address}` : ''}. ` +
           `Please reply YES to confirm, or let us know if you need to change anything. Thank you!`,
         blockedReason: null,
@@ -320,7 +322,7 @@ export function buildReminderMessage(
     case 'a_caminho':
       return {
         text:
-          `${hi}, this is Dany from Dany Clean Pro. We are on our way to your home${where} ` +
+          `${hi}, this is ${senderName} from ${businessName}. We are on our way to your home${where} ` +
           `for your cleaning${service.timeLabelEn ? ` scheduled for ${service.timeLabelEn}` : ''}. ` +
           `See you soon!`,
         blockedReason: null,
@@ -329,7 +331,7 @@ export function buildReminderMessage(
       const link = googleReviewLink.trim();
       return {
         text:
-          `${hi}, thank you for choosing Dany Clean Pro today. ` +
+          `${hi}, thank you for choosing ${businessName} today. ` +
           `If you are happy with the cleaning, a quick Google review would mean a lot to us:\n` +
           `${link || '[link do Google Reviews]'}\nThank you so much!`,
         blockedReason: link

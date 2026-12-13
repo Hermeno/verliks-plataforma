@@ -1,5 +1,5 @@
 /**
- * Agenda inteligente: sugere as datas em que a Dany já atende perto do
+ * Agenda inteligente: sugere as datas em que a empresa já atende perto do
  * novo cliente, para reduzir deslocamento.
  *
  * Tudo é calculado no próprio aparelho, sem chamadas pagas:

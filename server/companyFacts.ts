@@ -1,11 +1,9 @@
 // Fatos da empresa no prompt do Claude: tira as frases com promessa que os donos não aprovaram.
 // Fora do server.ts para o teste de referência (tenant1Golden) comparar sem subir o servidor.
 
-const DEFAULT_COMPANY_FACTS = [
-  'Serviços: limpeza residencial recorrente (weekly, every other week, monthly), primeira limpeza, deep cleaning, move-in/move-out (casa vazia), Airbnb entre hóspedes, escritório e pequena loja, pós-obra, organização (sob orçamento). Extras: forno, geladeira e armários por dentro, janelas por dentro, roupa de cama. NÃO fazemos limpeza industrial.',
-  'A limpeza regular inclui: tirar pó, aspirar e passar pano no chão, banheiros (vaso, pia, box, espelho), cozinha (bancada, pia, fogão por cima, eletrodomésticos por fora), micro-ondas por dentro, arrumar camas e tirar o lixo.',
-  'Políticas: pagamento no dia, depois da limpeza, por Zelle, Venmo ou dinheiro. Cancelamento ou reagendamento sem custo com 3 dias de antecedência; cancelamento com menos de 3 dias tem taxa de $60. Levamos produtos e equipamentos. Pets sem problema (não recolhemos fezes). Aceitamos chave ou código da porta. Avisamos ao chegar e ao terminar. Mais de 2.000 limpezas em Connecticut.',
-].join('\n');
+/** Empresa sem Fatos cadastrados: a IA não afirma nenhuma política e marca a resposta para confirmação. */
+export const NO_COMPANY_FACTS =
+  'NENHUMA POLÍTICA CADASTRADA: a empresa ainda não preencheu os Fatos da empresa. Não afirme serviço, número, forma de pagamento, cancelamento nem qualquer outra política. Se a cliente perguntar algo assim, marque a resposta para confirmação.';
 
 const UNAPPROVED_PROMISE_PATTERNS: RegExp[] = [
   /\b(?:within|in|up\s+to)\s+24\s*h(?:ours?)?\b|\b24[-\s]?hour\s+(?:guarantee|warranty|re-?clean|reclean|return|touch[-\s]?up)\b/i,
@@ -28,16 +26,19 @@ export function matchesUnapprovedPromise(text: string): boolean {
 }
 
 export function sanitizeCompanyFactsForPrompt(rawFacts: string): string {
-  const source = (rawFacts || '').trim() || DEFAULT_COMPANY_FACTS;
-  const sentences = source
+  const sentences = (rawFacts || '')
+    .trim()
     .split(/(?<=[.!?\n])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
   const kept = sentences.filter(
     (s) => !/\b24\s*h(?:oras?|ours?)?\b/i.test(s) && !matchesUnapprovedPromise(s)
   );
-  return (kept.join(' ').trim() || DEFAULT_COMPANY_FACTS)
+  const facts = kept
+    .join(' ')
+    .trim()
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+\./g, '.')
     .trim();
+  return facts || NO_COMPANY_FACTS;
 }

@@ -38,7 +38,7 @@ export interface LeadResponsesState {
 
 /**
  * "Respondido" + 2º aviso de 3 minutos. Com o app aberto, pede ao servidor uma
- * rodada a cada 1 minuto (o servidor manda o SMS para a Dany) e toca um aviso
+ * rodada a cada 1 minuto (o servidor manda o SMS para a dona) e toca um aviso
  * na tela quando um lead fica 3 minutos sem "Respondido".
  */
 export function useLeadResponses(enabled: boolean): LeadResponsesState {

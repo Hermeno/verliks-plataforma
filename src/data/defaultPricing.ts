@@ -1,5 +1,4 @@
 import {
-  CityFixedDayRule,
   ConcessionExchangeCondition,
   CopilotObjectionType,
   FollowUpStep,
@@ -38,17 +37,15 @@ export const LEAD_ORIGIN_OPTIONS: LeadOrigin[] = [
   'Outro',
 ];
 
-export const DEFAULT_CITY_FIXED_DAYS: CityFixedDayRule[] = [
-  { city: 'Norwalk', weekday: 'Thursday' },
-  { city: 'Stamford', weekday: 'Thursday' },
-];
+/** Hibernar: 90 dias à frente de hoje (AAAA-MM-DD no relógio local), para nunca nascer vencido. */
+function localDateInDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-export const DEFAULT_COMPANY_FACTS = [
-  'Serviços: limpeza residencial recorrente (weekly, every other week, monthly), primeira limpeza, deep cleaning, move-in/move-out (casa vazia), Airbnb entre hóspedes, escritório e pequena loja, pós-obra, organização (sob orçamento). Extras: forno, geladeira e armários por dentro, janelas por dentro, roupa de cama. NÃO fazemos limpeza industrial.',
-  'A limpeza regular inclui: tirar pó, aspirar e passar pano no chão, banheiros (vaso, pia, box, espelho), cozinha (bancada, pia, fogão por cima, eletrodomésticos por fora), micro-ondas por dentro, arrumar camas e tirar o lixo.',
-  'Políticas: pagamento no dia, depois da limpeza, por Zelle, Venmo ou dinheiro. Cancelamento ou reagendamento sem custo com 3 dias de antecedência; cancelamento com menos de 3 dias tem taxa de $60. Levamos produtos e equipamentos. Pets sem problema (não recolhemos fezes). Aceitamos chave ou código da porta. Avisamos ao chegar e ao terminar. Mais de 2.000 limpezas em Connecticut.',
-].join('\n');
-
+// Tabela de uma empresa nova: só as faixas e os percentuais. Cidades, fatos e base
+// de atendimento vêm de cada empresa (a nº 1 traz os dela no importador).
 export const DEFAULT_PRICING_CONFIG: PricingConfig = {
   tiers: [
     {
@@ -140,14 +137,14 @@ export const DEFAULT_PRICING_CONFIG: PricingConfig = {
   deepCleanRangeMarginPercent: 20,
   defaultDayOption1: 'Tuesday',
   defaultDayOption2: 'Thursday',
-  cityFixedDays: DEFAULT_CITY_FIXED_DAYS,
-  serviceBaseLocation: 'Stamford, CT 06901',
+  cityFixedDays: [],
+  serviceBaseLocation: '',
   serviceMaxRadiusMiles: 35,
-  servedCities: ['Stamford', 'Norwalk'],
+  servedCities: [],
   teamWhatsAppNumbers: [],
   googleReviewLink: '',
   homeStartAddress: '',
-  companyFacts: DEFAULT_COMPANY_FACTS,
+  companyFacts: '',
   extras: {
     forno: 35,
     geladeira: 35,
@@ -165,7 +162,7 @@ export const DEFAULT_PRICING_CONFIG: PricingConfig = {
     competitiveDiscountPercent: 10,
     minimumFloorPercent: 20,
     twoHourPackagePrice: 140,
-    defaultHibernateDate: '2027-03-20',
+    defaultHibernateDate: localDateInDays(90),
     seasonalPromo: {
       active: false,
       name: 'Spring Refresh',

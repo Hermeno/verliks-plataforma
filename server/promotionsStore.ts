@@ -2,11 +2,11 @@
 // não lê nem grava direto; tudo passa pela API com login). Sem Firestore (teste local),
 // fica na memória do servidor.
 //
-// Enquanto ninguém salvou nada, vale DEFAULT_PROMOTIONS (o brinde da geladeira de
-// antes), para o comportamento não mudar no dia da publicação.
+// Enquanto ninguém salvou nada, a empresa não tem promoção: nenhuma mensagem cita
+// brinde ou desconto (o importador grava as da empresa nº 1).
 
 import type { Firestore } from 'firebase-admin/firestore';
-import { DEFAULT_PROMOTIONS, sanitizePromotions, type PromotionConfig } from './promotionRules.ts';
+import { sanitizePromotions, type PromotionConfig } from './promotionRules.ts';
 import { privateDoc } from './workspaceContext.ts';
 
 const CACHE_MS = 30_000;
@@ -15,7 +15,7 @@ export interface PromotionsSnapshot {
   promotions: PromotionConfig[];
   updatedAt: string | null;
   updatedBy: string | null;
-  /** true enquanto ninguém salvou: está usando o padrão (geladeira). */
+  /** true enquanto ninguém salvou: lista vazia, sem promoção. */
   isDefault: boolean;
 }
 
@@ -26,7 +26,7 @@ export interface PromotionsStore {
 
 function defaultSnapshot(): PromotionsSnapshot {
   return {
-    promotions: DEFAULT_PROMOTIONS.map((p) => ({ ...p })),
+    promotions: [],
     updatedAt: null,
     updatedBy: null,
     isDefault: true,

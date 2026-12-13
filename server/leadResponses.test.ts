@@ -99,5 +99,5 @@ test('dia conta no horário de Connecticut', () => {
 });
 
 test('texto do 2º aviso', () => {
-  assert.match(buildNoReplyText('', true), /^Dany Clean Pro: TESTE - Lead sem resposta há 3 minutos\./);
+  assert.match(buildNoReplyText('', true), /^TESTE - Lead sem resposta há 3 minutos\./);
 });

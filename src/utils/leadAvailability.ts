@@ -1,5 +1,5 @@
-// Horários que dá para oferecer a UM lead: agenda inteligente (dias com casa da
-// Dany perto do endereço dela), Recados para o Claude (Manhã/Tarde) e vagas
+// Horários que dá para oferecer a UM lead: agenda inteligente (dias com casa de
+// cliente perto do endereço dela), Recados para o Claude (Manhã/Tarde) e vagas
 // livres no Google Calendar. Mesma conta que a calculadora faz para o lead aberto,
 // agora por lead, para o atendimento automático propor horários de verdade.
 import { PricingConfig, ServiceType } from '../types/pricing';

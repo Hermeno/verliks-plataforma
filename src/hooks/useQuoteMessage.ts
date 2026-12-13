@@ -11,6 +11,7 @@ import {
 import { CalendarAvailabilityResult } from '../utils/googleCalendarApi';
 import { formatOfficialCityName } from '../utils/cityFormatter';
 import { usePromotions } from '../utils/promotionsClient';
+import { activeSenderNames } from '../utils/workspace';
 
 interface UseQuoteMessageArgs {
   input: LeadInputState;
@@ -47,6 +48,7 @@ export function useQuoteMessage({
   // Promoções das Configurações: a mensagem refaz sozinha quando a lista muda.
   const { promotions } = usePromotions();
   const { english, portuguese, maxWords } = buildQuoteMessages(
+    activeSenderNames(),
     input,
     calc,
     finalPrimaryPrice,

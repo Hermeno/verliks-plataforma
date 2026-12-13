@@ -5,6 +5,7 @@ import { applyParsedPayloadToInput } from './leadInputFromParsed';
 import { buildQuoteMessages } from './messageBuilder';
 import { calculateQuote } from './pricingEngine';
 import type { CalendarAvailabilityResult } from './googleCalendarApi';
+import type { SenderNames } from '../../shared/brand';
 
 /** Formato mínimo de uma mensagem do Messenger (igual ao do hook useMessengerInbox). */
 export interface MessengerMessageLike {
@@ -17,7 +18,7 @@ export interface MessengerMessageLike {
 /**
  * Mensagem que sai "da Página" sem texto nem anexo: é a resposta automática que o
  * Facebook solta sozinho (por exemplo quando a cliente manda o formulário do anúncio).
- * Não é resposta da Dany, então não tira a vez da cliente.
+ * Não é resposta da empresa, então não tira a vez da cliente.
  */
 export function isAutoOutbound(m: MessengerMessageLike): boolean {
   return m.direction === 'out' && (m.auto === true || (!m.text.trim() && m.attachments.length === 0));
@@ -51,6 +52,7 @@ export interface MessengerFormQuote {
  * Nada é enviado daqui.
  */
 export function buildMessengerFormQuote(
+  names: SenderNames,
   formText: string,
   config: PricingConfig,
   receivedAt: string,
@@ -72,6 +74,7 @@ export function buildMessengerFormQuote(
   const finalPrimaryPrice = calc.effectiveDefaultPrimaryPrice;
   const finalRecurringPrice = calc.isRecurring ? calc.recurringTablePrice : null;
   const { english, portuguese } = buildQuoteMessages(
+    names,
     input,
     calc,
     finalPrimaryPrice,

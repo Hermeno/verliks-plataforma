@@ -7,10 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { prepareServerFirstMessages, pickFreshLeads, type ServerOffer } from './firstQuoteServer.ts';
 import { buildServerFirstOffers } from './generated/firstQuote.js';
-import { DEFAULT_PROMOTIONS } from './promotionRules.ts';
 import type { FacebookLeadDto } from './facebookLeads.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
+// Promoção da empresa nº 1 (o padrão do código é nenhuma).
+const DANY_PROMOTIONS = JSON.parse(fs.readFileSync(path.join(root, 'scripts/tenant1/defaults.json'), 'utf8')).promotions;
+const names = { senderName: 'Maria', businessName: 'Brilho Limpezas' };
 const NOW = Date.parse('2026-12-10T08:00:00Z'); // 3h da manhã em CT
 
 function lead(over: Partial<FacebookLeadDto> = {}): FacebookLeadDto {
@@ -57,7 +59,7 @@ test('pacote gerado está em dia com src/ (rode npm run build:first-quote)', () 
 
 test('servidor monta a mesma 1ª mensagem com preço, brinde, origem e STOP', async () => {
   const config = await defaultConfig();
-  const r = buildServerFirstOffers({ leads: [lead()], config, promotions: DEFAULT_PROMOTIONS, calendarEvents: null, now: NOW });
+  const r = buildServerFirstOffers({ leads: [lead()], config, promotions: DANY_PROMOTIONS, calendarEvents: null, now: NOW, names });
   assert.equal(r.problem, '');
   assert.equal(r.offers.length, 1);
   const o = r.offers[0];
@@ -72,7 +74,7 @@ test('servidor monta a mesma 1ª mensagem com preço, brinde, origem e STOP', as
 
 test('sem quartos/banheiros: mensagem SEM preço, pergunta o tamanho e avisa', async () => {
   const config = await defaultConfig();
-  const r = buildServerFirstOffers({ leads: [lead({ answers: [] })], config, promotions: DEFAULT_PROMOTIONS, calendarEvents: null, now: NOW });
+  const r = buildServerFirstOffers({ leads: [lead({ answers: [] })], config, promotions: DANY_PROMOTIONS, calendarEvents: null, now: NOW, names });
   const o = r.offers[0];
   assert.equal(o.noPrice, true);
   assert.doesNotMatch(o.textEn, /\$/);
@@ -81,6 +83,15 @@ test('sem quartos/banheiros: mensagem SEM preço, pergunta o tamanho e avisa', a
   assert.match(o.textEn, /Facebook ad/);
   assert.match(o.textEn, /Reply STOP to opt out\.$/);
   assert.match(o.warning, /SEM PREÇO/);
+});
+
+test('sem o nome da empresa ou de quem assina: não monta nada', async () => {
+  const config = await defaultConfig();
+  for (const bad of [undefined, { senderName: '', businessName: 'Brilho Limpezas' }, { senderName: 'Maria', businessName: ' ' }]) {
+    const r = buildServerFirstOffers({ leads: [lead()], config, promotions: [], calendarEvents: null, now: NOW, names: bad });
+    assert.equal(r.offers.length, 0);
+    assert.match(r.problem, /nome/);
+  }
 });
 
 test('sem Configurações no servidor: não inventa nada', () => {

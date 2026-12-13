@@ -2,7 +2,7 @@
 //
 // Sinais confiáveis (todos saem do próprio app):
 //   sms          SMS enviado pelo número da empresa (Twilio) para o telefone do lead
-//   email        e-mail enviado pelo app (Gmail da Dany) para o e-mail do lead
+//   email        e-mail enviado pelo app (Gmail da empresa) para o e-mail do lead
 //   calculadora  orçamento salvo na calculadora para esse telefone/e-mail (firstOutboundAt)
 // Contato feito fora do app (WhatsApp ou celular pessoal) não deixa sinal: aí
 // só o botão "Respondido" registra.

@@ -166,6 +166,12 @@ test('servidor sem serverOnly e sem o id da empresa nº 1 fora do LEGACY_WORKSPA
   }
 });
 
+test('P1-11: empresa nova começa sem promoções (nada da geladeira da nº 1)', async () => {
+  const fresh = await call('GET', '/api/promotions', B());
+  assert.equal(fresh.status, 200);
+  assert.deepEqual([fresh.json.promotions, fresh.json.isDefault], [[], true]);
+});
+
 test('P1-07: promoções salvas em A não aparecem em B', async () => {
   const fresh = await call('GET', '/api/promotions', B());
   assert.equal(fresh.status, 200);
@@ -278,6 +284,7 @@ test('P1-08: uma rodada de A em andamento não faz a de B pular', async () => {
 
   const tickDeps = (wid: string, loadThreads: () => Promise<never[]>) => ({
     workspaceId: wid,
+    senderName: 'Bia',
     store: createAutopilotStore(() => null, wid),
     loadThreads,
     leadNameFor: async () => '',

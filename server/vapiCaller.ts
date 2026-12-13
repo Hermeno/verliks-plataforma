@@ -5,6 +5,7 @@
 // Firestore da empresa (private/vapiCaller), com a mesma criptografia da agenda.
 // Nunca volta para o navegador.
 
+import type { SenderNames } from '../shared/brand.ts';
 import { decrypt, encrypt, getServerFirestore } from './googleCalendarOAuth.ts';
 import { integrationsFor } from './integrations.ts';
 import { privateDoc } from './workspaceContext.ts';
@@ -81,7 +82,7 @@ function serviceWords(service: string): string {
 }
 
 /** Primeira frase da IA: quem é, por que está ligando (formulário/pedido) e aviso de gravação (lei de CT). */
-export function buildCallFirstMessage(name: string, reason: CallReason = 'callback', origin = '', service = ''): string {
+export function buildCallFirstMessage({ businessName }: SenderNames, name: string, reason: CallReason = 'callback', origin = '', service = ''): string {
   const first = (name || '').trim().split(/\s+/)[0] || '';
   const hi = first ? `Hi ${first}` : 'Hi';
   const what = serviceWords(service);
@@ -92,11 +93,11 @@ export function buildCallFirstMessage(name: string, reason: CallReason = 'callba
       : source === 'your request'
         ? `you asked us about a ${what} quote`
         : `you filled out ${source} asking about a ${what} quote`;
-  return `${hi}, this is the Dany Clean Pro assistant. I'm calling because ${why}, and I'd like to understand a little better what you need. Just so you know, this call may be recorded. Is now a good time?`;
+  return `${hi}, this is the ${businessName} assistant. I'm calling because ${why}, and I'd like to understand a little better what you need. Just so you know, this call may be recorded. Is now a good time?`;
 }
 
 /** Regras da ligação de SAÍDA, somadas ao prompt do assistente só nesta ligação. */
-export function buildOutboundCallRules(reason: CallReason, source: string, summary: string): string {
+export function buildOutboundCallRules({ senderName, businessName }: SenderNames, reason: CallReason, source: string, summary: string): string {
   return [
     'OUTBOUND CALL (this overrides any instruction that assumes the customer called you):',
     `- You are calling the customer. ${reason === 'callback' ? 'She asked us to call her back.' : `She filled out ${source} asking for a cleaning quote.`} Never ask why she called.`,
@@ -105,8 +106,8 @@ export function buildOutboundCallRules(reason: CallReason, source: string, summa
     '- Tone: polite, warm and confident, like an experienced professional. Short sentences, one question at a time, let her talk.',
     '- Objections: answer in one or two natural sentences, then move forward with one question. Price: explain what is included and the value (supplies, trained team, insured, attention to detail); only mention promotions listed below, never invent discounts. "I need to think": ask what would help her decide and offer to text the details. "Not now": respect it, offer to text the quote and ask for a better time. Never push more than once on the same point.',
     '- Deep cleaning: politely ask her to text at least 3 photos (kitchen, one bathroom and the living room) to the number we texted from, so the price is fair.',
-    '- If dates are listed below, offer two of them. Do not promise any date that is not listed; say Dany will confirm the exact time by text.',
-    '- Never say you are a person. If asked, say you are the Dany Clean Pro virtual assistant.',
+    `- If dates are listed below, offer two of them. Do not promise any date that is not listed; say ${senderName} will confirm the exact time by text.`,
+    `- Never say you are a person. If asked, say you are the ${businessName} virtual assistant.`,
     summary ? `WHAT WE KNOW:\n${summary}` : '',
   ]
     .filter(Boolean)
@@ -147,6 +148,8 @@ export async function placeVapiCall(wid: string, input: {
   reason?: CallReason;
   origin?: string;
   service?: string;
+  /** Nomes da empresa (settings/profile) para a abertura e as regras. */
+  names: SenderNames;
 }): Promise<{ callId: string }> {
   const ids = await vapiIds(wid);
   if (!ids) throw new Error(NOT_AVAILABLE);
@@ -156,7 +159,7 @@ export async function placeVapiCall(wid: string, input: {
   const reason = input.reason || 'callback';
   const apiKey = decrypt(stored.encryptedApiKey, stored.keyId);
   if (apiKey === null) throw new Error('A chave da Vapi precisa ser colada de novo no cartão do atendimento.');
-  const rules = buildOutboundCallRules(reason, describeLeadSource(input.origin || ''), input.summary.slice(0, 1500));
+  const rules = buildOutboundCallRules(input.names, reason, describeLeadSource(input.origin || ''), input.summary.slice(0, 1500));
   const model = await loadAssistantModel(apiKey, ids.assistantId);
   const call = (withModel: boolean) => fetch(CALL_ENDPOINT, {
     method: 'POST',
@@ -166,7 +169,7 @@ export async function placeVapiCall(wid: string, input: {
       phoneNumberId: ids.phoneNumberId,
       customer: { number: input.phone, ...(input.name ? { name: input.name.slice(0, 40) } : {}) },
       assistantOverrides: {
-        firstMessage: buildCallFirstMessage(input.name, reason, input.origin || '', input.service || ''),
+        firstMessage: buildCallFirstMessage(input.names, input.name, reason, input.origin || '', input.service || ''),
         ...(withModel && model ? { model: withOutboundRules(model, rules) } : {}),
         variableValues: {
           customerName: input.name || '',

@@ -76,7 +76,7 @@ export const FacebookLeadsCard: React.FC<FacebookLeadsCardProps> = ({ state, onO
   const [testNotice, setTestNotice] = useState<string | null>(null);
   const { configured, pending, loading, error, refresh, mark, removeTestLead } = state;
 
-  // Lead de teste: também conta os 3 minutos no servidor (aviso só para a Dany, nunca para cliente).
+  // Lead de teste: também conta os 3 minutos no servidor (aviso só para a dona, nunca para cliente).
   const createTestLead = () => {
     pending.filter(isTestLead).forEach((l) => responses.forgetTestLead(l.id));
     const lead = state.createTestLead();

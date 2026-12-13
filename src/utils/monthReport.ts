@@ -2,7 +2,8 @@
 // lançamentos num resumo para guardar, imprimir ou mandar ao contador.
 // Só lê os dados que já existem; não grava nada.
 import { FinanceJob, formatDollars, paymentMethodLabel } from './financeJobs';
-import { COMPANY_NAME, HelperPayment } from './helperPayments';
+import { HelperPayment } from './helperPayments';
+import { PLATFORM_NAME } from '../../shared/brand';
 import { CashEntry, cashCategoryLabel } from './cashEntries';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -270,9 +271,9 @@ const money = (n: number) => formatDollars(n);
 const signed = (n: number) => `${n < 0 ? '−' : ''}${formatDollars(Math.abs(n))}`;
 
 /** Texto simples para copiar (WhatsApp, e-mail, bloco de notas). */
-export function monthReportText(r: MonthReport): string {
+export function monthReportText(r: MonthReport, businessName: string): string {
   const out: string[] = [
-    `${COMPANY_NAME} — Fechamento de ${r.label}`,
+    `${businessName} — Fechamento de ${r.label}`,
     '',
     `ENTROU: ${money(r.totalIn)}`,
     `  Serviços das casas: ${money(r.inServices)}`,
@@ -346,7 +347,7 @@ export function monthReportCsv(r: MonthReport): string {
 }
 
 export function monthReportFileName(r: MonthReport, ext: string): string {
-  return `dany-clean-pro-fechamento-${r.monthKey}.${ext}`;
+  return `${PLATFORM_NAME.toLowerCase()}-fechamento-${r.monthKey}.${ext}`;
 }
 
 function esc(s: string): string {
@@ -354,7 +355,7 @@ function esc(s: string): string {
 }
 
 /** Página para imprimir ou salvar em PDF. */
-export function monthReportHtml(r: MonthReport): string {
+export function monthReportHtml(r: MonthReport, businessName: string): string {
   const row = (label: string, value: string, cls = '') => `<tr class="${cls}"><th>${esc(label)}</th><td>${esc(value)}</td></tr>`;
   const housesRows = r.houses
     .map(
@@ -374,7 +375,7 @@ export function monthReportHtml(r: MonthReport): string {
 <td>${esc(l.category)}</td><td>${esc(l.method)}</td><td class="n ${l.total < 0 ? 'out' : 'in'}">${esc(signed(l.total))}</td></tr>`
     )
     .join('');
-  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Fechamento ${esc(r.label)} — ${esc(COMPANY_NAME)}</title>
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Fechamento ${esc(r.label)} — ${esc(PLATFORM_NAME)}</title>
 <style>
   *{box-sizing:border-box} body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;padding:28px;background:#fff;font-size:13px}
   .w{max-width:780px;margin:0 auto} h1{margin:0;font-size:22px} .sub{color:#555;margin-top:4px}
@@ -388,7 +389,7 @@ export function monthReportHtml(r: MonthReport): string {
   .due{color:#be123c} .note{color:#666;font-size:11px;margin-top:18px} .test{margin-top:12px;padding:6px;border:2px dashed #c00;color:#c00;font-weight:700;text-align:center}
   @media print{body{padding:0} h2{break-after:avoid} tr{break-inside:avoid}}
 </style></head><body><div class="w">
-<h1>${esc(COMPANY_NAME)}</h1><div class="sub">Fechamento do mês — ${esc(r.label)} (${esc(ddmmyyyy(r.from))} a ${esc(ddmmyyyy(r.to))})</div>
+<h1>${esc(businessName)}</h1><div class="sub">Fechamento do mês — ${esc(r.label)} (${esc(ddmmyyyy(r.from))} a ${esc(ddmmyyyy(r.to))})</div>
 ${r.includeTests && r.lines.some((l) => l.isTest) ? '<div class="test">ATENÇÃO: inclui dados de TESTE</div>' : ''}
 <div class="cards">
 <div class="card"><p>Entrou</p><b class="in">${esc(money(r.totalIn))}</b></div>

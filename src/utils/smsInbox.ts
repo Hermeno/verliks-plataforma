@@ -53,7 +53,7 @@ export function stripOptOutNotice(text: string): string {
 }
 
 /**
- * Primeira mensagem para a cliente: o texto já se apresenta como Dany Clean Pro;
+ * Primeira mensagem para a cliente: o texto já se apresenta com o nome da empresa;
  * aqui só garante o "Reply STOP to opt out." no final.
  */
 export function buildFirstSmsDraft(text: string, firstMessage: boolean): string {

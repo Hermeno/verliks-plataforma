@@ -1,12 +1,8 @@
 // Promoções no app: lê do servidor (Configurações > Promoções) e guarda uma cópia
-// para a 1ª mensagem pronta. Antes de carregar vale o padrão (geladeira), igual ao
-// servidor, então nada muda enquanto a lista não chega.
+// para a 1ª mensagem pronta. Antes de carregar, nenhuma promoção (igual ao servidor
+// para empresa sem nada salvo).
 import { useEffect, useState } from 'react';
-import {
-  DEFAULT_PROMOTIONS,
-  sanitizePromotions,
-  type PromotionConfig,
-} from '../../server/promotionRules.ts';
+import { sanitizePromotions, type PromotionConfig } from '../../server/promotionRules.ts';
 import { apiFetch } from './apiClient';
 
 export type { PromotionConfig } from '../../server/promotionRules.ts';
@@ -20,7 +16,7 @@ export interface PromotionsState {
 }
 
 let current: PromotionsState = {
-  promotions: DEFAULT_PROMOTIONS.map((p) => ({ ...p })),
+  promotions: [],
   updatedAt: null,
   updatedBy: null,
   isDefault: true,

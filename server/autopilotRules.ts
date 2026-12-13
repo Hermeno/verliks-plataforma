@@ -1,8 +1,8 @@
 // Atendimento automático: regras puras (sem rede, sem banco), para dar para testar.
 //
 // O motor olha cada conversa de SMS e decide UMA coisa: responder, mandar
-// seguimento, passar para a Dany, ligar (a cliente pediu), parar (STOP) ou nada.
-// Ele nunca decide preço, desconto nem horário: isso fica com o Copiloto e com a Dany.
+// seguimento, passar para a dona, ligar (a cliente pediu), parar (STOP) ou nada.
+// Ele nunca decide preço, desconto nem horário: isso fica com o Copiloto e com a dona.
 //
 // Sem "parameter properties", enum ou namespace (o servidor roda com `node server.ts`).
 
@@ -28,7 +28,7 @@ export type AutoActionKind = 'reply' | 'followup' | 'handoff' | 'call_request' |
 
 export interface AutoDecision {
   kind: AutoActionKind;
-  /** Motivos em português (para a Dany ler). */
+  /** Motivos em português (para a dona ler). */
   reasons: string[];
   /** Mensagens da cliente ainda sem resposta (texto junto). */
   clientText: string;
@@ -36,7 +36,7 @@ export interface AutoDecision {
   basedOnSid: string;
   /** Seguimento: 1 (dia 1), 2 (dia 3), 3 (dia 7). */
   followUpStep?: 1 | 2 | 3;
-  /** Resposta pronta pelo Copiloto, mas SEMPRE com o clique da Dany (preço, agenda, "não"). */
+  /** Resposta pronta pelo Copiloto, mas SEMPRE com o clique da dona (preço, agenda, "não"). */
   assist?: boolean;
 }
 
@@ -75,7 +75,7 @@ const HANDOFF_RULES: { pattern: RegExp; reason: string; assist?: boolean }[] = [
   {
     pattern:
       /\b(are you (?:a )?(?:bot|robot|real|human|ai|a person|automated)|is this (?:a )?(?:bot|robot|real person|automated|ai)|real person|talk to (?:a )?(?:human|person|someone real)|chat ?gpt|artificial intelligence)\b/i,
-    reason: 'perguntou se está falando com robô (a Dany responde, nunca dizer que é pessoa)',
+    reason: 'perguntou se está falando com robô (a dona responde, nunca dizer que é pessoa)',
   },
   {
     pattern:
@@ -112,7 +112,7 @@ export function handoffReasons(body: string): string[] {
   return classifyClientText(body).handoff;
 }
 
-/** handoff = só a Dany (sem rascunho); assist = rascunho pronto, sempre com o clique dela. */
+/** handoff = só a dona (sem rascunho); assist = rascunho pronto, sempre com o clique dela. */
 export function classifyClientText(body: string): { handoff: string[]; assist: string[] } {
   const text = body || '';
   const handoff: string[] = [];
@@ -354,7 +354,7 @@ function normalizeForCompare(text: string): string {
 export function sendBlockReason(input: SendGuardInput): string {
   if (input.paused) return 'Atendimento automático pausado.';
   if (input.optedOut) return 'A cliente pediu STOP.';
-  if (input.takenOver) return 'A Dany assumiu esta conversa.';
+  if (input.takenOver) return 'A equipe assumiu esta conversa.';
   if (input.threadChanged) return 'A conversa mudou depois do rascunho.';
   if (!input.replyToRecentClient && !isWithinSendingWindow(input.now, input.window)) return `Fora do horário (${describeWindow(input.window || DEFAULT_WINDOW)}).`;
   if (input.sentTodayTotal >= input.dailyCap) return `Limite do dia atingido (${input.dailyCap}).`;

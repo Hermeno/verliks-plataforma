@@ -39,24 +39,6 @@ export interface PromotionConfig {
 
 export const MAX_PROMOTIONS = 10;
 
-/** Mantém o comportamento de antes (brinde da geladeira para leads de 08/12/2026 em diante). */
-export const DEFAULT_PROMOTIONS: PromotionConfig[] = [
-  {
-    id: 'geladeira-por-dentro',
-    name: 'Geladeira por dentro',
-    active: true,
-    type: 'brinde',
-    giftEn: 'the inside of your fridge',
-    giftPt: 'a geladeira por dentro',
-    percent: 0,
-    amountOff: 0,
-    firstCleaningOnly: true,
-    leadsFrom: '2026-12-08',
-    expiresAt: '',
-    skipIfExtra: 'geladeira',
-  },
-];
-
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function cleanText(value: unknown, max: number): string {
@@ -239,7 +221,7 @@ export function buildPromotionRule(
     finalPrice !== null && typeof options.finalPrimary === 'number'
       ? ` Preço da tabela $${Math.round(options.finalPrimary)}; com a promoção fica $${finalPrice}. Use EXATAMENTE esses valores, nunca outro.`
       : '';
-  const base = `PROMOÇÃO ATIVA "${promo.name}" (configurada pelo Wagner, a ÚNICA oferta permitida): ${describeOfferPt(promo)}.${until}${priceLine} PROIBIDO oferecer qualquer outro brinde, desconto ou promoção.`;
+  const base = `PROMOÇÃO ATIVA "${promo.name}" (configurada pela empresa, a ÚNICA oferta permitida): ${describeOfferPt(promo)}.${until}${priceLine} PROIBIDO oferecer qualquer outro brinde, desconto ou promoção.`;
   if (options.alreadyMentioned) {
     return `${base} Já foi falada nesta conversa: não repita. Só se ela estiver hesitando depois do preço (vou pensar, achou caro, vai falar com o marido) pode lembrar UMA vez, curto. Se ela perguntar, confirme que continua valendo.`;
   }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { LeadQuoteRecord } from '../types/pricing';
 import { GoogleCalendarEvent } from '../utils/googleCalendarApi';
+import { activeSenderNames } from '../utils/workspace';
 import {
   REMINDER_KIND_LABELS,
   ReminderKind,
@@ -228,6 +229,7 @@ const ReminderCard: React.FC<ReminderCardProps> = ({
   const [copied, setCopied] = useState(false);
 
   const { text, blockedReason } = buildReminderMessage(
+    activeSenderNames(),
     kind,
     service,
     googleReviewLink

@@ -7,6 +7,7 @@ import { apiFetch } from './apiClient';
 import type { FacebookLead, FacebookLeadMark } from './facebookLeads';
 import type { AvailabilityBridge } from './leadAvailability';
 import { buildNewLeadOffers, type NewLeadOffer } from './newLeadOffers';
+import type { SenderNames } from '../../shared/brand';
 
 export { buildNewLeadOffers, type NewLeadOffer } from './newLeadOffers';
 
@@ -15,6 +16,7 @@ const RESEND_EVERY_MS = 10 * 60_000;
 /** Manda os leads novos para o servidor (quando a lista muda, ou a cada 10 min). */
 export function useAutopilotNewLeadsSync(
   enabled: boolean,
+  names: SenderNames,
   leads: FacebookLead[],
   marks: Record<string, { mark: FacebookLeadMark; at: string }>,
   config: PricingConfig,
@@ -27,7 +29,7 @@ export function useAutopilotNewLeadsSync(
     const timer = window.setTimeout(() => {
       let offers: NewLeadOffer[];
       try {
-        offers = buildNewLeadOffers(leads, marks, config, Date.now(), calendar);
+        offers = buildNewLeadOffers(names, leads, marks, config, Date.now(), calendar);
       } catch {
         return;
       }
@@ -51,7 +53,7 @@ export function useAutopilotNewLeadsSync(
         });
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [enabled, leads, marks, config, calendar, onCreated]);
+  }, [enabled, names, leads, marks, config, calendar, onCreated]);
 }
 
 /**

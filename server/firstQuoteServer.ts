@@ -3,7 +3,7 @@
 // O texto sai do mesmo código da calculadora (server/generated/firstQuote.js,
 // gerado de src/utils/newLeadOffers.ts): preço da tabela, vaga na agenda, brinde
 // das Promoções e origem do pedido. Faltou quartos/banheiros = mensagem SEM preço
-// perguntando o tamanho da casa, e a Dany recebe um aviso.
+// perguntando o tamanho da casa, e a dona recebe um aviso.
 //
 // Aqui só se cria o item "1ª mensagem" (o mesmo que o app cria). Quem envia é a
 // rodada do atendimento automático, com todas as travas de sempre (horário do SMS,
@@ -13,7 +13,7 @@
 
 import type { FacebookLeadDto } from './facebookLeads.ts';
 
-/** Só lead que chegou há pouco: lead mais velho já foi visto pela Dany na tela. */
+/** Só lead que chegou há pouco: lead mais velho já foi visto pela dona na tela. */
 export const SERVER_FIRST_MAX_AGE_MS = 3 * 60 * 60_000;
 
 export interface ServerOffer {
@@ -87,7 +87,7 @@ export async function prepareServerFirstMessages(leads: FacebookLeadDto[], deps:
     result.noPrice += 1;
     try {
       await deps.alertOwners(
-        `Dany Clean Pro: lead ${firstName(offer.leadName)} veio SEM quartos/banheiros. A 1a mensagem vai SEM preco, perguntando. Mande o preco quando ela responder.`
+        `lead ${firstName(offer.leadName)} veio SEM quartos/banheiros. A 1a mensagem vai SEM preco, perguntando. Mande o preco quando ela responder.`
       );
     } catch (err) {
       deps.log?.(`1ª mensagem (servidor): aviso de sem preço não saiu: ${err instanceof Error ? err.message : err}`);

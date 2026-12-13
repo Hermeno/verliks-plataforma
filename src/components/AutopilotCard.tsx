@@ -134,7 +134,7 @@ interface AutopilotCardProps {
 
 /**
  * Cartão "Atendimento automático (SMS)". O motor prepara as respostas e os
- * seguimentos; aqui a Dany confere e envia com 1 clique, passa para ela mesma
+ * seguimentos; aqui a dona confere e envia com 1 clique, passa para ela mesma
  * ("Eu assumo") ou descarta. "Pausar tudo" para o motor na hora.
  */
 export const AutopilotCard: React.FC<AutopilotCardProps> = ({ enabled, onOpenSmsConversation, onSummary, readOnly = false }) => {

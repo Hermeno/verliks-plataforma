@@ -1,4 +1,4 @@
-// Conversas do Messenger da Página do Facebook (Dany Clean Pro).
+// Conversas do Messenger da Página do Facebook da empresa.
 //
 // Igual aos leads: o app BUSCA as conversas na Graph API quando está aberto
 // (Conversations API), sem webhook. Assim o endereço do AI Studio pode mudar.

@@ -28,7 +28,7 @@ export interface FacebookLead {
   street: string;
   state: string;
   answers: FacebookLeadAnswer[];
-  /** De onde veio: Facebook (padrão) ou o site danycleanpro.com. */
+  /** De onde veio: Facebook (padrão) ou o site da empresa. */
   origin?: 'facebook' | 'site';
   /** Nome curto da origem para o cartão (ex.: "Ligação", "SMS"). */
   originLabel?: string;

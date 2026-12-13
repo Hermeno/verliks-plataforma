@@ -179,7 +179,7 @@ import {
   reconcileRemoteHelpersWithLocal,
   reconcileRemoteLeadsWithLocal,
   savePricingToFirestore,
-  subscribeBusinessName,
+  subscribeSenderNames,
   subscribeWorkspaceData,
   updateSyncMetaLastBackup,
   upsertHelperToFirestore,
@@ -188,6 +188,7 @@ import {
 import {
   clearWorkspaceStorage,
   OWNER_ONLY_NOTE,
+  setActiveSenderNames,
   setActiveWorkspace,
   type WorkspaceMe,
 } from './utils/workspace';
@@ -219,8 +220,17 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
   const has = (feature: Feature) => me.features.includes(feature);
   // Equipe (staff) usa o dia a dia; ajustes, conexões e apagar ficam com a dona (o servidor recusa).
   const isOwner = me.role === 'owner';
-  const [businessName, setBusinessName] = useState(me.workspace.businessName);
-  useEffect(() => subscribeBusinessName(setBusinessName), []);
+  // Quem assina e o nome da empresa (settings/profile), ao vivo: vão nos textos para as clientes.
+  const [senderNames, setSenderNames] = useState({ senderName: me.workspace.senderName, businessName: me.workspace.businessName });
+  const { businessName } = senderNames;
+  useEffect(
+    () =>
+      subscribeSenderNames((names) => {
+        setActiveSenderNames(names);
+        setSenderNames(names);
+      }),
+    []
+  );
   // Cadeado depois de um 402 do servidor; um aviso por recurso, para consultas em segundo plano não repetirem.
   const [planLockFeature, setPlanLockFeature] = useState<Feature | null>(null);
   const shownPlanLocksRef = useRef(new Set<Feature>());
@@ -913,7 +923,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
     [calendarIntegration.connected, calendarIntegration.syncSucceeded, calendarIntegration.events]
   );
   useAutopilotContextSync(hasAutomations, history, config, autopilotCalendar);
-  useAutopilotNewLeadsSync(hasAutomations, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
+  useAutopilotNewLeadsSync(hasAutomations, senderNames, facebookLeads.leads, facebookLeads.marks, config, autopilotCalendar);
   useQuoteConfigSync(hasAutomations && isOwner, config);
 
   // "Recados para o Claude": Manhã e Tarde de cada dia (Não pode / Pode /
@@ -1432,6 +1442,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
         : 'Orçamento enviado';
 
     const initialQuoteMsgs = buildQuoteMessages(
+      senderNames,
       input,
       calc,
       finalPrimaryPrice,
@@ -2998,6 +3009,7 @@ export default function App() {
         } else {
           const me = { ...body, features: Array.isArray(body.features) ? body.features : [] } as WorkspaceMe;
           setActiveWorkspace(me.workspace.id);
+          setActiveSenderNames(me.workspace);
           setShell({ phase: 'ready', me });
         }
       } catch {
@@ -3028,6 +3040,7 @@ export default function App() {
         onDone={(me) => {
           if (!me) return setShell({ phase: 'loading' });
           setActiveWorkspace(me.workspace.id);
+          setActiveSenderNames(me.workspace);
           setShell({ phase: 'ready', me });
         }}
         onSignOut={() => signOut()}

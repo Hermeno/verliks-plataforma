@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, Minus, Plus, Scale } from 'lucide-react';
 import { FinanceJob, PAYMENT_METHODS, PaymentMethod, formatDollars } from '../utils/financeJobs';
 import type { HelperPayment } from '../utils/helperPayments';
+import { activeSenderNames } from '../utils/workspace';
 import {
   CashCategory,
   CashEntry,
@@ -114,7 +115,7 @@ export function CashFlowSection({
 
   const copySummary = async () => {
     try {
-      await navigator.clipboard.writeText(summaryText(range.label, s, movements));
+      await navigator.clipboard.writeText(summaryText(range.label, s, movements, activeSenderNames().businessName));
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {

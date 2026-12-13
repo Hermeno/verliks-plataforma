@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Printer, Receipt, UserRound, X } from 'lucide-react';
 import type { PotentialHelperRecord } from '../types/pricing';
 import { PAYMENT_METHODS, PaymentMethod, formatDollars, paymentMethodLabel } from '../utils/financeJobs';
+import { activeSenderNames } from '../utils/workspace';
 import {
   HelperPayment,
   helperTotals,
@@ -46,7 +47,7 @@ function printReceipt(p: HelperPayment): boolean {
   const w = window.open('', '_blank', 'width=720,height=900');
   if (!w) return false;
   w.document.open();
-  w.document.write(receiptHtml(p));
+  w.document.write(receiptHtml(p, activeSenderNames().businessName));
   w.document.close();
   w.focus();
   setTimeout(() => w.print(), 300);
@@ -149,7 +150,7 @@ export function HelperPaymentsSection({
 
   const copyReceipt = async (p: HelperPayment) => {
     try {
-      await navigator.clipboard.writeText(receiptText(p));
+      await navigator.clipboard.writeText(receiptText(p, activeSenderNames().businessName));
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
@@ -420,7 +421,7 @@ export function HelperPaymentsSection({
             </div>
             <iframe
               title="Recibo"
-              srcDoc={receiptHtml(receipt)}
+              srcDoc={receiptHtml(receipt, activeSenderNames().businessName)}
               sandbox=""
               className="w-full flex-1 min-h-[420px] bg-white"
             />

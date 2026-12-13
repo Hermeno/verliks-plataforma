@@ -2,14 +2,14 @@
 //
 // Para cada lead que chega (Facebook ou site) o servidor guarda só HORÁRIOS:
 //   arrivedAt    quando o lead chegou (createdAt do lead)
-//   alertedAt    quando saiu o 1º aviso por SMS para a Dany (se saiu)
+//   alertedAt    quando saiu o 1º aviso por SMS para a dona (se saiu)
 //   respondedAt  a 1ª resposta: a hora MAIS CEDO entre o botão "Respondido",
 //                o 1º SMS/e-mail enviado pelo app e o orçamento salvo na calculadora
 //   respondedVia por onde foi (botao, sms, email, calculadora)
 //   adName       nome do anúncio da Meta (C1/C2), para o registro da campanha
 //   noReplyAt    quando saiu o 2º aviso "Lead sem resposta há 3 minutos"
 // Nome e telefone NÃO ficam aqui (o resumo do dia é só números). O nome só
-// entra no texto do SMS para a Dany, lido na hora do lead.
+// entra no texto do SMS para a dona, lido na hora do lead.
 //
 // Fica no Firestore workspaces/{empresa}/private/leadResponses (o navegador não lê
 // nem grava direto). Sem Firestore (teste local) fica na memória.
@@ -134,7 +134,7 @@ export function selectNoReplyDue(map: LeadResponseMap, nowMs: number): { due: st
 export function buildNoReplyText(name: string, test = false): string {
   const who = (name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   return [
-    `Dany Clean Pro: ${test ? 'TESTE - ' : ''}Lead sem resposta há 3 minutos.`,
+    `${test ? 'TESTE - ' : ''}Lead sem resposta há 3 minutos.`,
     who,
     'Abra a calculadora, responda e toque em "Respondido".',
   ]
@@ -143,7 +143,7 @@ export function buildNoReplyText(name: string, test = false): string {
 }
 
 export function buildTestArrivalText(): string {
-  return 'Dany Clean Pro: TESTE - lead novo (fictício, "Teste Cliente"). Se ninguém tocar em "Respondido" em 3 minutos, chega o 2º aviso.';
+  return 'TESTE - lead novo (fictício, "Teste Cliente"). Se ninguém tocar em "Respondido" em 3 minutos, chega o 2º aviso.';
 }
 
 /** Dia (AAAA-MM-DD) no horário de Connecticut. */

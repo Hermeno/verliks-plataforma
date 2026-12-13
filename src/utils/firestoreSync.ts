@@ -30,6 +30,7 @@ import {
   upgradePricingConfig,
 } from './storage';
 import { activeWorkspaceId } from './workspace';
+import type { SenderNames } from '../../shared/brand';
 
 
 export interface SyncMetaRecord {
@@ -904,13 +905,16 @@ export function subscribeWorkspaceData(
   };
 }
 
-/** Nome da empresa ao vivo (settings/profile), para a barra lateral e o cabeçalho. */
-export function subscribeBusinessName(onName: (name: string) => void): () => void {
+/** Nome da empresa e quem assina, ao vivo (settings/profile): barra lateral, cabeçalho e textos das clientes. */
+export function subscribeSenderNames(onNames: (names: SenderNames) => void): () => void {
   return onSnapshot(
     doc(db, 'workspaces', activeWorkspaceId(), 'settings', 'profile'),
     (snap) => {
-      const name = snap.get('businessName');
-      if (typeof name === 'string' && name.trim()) onName(name.trim());
+      const businessName = snap.get('businessName');
+      const senderName = snap.get('senderName');
+      if (typeof businessName === 'string' && businessName.trim() && typeof senderName === 'string' && senderName.trim()) {
+        onNames({ senderName: senderName.trim(), businessName: businessName.trim() });
+      }
     },
     (error) => console.warn('Não foi possível ler o nome da empresa:', error)
   );

@@ -13,11 +13,11 @@ export type SmsMode = 'off' | 'approve' | 'auto_delay';
 export interface AutopilotSettings {
   /** Botão "Pausar tudo": nada sai e nada novo é preparado. */
   paused: boolean;
-  /** off = motor desligado; approve = prepara e a Dany envia com 1 clique; auto_delay = envia sozinho após autoSendDelayMinutes. */
+  /** off = motor desligado; approve = prepara e a dona envia com 1 clique; auto_delay = envia sozinho após autoSendDelayMinutes. */
   smsMode: SmsMode;
   /** Seguimentos (dia 1/3/7) também saem sozinhos no modo automático. Começa desligado. */
   autoFollowUps: boolean;
-  /** Avisa por SMS os números do aviso de lead quando precisa da Dany ou a cliente pede ligação. */
+  /** Avisa por SMS os números do aviso de lead quando precisa da dona ou a cliente pede ligação. */
   ownerAlerts: boolean;
   /** Espera do modo automático antes de enviar (minutos, 1 a 10). */
   autoSendDelayMinutes: number;
@@ -90,7 +90,7 @@ export interface AutopilotItem {
   leadCreatedAt?: string;
   leadSource?: string;
   /** Ligação da IA (Vapi): id e quando. */
-  /** A Dany clicou fora do horário: sai sozinho quando abrir o horário (quem confirmou). */
+  /** A dona clicou fora do horário: sai sozinho quando abrir o horário (quem confirmou). */
   scheduledBy?: string;
   callId?: string;
   callAt?: string;
@@ -119,7 +119,7 @@ export interface AutopilotState {
   settings: AutopilotSettings;
   /** Último SMS já tratado por conversa (telefone +1...). */
   handled: Record<string, string>;
-  /** Conversas que a Dany assumiu, até quando (ISO). */
+  /** Conversas que a equipe assumiu, até quando (ISO). */
   takeover: Record<string, string>;
   /** Quem pediu STOP (ISO de quando). */
   stopped: Record<string, string>;

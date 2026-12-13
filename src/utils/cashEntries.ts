@@ -228,9 +228,9 @@ export function cashSummary(movements: Movement[]): CashSummary {
 }
 
 /** Texto simples do resumo (para copiar e guardar ou mandar ao contador). */
-export function summaryText(label: string, s: CashSummary, movements: Movement[]): string {
+export function summaryText(label: string, s: CashSummary, movements: Movement[], businessName: string): string {
   const lines = [
-    `Dany Clean Pro — ${label}`,
+    `${businessName} — ${label}`,
     `Entrou: ${formatDollars(s.totalIn)} (casas ${formatDollars(s.inHouses)}${s.inExtra ? `, extra ${formatDollars(s.inExtra)}` : ''})`,
     `Saiu: ${formatDollars(s.totalOut)} (Helpers ${formatDollars(s.outHelpers)}, despesas ${formatDollars(s.outExpenses)})`,
     `Sobrou: ${formatDollars(s.balance)}`,

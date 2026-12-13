@@ -140,12 +140,10 @@ function longDateEn(dateKey: string): string {
   });
 }
 
-export const COMPANY_NAME = 'Dany Clean Pro';
-
-/** Texto do recibo para copiar e colar (WhatsApp, SMS, e-mail). */
-export function receiptText(p: HelperPayment): string {
+/** Texto do recibo para copiar e colar (WhatsApp, SMS, e-mail). businessName: nome da empresa (settings/profile). */
+export function receiptText(p: HelperPayment, businessName: string): string {
   const lines = [
-    `${COMPANY_NAME} — Recibo / Receipt ${p.receiptNumber}`,
+    `${businessName} — Recibo / Receipt ${p.receiptNumber}`,
     `Helper: ${p.helperName}`,
     `Trabalho / Work date: ${longDatePt(p.workDateKey)} (${longDateEn(p.workDateKey)})`,
     p.houses.length ? `Casas / Houses: ${p.houses.join(', ')}` : '',
@@ -165,7 +163,7 @@ function esc(s: string): string {
 }
 
 /** Página do recibo para imprimir ou salvar em PDF. */
-export function receiptHtml(p: HelperPayment): string {
+export function receiptHtml(p: HelperPayment, businessName: string): string {
   const row = (pt: string, en: string, value: string, strong = false) =>
     `<tr><th>${esc(pt)}<span>${esc(en)}</span></th><td${strong ? ' class="total"' : ''}>${esc(value)}</td></tr>`;
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(p.receiptNumber)}</title>
@@ -182,7 +180,7 @@ export function receiptHtml(p: HelperPayment): string {
   @media print{body{padding:0}.r{border:none}}
 </style></head><body><div class="r">
 <div class="num">Recibo / Receipt<b>${esc(p.receiptNumber)}</b></div>
-<h1>${esc(COMPANY_NAME)}</h1><div class="sub">Recibo de pagamento de Helper / Helper payment receipt</div>
+<h1>${esc(businessName)}</h1><div class="sub">Recibo de pagamento de Helper / Helper payment receipt</div>
 <table>
 ${row('Helper', 'Helper', p.helperName)}
 ${row('Dia do trabalho', 'Work date', `${longDatePt(p.workDateKey)} (${longDateEn(p.workDateKey)})`)}
@@ -194,7 +192,7 @@ ${row('Forma de pagamento', 'Payment method', paymentMethodLabel(p.paymentMethod
 ${row('Pago em', 'Paid on', `${longDatePt(p.paidDateKey)} (${longDateEn(p.paidDateKey)})`)}
 ${p.notes ? row('Observação', 'Notes', p.notes) : ''}
 </table>
-<div class="sign"><div>${esc(COMPANY_NAME)}</div><div>${esc(p.helperName)}</div></div>
+<div class="sign"><div>${esc(businessName)}</div><div>${esc(p.helperName)}</div></div>
 ${p.isTest ? '<div class="test">TESTE — não é pagamento real</div>' : ''}
 </div></body></html>`;
 }

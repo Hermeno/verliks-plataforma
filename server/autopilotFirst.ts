@@ -2,7 +2,7 @@
 //
 // O app (que tem os preços e promoções das Configurações) monta a mesma 1ª
 // mensagem da "Proposta pronta" e manda para cá. Aqui só viram itens do cartão
-// "Atendimento automático" para a Dany enviar com 1 clique. Nunca saem sozinhas.
+// "Atendimento automático" para a dona enviar com 1 clique. Nunca saem sozinhas.
 //
 // Puro (sem Twilio/Firestore) para dar para testar.
 
@@ -27,7 +27,7 @@ export interface FirstMessageOffer {
   createdAt: string;
   textEn: string;
   textPt: string;
-  /** Aviso para a Dany (ex.: "o formulário não trouxe quartos/banheiros"). */
+  /** Aviso para a dona (ex.: "o formulário não trouxe quartos/banheiros"). */
   warning: string;
   /** De onde veio o pedido (ex.: 'Facebook · formulário "Quote"'). */
   source: string;
@@ -135,7 +135,7 @@ export function applyFirstOffers(
     }
     const until = offer.phone ? state.takeover[offer.phone] : '';
     if (until && Date.parse(until) > nowMs) {
-      skip('a Dany assumiu');
+      skip('a equipe assumiu');
       continue;
     }
     if (offer.phone && Object.values(state.items).some((i) => i.phone === offer.phone && isOpen(i))) {
@@ -159,7 +159,7 @@ export function applyFirstOffers(
       email: offer.email,
       leadCreatedAt: offer.createdAt,
       leadSource: offer.source || 'formulário',
-      // 1ª mensagem NUNCA sai sozinha: sempre o clique da Dany.
+      // 1ª mensagem NUNCA sai sozinha: sempre o clique da dona.
       sendAfter: null,
       autoBlockedReason: '',
       sentBy: '',
@@ -176,7 +176,7 @@ export function applyFirstOffers(
   return result;
 }
 
-/** Se a Dany já mandou SMS por outro caminho (ou a cliente escreveu), a 1ª mensagem some. */
+/** Se a dona já mandou SMS por outro caminho (ou a cliente escreveu), a 1ª mensagem some. */
 export function supersedeContactedFirsts(state: AutopilotState, contactedPhones: Set<string>, now: Date): number {
   let n = 0;
   for (const it of Object.values(state.items)) {

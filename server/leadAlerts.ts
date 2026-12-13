@@ -79,7 +79,7 @@ function clip(text: string, max: number): string {
 /** Texto curto (cabe em ~2 SMS) com o essencial para ligar/responder rápido. */
 export function buildLeadAlertText(lead: FacebookLeadDto): string {
   const from = lead.origin === 'site' ? `do site${lead.originLabel ? ` (${lead.originLabel})` : ''}` : 'do Facebook';
-  const lines = [`Dany Clean Pro: LEAD NOVO ${from}`];
+  const lines = [`LEAD NOVO ${from}`];
   lines.push(clip(lead.name || 'Sem nome', 40));
   if (lead.phone) lines.push(formatPhoneForSms(lead.phone));
   const place = [lead.city, lead.zip ? `ZIP ${lead.zip}` : ''].filter(Boolean).join(' ');
@@ -95,7 +95,7 @@ export function buildLeadAlertText(lead: FacebookLeadDto): string {
 }
 
 export function buildSummaryText(count: number): string {
-  return `Dany Clean Pro: ${count} LEADS NOVOS. Abra a calculadora para responder.`;
+  return `${count} LEADS NOVOS. Abra a calculadora para responder.`;
 }
 
 // ---------- memória dos ids já avisados ----------

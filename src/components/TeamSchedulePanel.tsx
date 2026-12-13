@@ -28,6 +28,7 @@ import {
   saveTeamSchedule,
 } from '../utils/teamSchedule';
 import { buildWhatsAppLink } from '../hooks/useQuoteMessage';
+import { activeSenderNames } from '../utils/workspace';
 
 interface TeamSchedulePanelProps {
   events: GoogleCalendarEvent[];
@@ -377,7 +378,7 @@ const ServiceCard: React.FC<ServiceCardProps> = ({
           {assigned.map((helper) => {
             const sent = notifiedAt[helper.id];
             const phoneOk = hasUsablePhone(helper.phone);
-            const href = buildWhatsAppLink(helper.phone, buildHelperMessage(helper, service));
+            const href = buildWhatsAppLink(helper.phone, buildHelperMessage(activeSenderNames(), helper, service));
             return (
               <li
                 key={helper.id}

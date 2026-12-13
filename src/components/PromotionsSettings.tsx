@@ -316,7 +316,7 @@ export const PromotionsSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly 
         )}
         {error && <span className="text-sm text-red-600">{error}</span>}
         {state.isDefault && !dirty && (
-          <span className="text-xs text-slate-500">Usando o padrão (geladeira por dentro). Salve para guardar na nuvem.</span>
+          <span className="text-xs text-slate-500">Nenhuma promoção salva: as mensagens não oferecem brinde nem desconto.</span>
         )}
       </div>}
     </section>

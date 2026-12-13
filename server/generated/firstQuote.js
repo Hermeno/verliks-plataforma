@@ -14,15 +14,11 @@ var LEAD_ORIGIN_OPTIONS = [
   "SMS",
   "Outro"
 ];
-var DEFAULT_CITY_FIXED_DAYS = [
-  { city: "Norwalk", weekday: "Thursday" },
-  { city: "Stamford", weekday: "Thursday" }
-];
-var DEFAULT_COMPANY_FACTS = [
-  "Servi\xE7os: limpeza residencial recorrente (weekly, every other week, monthly), primeira limpeza, deep cleaning, move-in/move-out (casa vazia), Airbnb entre h\xF3spedes, escrit\xF3rio e pequena loja, p\xF3s-obra, organiza\xE7\xE3o (sob or\xE7amento). Extras: forno, geladeira e arm\xE1rios por dentro, janelas por dentro, roupa de cama. N\xC3O fazemos limpeza industrial.",
-  "A limpeza regular inclui: tirar p\xF3, aspirar e passar pano no ch\xE3o, banheiros (vaso, pia, box, espelho), cozinha (bancada, pia, fog\xE3o por cima, eletrodom\xE9sticos por fora), micro-ondas por dentro, arrumar camas e tirar o lixo.",
-  "Pol\xEDticas: pagamento no dia, depois da limpeza, por Zelle, Venmo ou dinheiro. Cancelamento ou reagendamento sem custo com 3 dias de anteced\xEAncia; cancelamento com menos de 3 dias tem taxa de $60. Levamos produtos e equipamentos. Pets sem problema (n\xE3o recolhemos fezes). Aceitamos chave ou c\xF3digo da porta. Avisamos ao chegar e ao terminar. Mais de 2.000 limpezas em Connecticut."
-].join("\n");
+function localDateInDays(days) {
+  const d = /* @__PURE__ */ new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 var DEFAULT_PRICING_CONFIG = {
   tiers: [
     {
@@ -114,14 +110,14 @@ var DEFAULT_PRICING_CONFIG = {
   deepCleanRangeMarginPercent: 20,
   defaultDayOption1: "Tuesday",
   defaultDayOption2: "Thursday",
-  cityFixedDays: DEFAULT_CITY_FIXED_DAYS,
-  serviceBaseLocation: "Stamford, CT 06901",
+  cityFixedDays: [],
+  serviceBaseLocation: "",
   serviceMaxRadiusMiles: 35,
-  servedCities: ["Stamford", "Norwalk"],
+  servedCities: [],
   teamWhatsAppNumbers: [],
   googleReviewLink: "",
   homeStartAddress: "",
-  companyFacts: DEFAULT_COMPANY_FACTS,
+  companyFacts: "",
   extras: {
     forno: 35,
     geladeira: 35,
@@ -139,7 +135,7 @@ var DEFAULT_PRICING_CONFIG = {
     competitiveDiscountPercent: 10,
     minimumFloorPercent: 20,
     twoHourPackagePrice: 140,
-    defaultHibernateDate: "2027-03-20",
+    defaultHibernateDate: localDateInDays(90),
     seasonalPromo: {
       active: false,
       name: "Spring Refresh",
@@ -1206,15 +1202,14 @@ function isValidBasePricingShape(candidate) {
   return true;
 }
 function sanitizeCompanyFacts(rawFacts) {
-  const raw = typeof rawFacts === "string" && rawFacts.trim() ? rawFacts : DEFAULT_COMPANY_FACTS;
-  const cleaned = raw.replace(/[^.\n]*\b24\s*h(?:oras?|ours?)?\b[^.\n]*(?:\.|$)/gi, " ").replace(
+  const raw = typeof rawFacts === "string" ? rawFacts : "";
+  return raw.replace(/[^.\n]*\b24\s*h(?:oras?|ours?)?\b[^.\n]*(?:\.|$)/gi, " ").replace(
     /[^.\n]*\b(?:volt(?:ar|o|amos|aremos)|retorn(?:ar|o|amos|aremos))\b[^.\n]*\b(?:corrigir|arrumar|refazer|sem\s+custo|sem\s+cobrar|gratuit\w*|gr[aá]tis)\b[^.\n]*(?:\.|$)/gi,
     " "
   ).replace(
     /[^.\n]*\bgarantia\s+(?:de\s+satisfa[cç][aã]o|de\s+24\s*h(?:oras?)?|do\s+servi[cç]o|de\s+re-?limpeza)\b[^.\n]*(?:\.|$)/gi,
     " "
   ).replace(/[ \t]{2,}/g, " ").replace(/\s+\./g, ".").replace(/\n{3,}/g, "\n\n").trim();
-  return cleaned || DEFAULT_COMPANY_FACTS;
 }
 function sanitizeReviewLink(raw) {
   if (typeof raw !== "string") return "";
@@ -1246,15 +1241,15 @@ function upgradePricingConfig(candidate) {
         typeof item.weekday === "string" ? item.weekday : "Thursday",
         "Thursday"
       )
-    })).filter((item) => Boolean(item.city)) : [...DEFAULT_CITY_FIXED_DAYS],
+    })).filter((item) => Boolean(item.city)) : [],
     companyFacts: sanitizeCompanyFacts(candidate.companyFacts),
-    serviceBaseLocation: typeof candidate.serviceBaseLocation === "string" && candidate.serviceBaseLocation.trim() ? candidate.serviceBaseLocation : DEFAULT_PRICING_CONFIG.serviceBaseLocation,
+    serviceBaseLocation: typeof candidate.serviceBaseLocation === "string" && candidate.serviceBaseLocation.trim() ? candidate.serviceBaseLocation : "",
     serviceMaxRadiusMiles: isFiniteNonNeg(candidate.serviceMaxRadiusMiles) && candidate.serviceMaxRadiusMiles > 0 ? candidate.serviceMaxRadiusMiles : DEFAULT_PRICING_CONFIG.serviceMaxRadiusMiles,
     servedCities: Array.isArray(candidate.servedCities) ? Array.from(
       new Set(
         candidate.servedCities.filter((c) => typeof c === "string").map((c) => formatOfficialCityName(c.split(",")[0] || "")).filter(Boolean)
       )
-    ) : [...DEFAULT_PRICING_CONFIG.servedCities],
+    ) : [],
     recordVersion: typeof candidate.recordVersion === "number" && Number.isInteger(candidate.recordVersion) && candidate.recordVersion >= 1 ? candidate.recordVersion : void 0,
     updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : void 0,
     updatedByEmail: typeof candidate.updatedByEmail === "string" ? candidate.updatedByEmail : void 0,
@@ -1716,22 +1711,6 @@ function applyParsedPayloadToInput(prev, payload, config) {
 }
 
 // server/promotionRules.ts
-var DEFAULT_PROMOTIONS = [
-  {
-    id: "geladeira-por-dentro",
-    name: "Geladeira por dentro",
-    active: true,
-    type: "brinde",
-    giftEn: "the inside of your fridge",
-    giftPt: "a geladeira por dentro",
-    percent: 0,
-    amountOff: 0,
-    firstCleaningOnly: true,
-    leadsFrom: "2026-12-08",
-    expiresAt: "",
-    skipIfExtra: "geladeira"
-  }
-];
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function promotionProblems(promo) {
   const problems = [];
@@ -1801,7 +1780,7 @@ function promotionSentence(promo, options) {
 }
 
 // server/firstQuote/promotionsShim.ts
-var current = DEFAULT_PROMOTIONS.map((p) => ({ ...p }));
+var current = [];
 function setServerPromotions(list) {
   current = list.map((p) => ({ ...p }));
 }
@@ -1939,14 +1918,14 @@ function pickWithinWordLimit(candidates, maxWords = 60) {
   }
   return candidates[candidates.length - 1];
 }
-function buildQuoteMessages(input, calc, finalPrimaryPrice, finalRecurringPrice, deepCleanRangeMarginPercent = 20, servedCities = [], referenceDate = /* @__PURE__ */ new Date(), cityFixedDays = DEFAULT_CITY_FIXED_DAYS, calendarAvailability, promotions = getCachedPromotions()) {
+function buildQuoteMessages({ senderName, businessName }, input, calc, finalPrimaryPrice, finalRecurringPrice, deepCleanRangeMarginPercent = 20, servedCities = [], referenceDate = /* @__PURE__ */ new Date(), cityFixedDays = [], calendarAvailability, promotions = getCachedPromotions()) {
   const firstName = input.clientName.trim().split(/\s+/)[0] || "";
   const nameDisplay = firstName || "there";
   const greetingPt = firstName ? `Oi ${firstName},` : "Oi,";
   const originEn = formatOriginEn(input.origin);
   const originPt = formatOriginPt(input.origin);
-  const firstSentenceEn = `Hi ${nameDisplay}, this is Dany from Dany Clean Pro. You requested a cleaning quote ${originEn}.`;
-  const firstSentencePt = `${greetingPt} aqui \xE9 a Dany da Dany Clean Pro. Voc\xEA pediu um or\xE7amento de limpeza ${originPt}.`;
+  const firstSentenceEn = `Hi ${nameDisplay}, this is ${senderName} from ${businessName}. You requested a cleaning quote ${originEn}.`;
+  const firstSentencePt = `${greetingPt} aqui \xE9 a ${senderName} da ${businessName}. Voc\xEA pediu um or\xE7amento de limpeza ${originPt}.`;
   const bedrooms = getBedroomCount(
     calc.effectiveTier.id,
     calc.effectiveTier.label
@@ -2040,7 +2019,7 @@ ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}${promoTagEn}.${proofEn} ${
       `${firstSentenceEn}
 
 ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}.${proofEn} ${closingCompactEn}`,
-      `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}. ${closingCompactEn}`
+      `Hi ${nameDisplay}, ${senderName} from ${businessName} here. ${homeScopeEn}, ${serviceEn} is $${finalPrimaryPrice}. ${closingCompactEn}`
     ]);
     const portuguese2 = `${firstSentencePt}
 
@@ -2079,7 +2058,7 @@ ${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn}, monthly $$
           `${firstSentenceEn}
 
 ${homeScopeEn}, first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
-          `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`
+          `Hi ${nameDisplay}, ${senderName} from ${businessName} here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, monthly $${recurringAmount}, ${biweeklyShortEn}. ${closingCompactEn}`
         ]);
         const portuguese4 = `${firstSentencePt}
 
@@ -2118,7 +2097,7 @@ ${homeScopeEn}, first cleaning is $${finalPrimaryPrice}${promoTagEn} and ${recur
         `${firstSentenceEn}
 
 ${homeScopeEn}, first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}.${giftEn}${proofEn} ${closingCompactEn}`,
-        `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`
+        `Hi ${nameDisplay}, ${senderName} from ${businessName} here. ${bedrooms}-bedroom home${inCityEn}: first cleaning $${finalPrimaryPrice}, ${recurringPhraseShortEn}. ${closingCompactEn}`
       ]);
       const portuguese3 = `${firstSentencePt}
 
@@ -2148,8 +2127,8 @@ ${homeScopePt}, sua primeira limpeza${extrasLinePt} fica $${finalPrimaryPrice}${
       rangeMin,
       computeDeepCleanRangeMax(rangeMin, deepCleanRangeMarginPercent)
     );
-    const deepIntroEn = `Hi ${nameDisplay}, this is Dany from Dany Clean Pro. You requested a cleaning quote ${originEn}.`;
-    const deepIntroPt = `${greetingPt} aqui \xE9 a Dany da Dany Clean Pro. Voc\xEA pediu um or\xE7amento de limpeza ${originPt}.`;
+    const deepIntroEn = `Hi ${nameDisplay}, this is ${senderName} from ${businessName}. You requested a cleaning quote ${originEn}.`;
+    const deepIntroPt = `${greetingPt} aqui \xE9 a ${senderName} da ${businessName}. Voc\xEA pediu um or\xE7amento de limpeza ${originPt}.`;
     const deepScopeEn = `For your ${bedrooms}-bedroom home, the first cleaning is usually $${rangeMin} to $${rangeMax}${promoTagEn}.`;
     const english2 = pick([
       `${deepIntroEn}
@@ -2182,7 +2161,7 @@ ${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice}${promoTagEn} (oven
       `${firstSentenceEn}
 
 ${homeScopeEn}, move-in and move-out is $${finalPrimaryPrice} (oven, fridge, cabinets, windows).${giftEn}${proofEn} ${closingCompactEn}`,
-      `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom move-in or move-out cleaning${inCityEn} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`
+      `Hi ${nameDisplay}, ${senderName} from ${businessName} here. ${bedrooms}-bedroom move-in or move-out cleaning${inCityEn} is $${finalPrimaryPrice} (oven, fridge, cabinets, windows). ${closingCompactEn}`
     ]);
     const portuguese2 = `${firstSentencePt}
 
@@ -2205,7 +2184,7 @@ ${homeScopeEn}, your cleaning total${extrasCompactClause} is $${finalPrimaryPric
     `${firstSentenceEn}
 
 ${homeScopeEn}, cleaning is $${finalPrimaryPrice}.${giftEn}${proofEn} ${closingCompactEn}`,
-    `Hi ${nameDisplay}, Dany from Dany Clean Pro here. ${bedrooms}-bedroom cleaning${inCityEn} is $${finalPrimaryPrice}. ${closingCompactEn}`
+    `Hi ${nameDisplay}, ${senderName} from ${businessName} here. ${bedrooms}-bedroom cleaning${inCityEn} is $${finalPrimaryPrice}. ${closingCompactEn}`
   ]);
   const portuguese = `${firstSentencePt}
 
@@ -2214,7 +2193,7 @@ ${homeScopePt}, sua limpeza${extrasPtClause} fica $${finalPrimaryPrice}${promoTa
 }
 
 // src/utils/messengerFormLead.ts
-function buildMessengerFormQuote(formText, config, receivedAt, fallbackName = "", overrides = { origin: "Facebook", adCode: "" }, calendarAvailability = null, now = /* @__PURE__ */ new Date()) {
+function buildMessengerFormQuote(names, formText, config, receivedAt, fallbackName = "", overrides = { origin: "Facebook", adCode: "" }, calendarAvailability = null, now = /* @__PURE__ */ new Date()) {
   const { payload } = parseLeadLocally(formText);
   if (!payload.nome && fallbackName) payload.nome = fallbackName;
   const base = {
@@ -2228,6 +2207,7 @@ function buildMessengerFormQuote(formText, config, receivedAt, fallbackName = ""
   const finalPrimaryPrice = calc.effectiveDefaultPrimaryPrice;
   const finalRecurringPrice = calc.isRecurring ? calc.recurringTablePrice : null;
   const { english, portuguese } = buildQuoteMessages(
+    names,
     input,
     calc,
     finalPrimaryPrice,
@@ -3478,7 +3458,8 @@ function originFor(lead) {
   if (lead.originLabel === "Liga\xE7\xE3o") return "Liga\xE7\xE3o";
   return "Site";
 }
-function buildNewLeadOffers(leads, marks, config, now = Date.now(), calendar = null) {
+function buildNewLeadOffers(names, leads, marks, config, now = Date.now(), calendar = null) {
+  if (!names.senderName.trim() || !names.businessName.trim()) return [];
   const out = [];
   for (const lead of leads) {
     if (isTestLead(lead) || marks[lead.id]?.mark === "dispensado") continue;
@@ -3496,9 +3477,9 @@ function buildNewLeadOffers(leads, marks, config, now = Date.now(), calendar = n
         streetAddress: buildStreetAddress(lead)
       };
       const formText = buildLeadTextForParser(lead);
-      const draft = buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
+      const draft = buildMessengerFormQuote(names, formText, config, lead.createdAt, lead.name, overrides, null, new Date(now));
       const availability = computeLeadAvailability(draft.input, calendar, config, new Date(now));
-      const quote = availability ? buildMessengerFormQuote(formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now)) : draft;
+      const quote = availability ? buildMessengerFormQuote(names, formText, config, lead.createdAt, lead.name, overrides, availability, new Date(now)) : draft;
       if (!quote.english.trim()) continue;
       const priceOk = Number.isFinite(quote.finalPrimaryPrice) && quote.finalPrimaryPrice > 0;
       const noPrice = quote.missingHouseSize || !priceOk;
@@ -3545,9 +3526,11 @@ function upgradeServerConfig(raw) {
 function buildServerFirstOffers(input) {
   const config = upgradePricingConfig(input.config);
   if (!config) return { offers: [], problem: "configura\xE7\xF5es da calculadora ainda n\xE3o chegaram ao servidor" };
+  const names = { senderName: (input.names?.senderName || "").trim(), businessName: (input.names?.businessName || "").trim() };
+  if (!names.senderName || !names.businessName) return { offers: [], problem: "a empresa ainda n\xE3o cadastrou o nome e quem assina as mensagens" };
   setServerPromotions(input.promotions);
   const bridge = input.calendarEvents ? { connected: true, syncSucceeded: true, isLoading: false, error: null, events: input.calendarEvents } : null;
-  const offers = inConnecticutTime(() => buildNewLeadOffers(input.leads, {}, config, input.now, bridge));
+  const offers = inConnecticutTime(() => buildNewLeadOffers(names, input.leads, {}, config, input.now, bridge));
   return { offers, problem: "" };
 }
 export {

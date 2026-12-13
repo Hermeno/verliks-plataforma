@@ -1,6 +1,4 @@
 import {
-  DEFAULT_CITY_FIXED_DAYS,
-  DEFAULT_COMPANY_FACTS,
   DEFAULT_PRICING_CONFIG,
   HELPERS_DATA_VERSION,
   HELPERS_STORAGE_KEY,
@@ -38,6 +36,7 @@ import { formatOfficialCityName } from './cityFormatter';
 import { normalizeWeekdayName } from './dateOptions';
 import { addDaysToDateString, getLocalDateString } from './negotiationEngine';
 import { wsKey } from './workspace';
+import { PLATFORM_NAME } from '../../shared/brand';
 
 const VALID_SERVICE_TYPES = new Set<ServiceType>([
   'recorrente',
@@ -178,12 +177,10 @@ function isValidBasePricingShape(candidate: unknown): candidate is Record<string
   return true;
 }
 
+/** Fatos da empresa sem promessa não aprovada; vazio continua vazio (empresa sem fatos cadastrados). */
 export function sanitizeCompanyFacts(rawFacts: unknown): string {
-  const raw =
-    typeof rawFacts === 'string' && rawFacts.trim()
-      ? rawFacts
-      : DEFAULT_COMPANY_FACTS;
-  const cleaned = raw
+  const raw = typeof rawFacts === 'string' ? rawFacts : '';
+  return raw
     .replace(/[^.\n]*\b24\s*h(?:oras?|ours?)?\b[^.\n]*(?:\.|$)/gi, ' ')
     .replace(
       /[^.\n]*\b(?:volt(?:ar|o|amos|aremos)|retorn(?:ar|o|amos|aremos))\b[^.\n]*\b(?:corrigir|arrumar|refazer|sem\s+custo|sem\s+cobrar|gratuit\w*|gr[aá]tis)\b[^.\n]*(?:\.|$)/gi,
@@ -197,7 +194,6 @@ export function sanitizeCompanyFacts(rawFacts: unknown): string {
     .replace(/\s+\./g, '.')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return cleaned || DEFAULT_COMPANY_FACTS;
 }
 
 /** Aceita só links http(s); qualquer outra coisa vira vazio. */
@@ -255,13 +251,13 @@ export function upgradePricingConfig(candidate: unknown): PricingConfig | null {
             ),
           }))
           .filter((item) => Boolean(item.city))
-      : [...DEFAULT_CITY_FIXED_DAYS],
+      : [],
     companyFacts: sanitizeCompanyFacts(candidate.companyFacts),
     serviceBaseLocation:
       typeof candidate.serviceBaseLocation === 'string' &&
       candidate.serviceBaseLocation.trim()
         ? candidate.serviceBaseLocation
-        : DEFAULT_PRICING_CONFIG.serviceBaseLocation,
+        : '',
     serviceMaxRadiusMiles:
       isFiniteNonNeg(candidate.serviceMaxRadiusMiles) &&
       candidate.serviceMaxRadiusMiles > 0
@@ -276,7 +272,7 @@ export function upgradePricingConfig(candidate: unknown): PricingConfig | null {
               .filter(Boolean)
           )
         )
-      : [...DEFAULT_PRICING_CONFIG.servedCities],
+      : [],
     recordVersion:
       typeof candidate.recordVersion === 'number' &&
       Number.isInteger(candidate.recordVersion) &&
@@ -858,7 +854,7 @@ export function buildBackupPayload(
   helpers: PotentialHelperRecord[]
 ): AppBackupPayload {
   return {
-    app: 'Dany Clean Pro',
+    app: PLATFORM_NAME,
     backupVersion: 1,
     exportedAt: new Date().toISOString(),
     pricingConfig,

@@ -30,7 +30,7 @@ const AVULSO_ORIGINS: AvulsoOrigin[] = [
   'Indicação',
 ];
 
-/** Nome do botão para a Dany: "Facebook" aparece como "Anúncio do Facebook". */
+/** Nome do botão: "Facebook" aparece como "Anúncio do Facebook". */
 export function originLabelPt(origin: string): string {
   return origin === 'Facebook' ? 'Anúncio do Facebook' : origin;
 }

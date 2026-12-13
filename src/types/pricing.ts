@@ -428,7 +428,8 @@ export interface CalendarAvailabilityState {
 }
 
 export interface AppBackupPayload {
-  app: 'Dany Clean Pro';
+  /** Nome da plataforma que gerou o backup. */
+  app: string;
   backupVersion: number;
   exportedAt: string;
   pricingConfig: PricingConfig;

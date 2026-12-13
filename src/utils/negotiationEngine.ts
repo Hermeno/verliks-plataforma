@@ -10,6 +10,8 @@ import {
 } from '../types/pricing';
 import { LEAD_ORIGIN_OPTIONS, OBJECTION_OPTIONS } from '../data/defaultPricing';
 import { roundToNearest5 } from './pricingEngine';
+import { escapeRegExp, misspelledSenderName } from '../../shared/brand';
+import { activeSenderNames } from './workspace';
 
 export function getLocalDateString(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -491,8 +493,10 @@ export function validateNegotiationCompliance(
     violations.push('Não escreva "deep clean". Para a primeira limpeza, escreva "first cleaning".');
   }
 
-  if (/\b(this\s+is|from|i'm|i\s+am)\s+Dani\b|\bDani\s+(from|here)\b/i.test(englishMessage)) {
-    violations.push('O nome é Dany, com Y.');
+  const { senderName } = activeSenderNames();
+  const misspelled = escapeRegExp(misspelledSenderName(senderName));
+  if (misspelled && new RegExp(`\\b(this\\s+is|from|i'm|i\\s+am)\\s+${misspelled}\\b|\\b${misspelled}\\s+(from|here)\\b`, 'i').test(englishMessage)) {
+    violations.push(`O nome é ${senderName}, com ${senderName.slice(-1).toUpperCase()}.`);
   }
 
   if (/\b\d+\s*\+?\s*(reviews?|stars?|years?(\s+of\s+experience)?)\b/i.test(englishMessage)) {
@@ -504,9 +508,8 @@ export function validateNegotiationCompliance(
   }
 
   if (
-    /\b(i\s+clean\s+(every|your)\s+(home|house)\s+myself|personally\s+clean|clean\s+it\s+myself|dany\s+cleans?\s+every)\b/i.test(
-      englishMessage
-    )
+    /\b(i\s+clean\s+(every|your)\s+(home|house)\s+myself|personally\s+clean|clean\s+it\s+myself)\b/i.test(englishMessage) ||
+    new RegExp(`\\b${escapeRegExp(senderName)}\\s+cleans?\\s+every\\b`, 'i').test(englishMessage)
   ) {
     violations.push('Não diga que você limpa pessoalmente. Escreva "my team, trained by me".');
   }

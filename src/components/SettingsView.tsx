@@ -9,10 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import {
-  DEFAULT_COMPANY_FACTS,
-  DEFAULT_PRICING_CONFIG,
-} from '../data/defaultPricing';
+import { DEFAULT_PRICING_CONFIG } from '../data/defaultPricing';
 import { HouseTier, PricingConfig } from '../types/pricing';
 import { formatOfficialCityName } from '../utils/cityFormatter';
 import { sanitizeReviewLink } from '../utils/storage';
@@ -393,19 +390,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               o alerta &ldquo;Confirmar antes de responder&rdquo;.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              setDraft((prev) => ({
-                ...prev,
-                companyFacts: DEFAULT_COMPANY_FACTS,
-              }))
-            }
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Restaurar texto padrão</span>
-          </button>
         </div>
 
         <textarea

@@ -26,11 +26,11 @@
 
 import crypto from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { PLATFORM_NAME } from '../shared/brand.ts';
 import { currentIntegrations } from './integrations.ts';
 import { privateDoc } from './workspaceContext.ts';
 
 const GRAPH_BASE = (process.env.META_GRAPH_API_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
-const LEAD_EVENT_SOURCE = 'Dany Clean Pro Calculadora';
 const MAX_SENT_KEYS = 3000;
 const MAX_EVENTS_PER_CALL = 20;
 
@@ -75,7 +75,7 @@ export function sentKey(leadId: string, stage: MetaCrmStage): string {
 }
 
 export function getMetaCrmConfig() {
-  const { crmDatasetId: datasetId, capiToken, pageAccessToken, appSecret } = currentIntegrations().meta;
+  const { crmDatasetId: datasetId, capiToken, pageAccessToken, appSecret, crmSourceName } = currentIntegrations().meta;
   const token = capiToken || pageAccessToken;
   const rawVersion = (process.env.META_GRAPH_VERSION || '').trim();
   const version = /^v\d+\.\d+$/.test(rawVersion) ? rawVersion : 'v26.0';
@@ -88,6 +88,8 @@ export function getMetaCrmConfig() {
     appSecret,
     version,
     tokenSource: capiToken ? 'META_CAPI_TOKEN' : 'META_PAGE_ACCESS_TOKEN',
+    /** Nome do CRM nos eventos (lead_event_source). */
+    sourceName: crmSourceName || PLATFORM_NAME,
     missing,
     configured: missing.length === 0,
   };
@@ -96,7 +98,7 @@ export function getMetaCrmConfig() {
 export type MetaCrmConfig = ReturnType<typeof getMetaCrmConfig>;
 
 /** Monta um evento no formato da Meta. Nada de dado pessoal: só o lead_id. */
-export function buildCrmEvent(input: MetaCrmEventInput, nowMs: number) {
+export function buildCrmEvent(input: MetaCrmEventInput, nowMs: number, sourceName: string) {
   const event: Record<string, unknown> = {
     event_name: META_CRM_STAGES[input.stage],
     event_time: Math.floor(nowMs / 1000),
@@ -107,7 +109,7 @@ export function buildCrmEvent(input: MetaCrmEventInput, nowMs: number) {
     user_data: { lead_id: input.leadId },
     custom_data: {
       event_source: 'crm',
-      lead_event_source: LEAD_EVENT_SOURCE,
+      lead_event_source: sourceName,
     } as Record<string, unknown>,
   };
   if (input.stage === 'converted' && typeof input.value === 'number' && Number.isFinite(input.value) && input.value > 0) {
@@ -160,7 +162,7 @@ export function describeMetaCrmError(err: unknown): string {
     const code = err.metaCode;
     if (code === 190) return 'A Meta recusou o token (expirado ou inválido).';
     if (code === 10 || code === 200 || (code === 100 && /permission|access/i.test(err.message)) || err.statusCode === 403) {
-      return 'O token não tem permissão no conjunto de dados. Dê acesso ao usuário do sistema "calculadora" no conjunto de dados "Dany cleaning pro".';
+      return 'O token não tem permissão no conjunto de dados. Dê acesso ao usuário do sistema "calculadora" no conjunto de dados da empresa.';
     }
     return `A Meta respondeu: ${err.message.slice(0, 200)}`;
   }
@@ -304,7 +306,7 @@ export function sendCrmEvents(
     try {
       await post(
         cfg,
-        toSend.map((ev) => buildCrmEvent(ev, now)),
+        toSend.map((ev) => buildCrmEvent(ev, now, cfg.sourceName)),
         state.mode === 'test' ? state.testCode : null
       );
     } catch (err) {

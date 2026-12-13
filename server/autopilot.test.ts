@@ -12,6 +12,7 @@ function setup(threads: AutoThread[], at: string) {
   let clock = new Date(at);
   const deps: AutopilotDeps = {
     workspaceId: 'teste',
+    senderName: 'Maria',
     store,
     loadThreads: async () => threads,
     leadNameFor: async () => 'Ann Smith',
