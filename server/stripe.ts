@@ -166,7 +166,8 @@ export function portalParams(plans: Array<{ product: string; price: string }>, r
       subscription_update: {
         enabled: true,
         default_allowed_updates: ['price'],
-        products: plans.map(({ product, price }) => ({ product, prices: [price] })),
+        // Um plano por empresa: sem isto a Stripe deixa o cliente mudar a quantidade (pagar 2x, 3x).
+        products: plans.map(({ product, price }) => ({ product, prices: [price], adjustable_quantity: { enabled: false } })),
         proration_behavior: 'create_prorations',
         // Trocar de plano no teste mantém o teste; descer de plano vale no fim do período já pago.
         trial_update_behavior: 'continue_trial',
