@@ -6,9 +6,11 @@ import { fileURLToPath } from 'node:url';
 import {
   activeWorkspaceId,
   clearWorkspaceStorage,
+  normalizeMe,
   peekActiveWorkspaceId,
   setActiveWorkspace,
   wsKey,
+  type WorkspaceMe,
 } from './workspace.ts';
 
 function memoryStorage(entries: Record<string, string>) {
@@ -78,4 +80,21 @@ test('src/ não acessa o localStorage sem wsKey nem traz o id da empresa nº 1',
     }
   }
   assert.deepEqual(problems, []);
+});
+
+test('normalizeMe completa billing e features que o servidor não mandou', () => {
+  const workspace = { id: 'a', businessName: 'A', senderName: 'Ana', plan: 'inicial', planStatus: 'trialing', trialEndsAt: null };
+  const me = normalizeMe({ needsOnboarding: false, role: 'owner', workspace } as unknown as Partial<WorkspaceMe>);
+  assert.deepEqual(me.features, []);
+  assert.deepEqual(me.workspace.billing, { subscribed: false, cancelAt: null, currentPeriodEnd: null });
+  assert.equal(me.workspace.id, 'a');
+
+  const billing = { subscribed: true, cancelAt: null, currentPeriodEnd: '2027-01-15T00:00:00.000Z' };
+  const full = normalizeMe({ role: 'owner', features: ['ai'], workspace: { ...workspace, billing } } as unknown as Partial<WorkspaceMe>);
+  assert.deepEqual(full.workspace.billing, billing);
+  assert.deepEqual(full.features, ['ai']);
+});
+
+test('normalizeMe sem workspace lança erro (a casca mostra a tela de erro)', () => {
+  assert.throws(() => normalizeMe({ role: 'owner', features: [] }), TypeError);
 });

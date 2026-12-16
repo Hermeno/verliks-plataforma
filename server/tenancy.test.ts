@@ -173,6 +173,7 @@ test('conta nova cadastra a empresa em teste grátis; segundo cadastro, 409', as
       plan: 'inicial',
       planStatus: 'trialing',
       trialEndsAt: created.json.workspace.trialEndsAt,
+      billing: { subscribed: false, cancelAt: null, currentPeriodEnd: null },
     },
     role: 'owner',
     features: featuresFor('inicial', 'trialing'),

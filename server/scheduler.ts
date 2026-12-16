@@ -4,8 +4,7 @@
 
 import crypto from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { featuresFor } from '../shared/plans.ts';
-import { privateDoc, runInWorkspace, type WorkspaceContext } from './workspaceContext.ts';
+import { planOfRoot, privateDoc, runInWorkspace, type WorkspaceContext } from './workspaceContext.ts';
 
 /** Se o servidor cair no meio da rodada de uma empresa, outro relógio a assume depois disso. */
 export const LEASE_MS = 4 * 60_000;
@@ -69,9 +68,7 @@ export function createScheduler(deps: {
         counts.deferred++;
         continue;
       }
-      const plan = String(doc.get('plan') ?? '');
-      const planStatus = String(doc.get('planStatus') ?? '');
-      const features = featuresFor(plan, planStatus);
+      const { plan, planStatus, features } = planOfRoot(doc);
       if (!features.includes('automations')) {
         counts.notAllowed++;
         continue;

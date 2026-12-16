@@ -11,11 +11,31 @@ export interface WorkspaceMe {
     businessName: string;
     senderName: string;
     plan: PlanId;
+    /** Status efetivo: teste grátis vencido sem assinatura já chega como canceled. */
     planStatus: PlanStatus;
     trialEndsAt: string | null;
+    billing: {
+      /** Há assinatura na Stripe que não foi cancelada (ativa, em teste, pagamento pendente, não paga). */
+      subscribed: boolean;
+      /** A assinatura está marcada para terminar nessa data (ISO). */
+      cancelAt: string | null;
+      /** Fim do período atual, a próxima cobrança (ISO). */
+      currentPeriodEnd: string | null;
+    };
   };
   role: 'owner' | 'staff';
   features: Feature[];
+}
+
+/** Completa o corpo de GET /api/me ou POST /api/workspaces: um servidor mais antigo pode não mandar features ou billing. */
+export function normalizeMe(body: Partial<WorkspaceMe>): WorkspaceMe {
+  const me = body as WorkspaceMe;
+  return {
+    ...me,
+    features: Array.isArray(me.features) ? me.features : [],
+    // Sem workspace, lança erro aqui mesmo: a casca mostra a tela de erro em vez de abrir uma empresa vazia.
+    workspace: { ...me.workspace, billing: me.workspace.billing ?? { subscribed: false, cancelAt: null, currentPeriodEnd: null } },
+  };
 }
 
 /** Aviso para staff onde a tela mostra controles que só a dona pode usar. */

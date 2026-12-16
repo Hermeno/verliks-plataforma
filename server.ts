@@ -146,6 +146,7 @@ import {
   type TenantRequest as AuthenticatedRequest,
 } from './server/tenancy.ts';
 import { currentWorkspace, perWorkspace, privateDoc, runInWorkspace } from './server/workspaceContext.ts';
+import { createBilling } from './server/billing.ts';
 import { escapeRegExp, misspelledSenderName, type SenderNames } from './shared/brand.ts';
 
 dotenv.config();
@@ -167,6 +168,9 @@ app.use((_req, res, next) => {
   });
   next();
 });
+// Cobrança (server/billing.ts). O webhook da Stripe confere a assinatura sobre o corpo cru: vem antes do express.json.
+const billing = createBilling(getDb);
+app.post('/api/billing/webhook', express.raw({ type: () => true, limit: '1mb' }), billing.webhook);
 app.use(express.json({ limit: '50mb' }));
 // Twilio envia webhooks como application/x-www-form-urlencoded
 app.use('/api/sms', express.urlencoded({ extended: false, limit: '200kb' }));
@@ -249,6 +253,9 @@ const leadIntake = requireFeature('leadIntake');
 
 app.get('/api/me', requireUser, getMe);
 app.post('/api/workspaces', requireUser, createWorkspace);
+app.post('/api/billing/checkout', requireWorkspace, requireOwner, billing.checkout);
+app.post('/api/billing/portal', requireWorkspace, requireOwner, billing.portal);
+app.post('/api/billing/sync', requireWorkspace, requireOwner, billing.sync);
 
 // Estado de cada empresa neste servidor: lojas em workspaces/{id}/private e caches e travas em memória.
 const workspaceCtx = perWorkspace((wid) => ({

@@ -13,7 +13,7 @@
     "lint": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --only firestore \"npx tsx firestore.rules.test.ts\"",
     "build:first-quote": "node scripts/build-first-quote.mjs",
-    "test:server-emu": "npx -y firebase-tools@15 emulators:exec --config firebase.server-tests.json --only auth,firestore --project demo-plataforma \"node --test server/tenancy.test.ts server/isolation.test.ts server/integrations.test.ts server/scheduler.test.ts\""
+    "test:server-emu": "npx -y firebase-tools@15 emulators:exec --config firebase.server-tests.json --only auth,firestore --project demo-plataforma \"node --test server/tenancy.test.ts server/isolation.test.ts server/integrations.test.ts server/scheduler.test.ts server/billing.test.ts\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -39,6 +39,7 @@ import {
 import { AuthGate } from './components/AuthGate';
 import { OnboardingView } from './components/OnboardingView';
 import { PlanLock } from './components/PlanLock';
+import { PlanBanner, PlanSection } from './components/PlanSection';
 import { CalendarView } from './components/CalendarView';
 import { DashboardAndHistoryView } from './components/DashboardAndHistoryView';
 import { buildFacebookRecordId, isMetaLeadId, syncMetaCrmForRecord } from './utils/metaCrm';
@@ -108,6 +109,7 @@ import {
   setOnPlanRequiredHandler,
   setOnUnauthorizedHandler,
 } from './utils/apiClient';
+import { syncBilling } from './utils/billing';
 import { useTema } from './hooks/useTema';
 import { useCashEntries, useFinanceJobs, useHelperPayments } from './hooks/useFinanceJobs';
 import { FinanceView } from './components/FinanceView';
@@ -187,12 +189,13 @@ import {
 } from './utils/firestoreSync';
 import {
   clearWorkspaceStorage,
+  normalizeMe,
   OWNER_ONLY_NOTE,
   setActiveSenderNames,
   setActiveWorkspace,
   type WorkspaceMe,
 } from './utils/workspace';
-import { PLAN_LABELS, type Feature } from '../shared/plans';
+import { COMING_SOON, PLAN_LABELS, type Feature } from '../shared/plans';
 
 type ActiveTab =
   | 'calculadora'
@@ -211,10 +214,12 @@ interface WorkspaceAppProps {
   userEmail: string | null;
   /** Sai da conta e apaga os dados desta empresa no aparelho. */
   onSignOut: () => void;
+  /** Busca o /api/me de novo e atualiza este app sem desmontar; null se não deu. */
+  onRefreshMe: () => Promise<WorkspaceMe | null>;
 }
 
 /** O app de uma empresa. O login e a escolha da empresa ficam no App (casca), lá embaixo. */
-function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
+function WorkspaceApp({ me, userEmail, onSignOut, onRefreshMe }: WorkspaceAppProps) {
   // A casca só monta este componente com a conta logada e a empresa ativa.
   const authStatus = { authenticated: true, userEmail };
   const has = (feature: Feature) => me.features.includes(feature);
@@ -234,16 +239,45 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
   // Cadeado depois de um 402 do servidor; um aviso por recurso, para consultas em segundo plano não repetirem.
   const [planLockFeature, setPlanLockFeature] = useState<Feature | null>(null);
   const shownPlanLocksRef = useRef(new Set<Feature>());
+  const featuresRef = useRef(me.features);
+  featuresRef.current = me.features;
   useEffect(() => {
     setOnPlanRequiredHandler((feature) => {
+      // 402 de um recurso que esta tela ainda acha liberado: o plano mudou (ex.: teste vencido com o app aberto).
+      if (featuresRef.current.includes(feature)) void onRefreshMe();
       if (shownPlanLocksRef.current.has(feature)) return;
       shownPlanLocksRef.current.add(feature);
       setPlanLockFeature(feature);
     });
     return () => setOnPlanRequiredHandler(null);
-  }, []);
+  }, [onRefreshMe]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculadora');
+  // Volta da Stripe (?billing=...): abre o plano e relê a assinatura; o parâmetro sai da URL na hora.
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('billing');
+    if (!result) return;
+    url.searchParams.delete('billing');
+    window.history.replaceState(window.history.state, '', url);
+    setActiveTab('configuracoes');
+    if (result === 'cancel') setBillingNotice('Assinatura não concluída.');
+    if (result !== 'success' && result !== 'portal') return;
+    setBillingNotice('Atualizando a sua assinatura…');
+    void (async () => {
+      // Se o sync falhar, o webhook da Stripe grava do mesmo jeito: só demora mais.
+      await syncBilling().catch(() => undefined);
+      const fresh = await onRefreshMe();
+      if (result === 'portal') return setBillingNotice(null);
+      // Sem "pagamento recebido": no teste grátis a Stripe só cobra no fim; e nada relê o /api/me sozinho depois.
+      setBillingNotice(
+        fresh?.workspace.billing.subscribed
+          ? 'Assinatura confirmada.'
+          : 'Recebemos a sua assinatura. Se ela não aparecer aqui em instantes, recarregue a página.'
+      );
+    })();
+  }, [onRefreshMe]);
   // Celular: menu completo (as abas que não cabem na barra de baixo).
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { tema, alternarTema } = useTema();
@@ -538,7 +572,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
     ? smsInbox.threads.find((t) => t.phone === quotePhoneE164) ?? null
     : null;
   const chatBlockedReason: string | null = !has('sms')
-    ? `O chat SMS faz parte do plano ${PLAN_LABELS.pro}.`
+    ? `O chat SMS ${COMING_SOON.includes('sms') ? 'chega em breve ao' : 'faz parte do'} plano ${PLAN_LABELS.pro}.`
     : !smsInbox.status
     ? smsInbox.error || 'Carregando o chat SMS…'
     : !smsInbox.status.twilioConfigured
@@ -1110,6 +1144,12 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
       return;
     }
     action();
+  };
+
+  // A seção do plano fica no topo das Configurações; já na aba, só sobe a tela.
+  const openPlans = () => {
+    if (activeTab !== 'configuracoes') runWithSettingsGuard(() => setActiveTab('configuracoes'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleExportBackup = () => {
@@ -2210,6 +2250,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
           </div>
 
           <main className="flex-1 max-w-[1380px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 pb-28 lg:pt-5 lg:pb-10">
+        {activeTab !== 'configuracoes' && <PlanBanner me={me} onSeePlans={openPlans} onRefreshMe={onRefreshMe} />}
         {syncError && (
           <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-950">
@@ -2259,7 +2300,7 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
         )}
         {lockedFeature ? (
           <div className="calc-easy max-w-xl">
-            <PlanLock feature={lockedFeature} />
+            <PlanLock feature={lockedFeature} onSeePlans={isOwner ? openPlans : undefined} />
           </div>
         ) : (<>
         {activeTab === 'calculadora' && (
@@ -2759,16 +2800,19 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
             scopeLabel="as Configurações"
             onResetScope={() => setActiveTab('calculadora')}
           >
-            <SettingsView
-              config={config}
-              lastBackupAt={lastBackupAt}
-              backupOverdue={backupOverdue}
-              onSaveConfig={handleSaveConfig}
-              onExportBackup={handleExportBackup}
-              onImportBackup={handleImportBackup}
-              onDirtyChange={handleDirtyChange}
-              readOnly={!isOwner}
-            />
+            <div className="space-y-4 sm:space-y-6">
+              <PlanSection me={me} notice={billingNotice} guard={runWithSettingsGuard} onRefreshMe={onRefreshMe} />
+              <SettingsView
+                config={config}
+                lastBackupAt={lastBackupAt}
+                backupOverdue={backupOverdue}
+                onSaveConfig={handleSaveConfig}
+                onExportBackup={handleExportBackup}
+                onImportBackup={handleImportBackup}
+                onDirtyChange={handleDirtyChange}
+                readOnly={!isOwner}
+              />
+            </div>
           </ErrorBoundary>
         )}
         </>)}
@@ -2885,7 +2929,18 @@ function WorkspaceApp({ me, userEmail, onSignOut }: WorkspaceAppProps) {
             }}
           >
             <div className="calc-easy w-full max-w-md">
-              <PlanLock feature={planLockFeature} onClose={() => setPlanLockFeature(null)} />
+              <PlanLock
+                feature={planLockFeature}
+                onClose={() => setPlanLockFeature(null)}
+                onSeePlans={
+                  isOwner
+                    ? () => {
+                        setPlanLockFeature(null);
+                        openPlans();
+                      }
+                    : undefined
+                }
+              />
             </div>
           </div>
         )}
@@ -3008,7 +3063,7 @@ export default function App() {
         } else if (body.needsOnboarding) {
           setShell({ phase: 'onboarding', email: body.email || '' });
         } else {
-          const me = { ...body, features: Array.isArray(body.features) ? body.features : [] } as WorkspaceMe;
+          const me = normalizeMe(body);
           setActiveWorkspace(me.workspace.id);
           setActiveSenderNames(me.workspace);
           setShell({ phase: 'ready', me });
@@ -3023,6 +3078,22 @@ export default function App() {
       cancelled = true;
     };
   }, [shell.phase]);
+
+  // Relê o /api/me sem desmontar o app da empresa: o plano novo aparece na hora (volta da Stripe).
+  const refreshMe = useCallback(async (): Promise<WorkspaceMe | null> => {
+    try {
+      const response = await apiFetch('/api/me');
+      const body = await response.json();
+      if (!response.ok || body.needsOnboarding) return null;
+      const me = normalizeMe(body);
+      setShell((prev) =>
+        prev.phase === 'ready' && prev.me.workspace.id === me.workspace.id ? { phase: 'ready', me } : prev
+      );
+      return me;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const signOut = (workspaceId?: string) => {
     setActiveWorkspace(null);
@@ -3042,7 +3113,7 @@ export default function App() {
           if (!me) return setShell({ phase: 'loading' });
           setActiveWorkspace(me.workspace.id);
           setActiveSenderNames(me.workspace);
-          setShell({ phase: 'ready', me });
+          setShell({ phase: 'ready', me: normalizeMe(me) });
         }}
         onSignOut={() => signOut()}
       />
@@ -3057,6 +3128,7 @@ export default function App() {
         me={shell.me}
         userEmail={userEmail}
         onSignOut={() => signOut(workspaceId)}
+        onRefreshMe={refreshMe}
       />
     );
   }

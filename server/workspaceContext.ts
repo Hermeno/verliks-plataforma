@@ -3,7 +3,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DocumentReference, Firestore } from 'firebase-admin/firestore';
-import type { Feature } from '../shared/plans.ts';
+import { effectivePlanStatus, featuresFor, type Feature } from '../shared/plans.ts';
 
 export interface WorkspaceContext {
   id: string;
@@ -23,6 +23,19 @@ export function currentWorkspace(): WorkspaceContext {
   const workspace = storage.getStore();
   if (!workspace) throw new Error('Pedido fora do contexto de uma empresa.');
   return workspace;
+}
+
+/** Plano, status efetivo (teste do app vencido ou pagamento pendente há muito viram canceled) e recursos da raiz. */
+export function planOfRoot(root: { get(field: string): unknown }, nowMs = Date.now()) {
+  const millis = (field: string) => {
+    const value = root.get(field) as { toMillis?: () => number } | null | undefined;
+    return typeof value?.toMillis === 'function' ? value.toMillis() : null;
+  };
+  const plan = String(root.get('plan') ?? '');
+  const hasSubscription = Boolean(root.get('stripeSubscriptionId'));
+  const status = effectivePlanStatus(root.get('planStatus'), millis('trialEndsAt'), hasSubscription, nowMs, millis('pastDueSince'));
+  const planStatus = String(status ?? '');
+  return { plan, planStatus, features: featuresFor(plan, planStatus) };
 }
 
 /** Dado só do servidor da empresa (o que era serverOnly/{nome}); as regras não abrem private para o navegador. */

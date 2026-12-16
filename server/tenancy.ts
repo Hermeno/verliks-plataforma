@@ -6,7 +6,8 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { featuresFor, type Feature } from '../shared/plans.ts';
-import { runInWorkspace, type WorkspaceContext } from './workspaceContext.ts';
+import { billingOfRoot } from './billing.ts';
+import { planOfRoot, runInWorkspace, type WorkspaceContext } from './workspaceContext.ts';
 
 export interface TenantRequest extends Request {
   authenticatedUser?: { uid: string; email: string };
@@ -44,7 +45,14 @@ function fail(res: Response, status: number, code: string, error: string, extra:
   res.status(status).json({ error, code, ...extra });
 }
 
-function meBody(ws: WorkspaceContext, profile: { businessName?: unknown; senderName?: unknown }, trialEndsAt: unknown) {
+const NO_BILLING: ReturnType<typeof billingOfRoot> = { subscribed: false, cancelAt: null, currentPeriodEnd: null };
+
+function meBody(
+  ws: WorkspaceContext,
+  profile: { businessName?: unknown; senderName?: unknown },
+  trialEndsAt: unknown,
+  billing = NO_BILLING
+) {
   return {
     needsOnboarding: false,
     workspace: {
@@ -54,6 +62,7 @@ function meBody(ws: WorkspaceContext, profile: { businessName?: unknown; senderN
       plan: ws.plan,
       planStatus: ws.planStatus,
       trialEndsAt: trialEndsAt instanceof Timestamp ? trialEndsAt.toDate().toISOString() : null,
+      billing,
     },
     role: ws.role,
     features: ws.features,
@@ -159,9 +168,7 @@ export function createTenancy(auth: Auth, getDb: () => Firestore | null) {
     const [rootSnap, memberSnap, profileSnap] = await db.getAll(...refs);
     const role = memberSnap.get('role');
     if (!rootSnap.exists || !memberSnap.exists || (role !== 'owner' && role !== 'staff')) return null;
-    const plan = String(rootSnap.get('plan') ?? '');
-    const planStatus = String(rootSnap.get('planStatus') ?? '');
-    const workspace: WorkspaceContext = { id, role, plan, planStatus, features: featuresFor(plan, planStatus) };
+    const workspace: WorkspaceContext = { id, role, ...planOfRoot(rootSnap) };
     return { workspace, rootSnap, profileSnap };
   }
 
@@ -219,7 +226,9 @@ export function createTenancy(auth: Auth, getDb: () => Firestore | null) {
       if (id === null) return res.json({ needsOnboarding: true, email });
       const found = await readMembership(db, id, uid, true);
       if (!found) return fail(res, 403, 'not_a_member', 'Você não faz parte desta empresa.');
-      return res.json(meBody(found.workspace, found.profileSnap?.data() || {}, found.rootSnap.get('trialEndsAt')));
+      return res.json(
+        meBody(found.workspace, found.profileSnap?.data() || {}, found.rootSnap.get('trialEndsAt'), billingOfRoot(found.rootSnap))
+      );
     } catch (err) {
       console.error('Empresa: erro em /api/me:', err instanceof Error ? err.message : err);
       return fail(res, 503, 'unavailable', 'Não consegui carregar a sua empresa agora.');

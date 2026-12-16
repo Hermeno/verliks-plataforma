@@ -404,7 +404,8 @@ export function restoreServerCalendarToken(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force }),
       });
-      if (response.status === 409) {
+      // 409: desconectada; 402: a Agenda saiu do plano. Nos dois, para de renovar (senão tenta a cada minuto).
+      if (response.status === 409 || response.status === 402) {
         serverCalendarState.connected = false;
         stopServerTokenTimer();
         return false;
